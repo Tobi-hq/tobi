@@ -43,8 +43,8 @@ export interface InstalledMcpSectionProps {
   requiresNewThread: boolean;
   applyingThread: boolean;
   handleApplyToCurrentThread: () => Promise<void>;
-  expand: { plugins: boolean; mcp: boolean };
-  setExpand: Dispatch<SetStateAction<{ plugins: boolean; mcp: boolean }>>;
+  expand: { plugins: boolean; mcp: boolean; skills: boolean };
+  setExpand: Dispatch<SetStateAction<{ plugins: boolean; mcp: boolean; skills: boolean }>>;
   filteredInstalled: InstalledPluginInfo[];
   setView: (v: View) => void;
   setInstallTarget: (t: PendingInstallTarget | null) => void;

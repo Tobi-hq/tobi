@@ -188,3 +188,67 @@ export interface PluginReloadResult {
   generation?: number;
   requires_new_thread: boolean;
 }
+
+export type ExternalImportSourceId = 'claude_code' | 'codex';
+
+export interface ExternalImportSource {
+  id: ExternalImportSourceId;
+  label: string;
+  detected: boolean;
+  mcp_count: number;
+  skill_count: number;
+}
+
+export interface ExternalMcpCandidate {
+  id: string;
+  source: ExternalImportSourceId;
+  name: string;
+  transport: 'stdio' | 'http' | 'sse';
+  command?: string;
+  args?: string[];
+  url?: string;
+  env_keys: string[];
+  has_env_secrets: boolean;
+  already_exists: boolean;
+  origin_path: string;
+}
+
+export interface ExternalSkillCandidate {
+  id: string;
+  source: ExternalImportSourceId;
+  name: string;
+  description: string;
+  already_exists: boolean;
+  origin_path: string;
+}
+
+export interface ImportScanResult {
+  sources: ExternalImportSource[];
+  mcp_servers: ExternalMcpCandidate[];
+  skills: ExternalSkillCandidate[];
+}
+
+export interface ImportApplyParams {
+  mcp_ids: string[];
+  skill_ids: string[];
+  overwrite?: boolean;
+}
+
+export interface ImportApplyResult {
+  imported_mcp: string[];
+  skipped_mcp: string[];
+  imported_skills: string[];
+  skipped_skills: string[];
+  requires_new_thread: boolean;
+  apply_hint?: string;
+}
+
+export interface InstalledSkillRecord {
+  name: string;
+  ref: string;
+  description: string;
+  scope: string;
+  path: string;
+  plugin_id?: string | null;
+  removable: boolean;
+}

@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import shutil
 from pathlib import Path
 from typing import Any
 
 from ...errors import (
     invalid_params,
 )
-from ...paths import config_path
+from ...paths import config_path, tobi_home
+
+_VALID_SKILL_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 
 
 class ConfigProviderMethodsMixin:
@@ -609,6 +614,106 @@ class ConfigProviderMethodsMixin:
             "requires_new_thread": True,
             "apply_hint": "/reload --apply",
             "servers": self._mcp_merged_servers(ws),
+        }
+
+    # ------------------------------------------------------------------
+    # §7.6 import.* (Claude Code / Codex MCP & Skills importer)
+    # ------------------------------------------------------------------
+    async def _rpc_import_scan(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...importers import scan_external_configs
+
+        return scan_external_configs()
+
+    async def _rpc_import_apply(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...importers import apply_external_import
+
+        raw_mcp = params.get("mcp_ids", [])
+        raw_skills = params.get("skill_ids", [])
+        if not isinstance(raw_mcp, list) or not isinstance(raw_skills, list):
+            raise invalid_params("mcp_ids and skill_ids must be arrays")
+        return apply_external_import(
+            mcp_ids=[str(x) for x in raw_mcp if isinstance(x, str)],
+            skill_ids=[str(x) for x in raw_skills if isinstance(x, str)],
+            overwrite=bool(params.get("overwrite", False)),
+        )
+
+    # ------------------------------------------------------------------
+    # §7.7 skills.* (discovered & user-managed SKILL.md skills)
+    # ------------------------------------------------------------------
+    def _resolve_skills_workspace(self, params: dict[str, Any]) -> str:
+        raw_ws = str(params.get("workspace_root") or "").strip()
+        if raw_ws:
+            return raw_ws
+        tid = params.get("thread_id")
+        if tid:
+            threads = getattr(self, "threads", {})
+            st = threads.get(str(tid)) if isinstance(threads, dict) else None
+            if st is not None and getattr(st, "workspace_root", None):
+                return str(st.workspace_root)
+        return str(self.default_workspace or "")
+
+    def _list_skills_payload(self, ws: str) -> list[dict[str, Any]]:
+        raw_skills = self._mention_discover_skills(ws)
+        user_skills_root = os.path.normcase(str((tobi_home() / "skills").resolve(strict=False)))
+        out: list[dict[str, Any]] = []
+        for sk in raw_skills:
+            meta = sk.get("metadata") or {}
+            path_str = str(meta.get("path") or "")
+            scope = str(meta.get("scope") or "global")
+            plugin_id = sk.get("plugin_id") or None
+            removable = False
+            if not plugin_id and path_str:
+                skill_parent = os.path.normcase(
+                    str(Path(path_str).resolve(strict=False).parent.parent)
+                )
+                removable = skill_parent == user_skills_root
+            out.append(
+                {
+                    "name": str(sk.get("label") or ""),
+                    "ref": str(sk.get("ref") or sk.get("label") or ""),
+                    "description": str(sk.get("description") or ""),
+                    "scope": scope,
+                    "path": path_str,
+                    "plugin_id": plugin_id,
+                    "removable": removable,
+                }
+            )
+        return out
+
+    async def _rpc_skills_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        ws = self._resolve_skills_workspace(params)
+        return {"skills": self._list_skills_payload(ws)}
+
+    async def _rpc_skills_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        name = str(params.get("name") or "").strip()
+        if not name or name in (".", "..") or not _VALID_SKILL_NAME_RE.match(name):
+            raise invalid_params(f"Invalid skill name: {name!r}")
+
+        skills_root = tobi_home() / "skills"
+        raw_target = skills_root / name
+        resolved_root = skills_root.resolve(strict=False)
+
+        if raw_target.is_symlink():
+            if raw_target.parent.resolve(strict=False) != resolved_root:
+                raise invalid_params(f"User skill {name!r} not found")
+            raw_target.unlink()
+        else:
+            resolved_target = raw_target.resolve(strict=False)
+            if (
+                os.path.normcase(str(resolved_target.parent))
+                != os.path.normcase(str(resolved_root))
+                or not resolved_target.is_dir()
+                or not (resolved_target / "SKILL.md").is_file()
+            ):
+                raise invalid_params(f"User skill {name!r} not found")
+            shutil.rmtree(resolved_target)
+
+        ws = self._resolve_skills_workspace(params)
+        return {
+            "name": name,
+            "removed": True,
+            "requires_new_thread": True,
+            "skills": self._list_skills_payload(ws),
         }
 
 

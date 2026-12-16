@@ -83,6 +83,19 @@ onboarding.step3.readOnlyAsk: Read-only & Ask
 onboarding.step3.sandboxAuto: Sandbox Auto
 onboarding.step3.starterPlugins: Starter plugins
 onboarding.step3.toggle: Toggle {name}
+onboarding.import.title: Import from Claude Code / Codex
+onboarding.import.subtitle: Scan local Claude Code and Codex directories for existing MCP servers and skills.
+onboarding.import.detectedSummary: "Detected {sources}: {mcp} MCP server(s), {skills} skill(s)"
+onboarding.import.rescan: Rescan
+onboarding.import.empty: No external MCP servers or SKILL.md skills were found under ~/.claude or ~/.codex.
+onboarding.import.mcpSection: "MCP Servers ({count})"
+onboarding.import.skillsSection: "Skills ({count})"
+onboarding.import.alreadyInTobi: Already in Tobi
+onboarding.import.envKeys: "Env keys preserved: {keys}"
+onboarding.import.overwrite: Overwrite existing entries with the same name
+onboarding.import.applyBtn: "Import selected ({count})"
+onboarding.import.doneToast: "Imported {mcp} MCP server(s) and {skills} skill(s)."
+onboarding.import.doneNotice: "Imported {mcp} MCP server(s) and {skills} skill(s) into Tobi. New threads pick them up automatically (or run /reload --apply in an open thread)."
 onboarding.step4.title: Open your first project
 onboarding.step4.subtitle: Choose a local folder or clone a repository to start your first conversation.
 onboarding.step4.openLocal: Open local folder

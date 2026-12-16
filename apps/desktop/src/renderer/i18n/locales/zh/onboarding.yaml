@@ -83,6 +83,19 @@ onboarding.step3.readOnlyAsk: 只读 + 询问
 onboarding.step3.sandboxAuto: 沙箱 + 自动
 onboarding.step3.starterPlugins: 初始插件
 onboarding.step3.toggle: 切换 {name}
+onboarding.import.title: 从 Claude Code / Codex 导入
+onboarding.import.subtitle: 扫描本机 Claude Code 与 Codex 目录中已有的 MCP 服务与 Skills。
+onboarding.import.detectedSummary: "检测到 {sources}：{mcp} 个 MCP 服务，{skills} 个 Skill"
+onboarding.import.rescan: 重新扫描
+onboarding.import.empty: 未在 ~/.claude 或 ~/.codex 下发现可导入的 MCP 服务或 SKILL.md 技能。
+onboarding.import.mcpSection: "MCP 服务（{count}）"
+onboarding.import.skillsSection: "Skills 技能（{count}）"
+onboarding.import.alreadyInTobi: Tobi 中已存在
+onboarding.import.envKeys: "将保留环境变量：{keys}"
+onboarding.import.overwrite: 覆盖 Tobi 中同名条目
+onboarding.import.applyBtn: "导入已选（{count}）"
+onboarding.import.doneToast: "已导入 {mcp} 个 MCP 服务与 {skills} 个 Skill。"
+onboarding.import.doneNotice: "已导入 {mcp} 个 MCP 服务与 {skills} 个 Skill。新建会话将自动加载（或在当前会话运行 /reload --apply）。"
 onboarding.step4.title: 打开第一个项目
 onboarding.step4.subtitle: 选择一个本地文件夹或克隆仓库，开始第一次会话。
 onboarding.step4.openLocal: 打开本地文件夹

@@ -16,6 +16,7 @@ import type {
   SlotConflict,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
+import { ExternalImportCard } from '../ExternalImportCard';
 import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
 import { Button, Select, Tag } from '../ui';
 import { PluginSettingsCard } from './PluginSettingsCard';
@@ -120,6 +121,14 @@ export function ExtensionsSettingsSection({
 
   return (
     <div className="flex flex-col gap-gutter-lg">
+      <ExternalImportCard
+        client={client}
+        mode="settings"
+        onImported={() => {
+          void onReloadPlugins();
+        }}
+      />
+
       {isEmpty && (
         <div className="rounded-xl border border-hairline bg-surface-container-low/50 p-gutter-md font-body text-body-sm text-on-surface-variant">
           {t('settings.extEmpty')}

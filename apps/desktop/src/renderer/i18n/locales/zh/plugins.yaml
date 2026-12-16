@@ -1,7 +1,7 @@
 # ---- plugins (181) ----
 plugins.title: 插件
 plugins.subtitleMarketplace: 从联邦 Git 插件市场发现并安装 Python 插件、沙箱后端、UI 扩展与技能。
-plugins.subtitleInstalled: 管理已安装的 Stable 与 Kernel 插件、密钥、设置以及 MCP 服务连接。
+plugins.subtitleInstalled: 管理已安装的 Stable 与 Kernel 插件、密钥、设置、MCP 服务连接与 SKILL.md 技能。
 plugins.tabMarketplace: 插件市场
 plugins.tabInstalled: 已安装
 plugins.addMenuLabel: 安装插件或添加市场源
@@ -43,8 +43,8 @@ plugins.details: 详情
 plugins.update: 更新
 plugins.install: 安装
 plugins.configure: 配置
-plugins.filterInstalled: 筛选已安装的插件和 MCP 服务
-plugins.filterInstalledPlaceholder: 筛选已安装的插件和 MCP 服务…
+plugins.filterInstalled: 筛选已安装的插件、MCP 服务与技能
+plugins.filterInstalledPlaceholder: 筛选已安装的插件、MCP 服务与技能…
 plugins.refresh: 刷新
 plugins.hotReload: 热重载插件
 plugins.reloading: 重载中…
@@ -95,6 +95,15 @@ plugins.mcpToggleLabel: 启用或停用 {name}
 plugins.mcpMissingCommand: stdio 传输协议必须填写启动命令。
 plugins.mcpMissingUrl: http/sse 传输协议必须填写服务地址 URL。
 plugins.mcpRuntimeOnlyHint: 运行时内置服务
+plugins.skillsSection: 技能 (Skills)
+plugins.noSkills: 暂未发现任何 SKILL.md 技能。可在「设置 → 插件与扩展」从 Claude Code / Codex 导入，或放入 ~/.tobi/skills/。
+plugins.skillScopeGlobal: 全局
+plugins.skillScopeProject: 项目
+plugins.skillReadOnlyHint: 外部/项目托管
+plugins.skillRemove: 移除技能
+plugins.skillRemoveTitle: 移除技能
+plugins.skillRemoveConfirm: 确认从 ~/.tobi/skills/ 中移除技能「{name}」？当前会话的静态前缀将在重载前保持不变。
+plugins.skillRemovedNotice: 已移除技能 {name}，将在新建会话中生效。
 plugins.toggledNotice: "{id} 已{state}，将在新建会话中生效。"
 plugins.stateEnabled: 启用
 plugins.stateDisabled: 停用

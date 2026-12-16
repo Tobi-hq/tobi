@@ -166,6 +166,7 @@ export const OnboardingFlow = memo(function OnboardingFlow({
           {step === 2 && <ProviderSetupStep client={client} />}
           {step === 3 && (
             <WorkspaceConfigStep
+              client={client}
               environment={environment}
               onEnvironmentChange={setEnvironment}
               approval={approval}

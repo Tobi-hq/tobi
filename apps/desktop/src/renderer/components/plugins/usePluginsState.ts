@@ -6,12 +6,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type {
   InstalledPluginInfo,
+  InstalledSkillRecord,
   MarketplacePluginDetail,
   MarketplacePluginSummary,
   MarketplaceSource,
   McpServerRecord,
   PluginUiViewDescriptor,
 } from '../../../rpc/protocol';
+import { useI18n } from '../../i18n';
+import { useFeedback } from '../ui';
 import {
   pluginDisplayId,
   type CapabilityFilter,
@@ -66,10 +69,13 @@ export function usePluginsState({
 
   const [installedPlugins, setInstalledPlugins] = useState<InstalledPluginInfo[]>([]);
   const [serverMcp, setServerMcp] = useState<McpServerRecord[]>([]);
+  const [installedSkills, setInstalledSkills] = useState<InstalledSkillRecord[]>([]);
   const [mcpAddOpen, setMcpAddOpen] = useState(false);
   const [mcpBusyName, setMcpBusyName] = useState<string | null>(null);
   const [pendingMcpRemove, setPendingMcpRemove] = useState<McpServerRecord | null>(null);
   const [mcpRemoveBusy, setMcpRemoveBusy] = useState(false);
+  const [pendingSkillRemove, setPendingSkillRemove] = useState<InstalledSkillRecord | null>(null);
+  const [skillRemoveBusy, setSkillRemoveBusy] = useState(false);
   const [requiresNewThread, setRequiresNewThread] = useState(false);
   const [installedLoading, setInstalledLoading] = useState(false);
   const [reloadingPlugins, setReloadingPlugins] = useState(false);
@@ -87,24 +93,36 @@ export function usePluginsState({
   );
   const [pendingUninstall, setPendingUninstall] = useState<InstalledPluginInfo | null>(null);
   const [uninstallBusy, setUninstallBusy] = useState(false);
-  const [expand, setExpand] = useState<{ plugins: boolean; mcp: boolean }>({
+  const [expand, setExpand] = useState<{ plugins: boolean; mcp: boolean; skills: boolean }>({
     plugins: true,
     mcp: true,
+    skills: true,
   });
+
+  const { t } = useI18n();
+  const { toast } = useFeedback();
 
   const refreshInstalled = useCallback(async () => {
     setInstalledLoading(true);
     try {
-      const [pRes, mRes, uiRes] = await Promise.all([
+      const [pRes, mRes, sRes, uiRes] = await Promise.all([
         client.call('plugin.list', threadId ? { thread_id: threadId } : {}),
         client.call('mcp.list', threadId ? { thread_id: threadId } : {}),
+        client
+          .call('skills.list', {
+            ...(threadId ? { thread_id: threadId } : {}),
+            ...(workspaceRoot ? { workspace_root: workspaceRoot } : {}),
+          })
+          .catch(() => ({ skills: [] as InstalledSkillRecord[] })),
         client.call('plugin.ui.list', { slot: 'settings_panel' }).catch(() => ({ views: [] })),
       ]);
       const pList = Array.isArray(pRes) ? pRes : (pRes.plugins ?? []);
       const mList = Array.isArray(mRes) ? mRes : (mRes.servers ?? []);
+      const sList = Array.isArray(sRes?.skills) ? sRes.skills : [];
       const needNew = !Array.isArray(pRes) && Boolean(pRes.requires_new_thread);
       setInstalledPlugins(pList);
       setServerMcp(mList as McpServerRecord[]);
+      setInstalledSkills(sList);
       setSettingsUiViews(Array.isArray(uiRes.views) ? uiRes.views : []);
       if (needNew) setRequiresNewThread(true);
     } catch (e) {
@@ -112,7 +130,7 @@ export function usePluginsState({
     } finally {
       setInstalledLoading(false);
     }
-  }, [client, threadId]);
+  }, [client, threadId, workspaceRoot]);
 
   const refreshMarketplace = useCallback(async () => {
     setMarketLoading(true);
@@ -177,6 +195,50 @@ export function usePluginsState({
     });
   }, [installedPlugins, query]);
 
+  const filteredMcp = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return serverMcp;
+    return serverMcp.filter((s) =>
+      [s.name, s.command, s.url, s.scope, ...(s.args ?? [])]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [query, serverMcp]);
+
+  const filteredSkills = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return installedSkills;
+    return installedSkills.filter((sk) =>
+      [sk.name, sk.description, sk.scope, sk.path]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [installedSkills, query]);
+
+  const handleRemoveSkill = useCallback(
+    async (skill: InstalledSkillRecord) => {
+      setSkillRemoveBusy(true);
+      setBannerNotice(null);
+      try {
+        const res = await client.call('skills.remove', {
+          name: skill.name,
+          ...(threadId ? { thread_id: threadId } : {}),
+          ...(workspaceRoot ? { workspace_root: workspaceRoot } : {}),
+        });
+        if (Array.isArray(res.skills)) setInstalledSkills(res.skills);
+        if (res.requires_new_thread) setRequiresNewThread(true);
+        setPendingSkillRemove(null);
+        toast(t('plugins.skillRemovedNotice', { name: skill.name }), { tone: 'success' });
+        onPluginsChanged?.();
+      } catch (e) {
+        setBannerNotice(e instanceof Error ? e.message : String(e));
+      } finally {
+        setSkillRemoveBusy(false);
+      }
+    },
+    [client, onPluginsChanged, t, threadId, toast, workspaceRoot],
+  );
+
   const actions = usePluginActions({
     client,
     threadId,
@@ -226,13 +288,20 @@ export function usePluginsState({
     installedById,
     filteredInstalled,
     serverMcp,
+    filteredMcp,
     setServerMcp,
+    installedSkills,
+    filteredSkills,
     mcpAddOpen,
     setMcpAddOpen,
     mcpBusyName,
     pendingMcpRemove,
     setPendingMcpRemove,
     mcpRemoveBusy,
+    pendingSkillRemove,
+    setPendingSkillRemove,
+    skillRemoveBusy,
+    handleRemoveSkill,
     requiresNewThread,
     setRequiresNewThread,
     installedLoading,

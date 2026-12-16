@@ -19,6 +19,7 @@ import {
   useFeedback,
 } from '../ui';
 import { InstalledMcpSection } from './InstalledMcpSection';
+import { InstalledSkillsSection } from './InstalledSkillsSection';
 import { MarketplaceTab } from './MarketplaceTab';
 import { McpAddModal } from './McpAddModal';
 import { PluginDetail } from './PluginDetailPanel';
@@ -242,7 +243,7 @@ export const PluginsView = memo(function PluginsView({
               onConfigureInstalled={(item) => state.openInstalledDetail(item, 'configure')}
             />
           ) : (
-            <div key="tab:installed" className="tobi-view-in">
+            <div key="tab:installed" className="tobi-view-in flex flex-col gap-gutter-sm">
               <InstalledMcpSection
                 query={state.query}
                 setQuery={state.setQuery}
@@ -264,11 +265,17 @@ export const PluginsView = memo(function PluginsView({
                 setPendingUninstall={state.setPendingUninstall}
                 handleToggleEnabled={state.handleToggleEnabled}
                 mcpSectionRef={state.mcpSectionRef}
-                serverMcp={state.serverMcp}
+                serverMcp={state.filteredMcp}
                 setMcpAddOpen={state.setMcpAddOpen}
                 mcpBusyName={state.mcpBusyName}
                 handleToggleMcp={state.handleToggleMcp}
                 setPendingMcpRemove={state.setPendingMcpRemove}
+              />
+              <InstalledSkillsSection
+                skills={state.filteredSkills}
+                expanded={state.expand.skills}
+                onToggle={() => state.setExpand((e) => ({ ...e, skills: !e.skills }))}
+                onRequestRemove={state.setPendingSkillRemove}
               />
             </div>
           )}
@@ -357,6 +364,22 @@ export const PluginsView = memo(function PluginsView({
         onCancel={() => state.setPendingMcpRemove(null)}
         onConfirm={() => {
           if (state.pendingMcpRemove) void state.handleRemoveMcp(state.pendingMcpRemove);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(state.pendingSkillRemove)}
+        title={t('plugins.skillRemoveTitle')}
+        description={t('plugins.skillRemoveConfirm', {
+          name: state.pendingSkillRemove?.name ?? '',
+        })}
+        confirmLabel={t('plugins.skillRemove')}
+        cancelLabel={t('common.cancel')}
+        tone="danger"
+        busy={state.skillRemoveBusy}
+        onCancel={() => state.setPendingSkillRemove(null)}
+        onConfirm={() => {
+          if (state.pendingSkillRemove) void state.handleRemoveSkill(state.pendingSkillRemove);
         }}
       />
     </main>

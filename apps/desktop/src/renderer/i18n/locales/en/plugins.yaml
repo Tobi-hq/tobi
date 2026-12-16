@@ -1,7 +1,7 @@
 # ---- plugins (181) ----
 plugins.title: Plugins
 plugins.subtitleMarketplace: Discover and install Python plugins, sandboxes, UI extensions, and skills from federated Git marketplaces.
-plugins.subtitleInstalled: Manage installed Stable & Kernel plugins, secrets, settings, and MCP connections.
+plugins.subtitleInstalled: Manage installed Stable & Kernel plugins, secrets, settings, MCP connections, and SKILL.md skills.
 plugins.tabMarketplace: Marketplace
 plugins.tabInstalled: Installed
 plugins.addMenuLabel: Install plugin or add marketplace
@@ -43,8 +43,8 @@ plugins.details: Details
 plugins.update: Update
 plugins.install: Install
 plugins.configure: Configure
-plugins.filterInstalled: Filter installed plugins and MCP servers
-plugins.filterInstalledPlaceholder: Filter installed plugins and MCP servers…
+plugins.filterInstalled: Filter installed plugins, MCP servers, and skills
+plugins.filterInstalledPlaceholder: Filter installed plugins, MCP servers, and skills…
 plugins.refresh: Refresh
 plugins.hotReload: Hot reload
 plugins.reloading: Reloading…
@@ -95,6 +95,15 @@ plugins.mcpToggleLabel: Toggle {name}
 plugins.mcpMissingCommand: Command is required for stdio transport.
 plugins.mcpMissingUrl: URL is required for http/sse transport.
 plugins.mcpRuntimeOnlyHint: Runtime-only server
+plugins.skillsSection: Skills
+plugins.noSkills: No SKILL.md skills discovered yet. Import from Claude Code / Codex in Settings or place skills in ~/.tobi/skills/.
+plugins.skillScopeGlobal: global
+plugins.skillScopeProject: project
+plugins.skillReadOnlyHint: Managed outside ~/.tobi/skills
+plugins.skillRemove: Remove skill
+plugins.skillRemoveTitle: Remove Skill
+plugins.skillRemoveConfirm: Remove "{name}" from ~/.tobi/skills/? Active threads keep their current static prefix until reloaded.
+plugins.skillRemovedNotice: Removed skill {name}. Takes effect in new threads.
 plugins.toggledNotice: "{id} {state}. Takes effect in new threads."
 plugins.stateEnabled: enabled
 plugins.stateDisabled: disabled

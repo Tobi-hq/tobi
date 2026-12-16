@@ -5,6 +5,7 @@
  */
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n } from '../../i18n';
+import { ExternalImportCard } from '../ExternalImportCard';
 import { ProviderManager } from '../ProviderManager';
 import { Checkbox, Icon, RadioGroup, TobiLogoMark, cx } from '../ui';
 
@@ -115,6 +116,7 @@ export function ProviderSetupStep({ client }: { client: TobiRpcClient }) {
 
 /** Step 3: Default execution environment, approval mode, and starter plugins. */
 export function WorkspaceConfigStep({
+  client,
   environment,
   onEnvironmentChange,
   approval,
@@ -122,6 +124,7 @@ export function WorkspaceConfigStep({
   plugins,
   onTogglePlugin,
 }: {
+  client: TobiRpcClient;
   environment: EnvironmentChoice;
   onEnvironmentChange: (next: EnvironmentChoice) => void;
   approval: ApprovalChoice;
@@ -226,6 +229,8 @@ export function WorkspaceConfigStep({
           ))}
         </div>
       </div>
+
+      <ExternalImportCard client={client} mode="onboarding" />
     </div>
   );
 }

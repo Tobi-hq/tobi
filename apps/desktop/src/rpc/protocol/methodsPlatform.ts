@@ -6,6 +6,10 @@ import type { BillingMode } from './core';
 import type { ProjectContextBudgetResult, ProjectFolder, ProjectSummary } from './threads';
 import type {
   DoctorResult,
+  ImportApplyParams,
+  ImportApplyResult,
+  ImportScanResult,
+  InstalledSkillRecord,
   McpServerRecord,
   PluginReloadResult,
   PricingCapabilitiesResult,
@@ -124,6 +128,27 @@ export interface PlatformRpcMethodMap {
       requires_new_thread: boolean;
       apply_hint?: string;
       servers: McpServerRecord[];
+    };
+  };
+  'import.scan': {
+    params: Record<string, never>;
+    result: ImportScanResult;
+  };
+  'import.apply': {
+    params: ImportApplyParams;
+    result: ImportApplyResult;
+  };
+  'skills.list': {
+    params: { thread_id?: string; workspace_root?: string };
+    result: { skills: InstalledSkillRecord[] };
+  };
+  'skills.remove': {
+    params: { name: string; thread_id?: string; workspace_root?: string };
+    result: {
+      name: string;
+      removed: boolean;
+      requires_new_thread: boolean;
+      skills: InstalledSkillRecord[];
     };
   };
   'plugin.list': {
