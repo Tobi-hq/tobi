@@ -1,0 +1,302 @@
+"""The Tobi microkernel: thread/turn lifecycle, event sequencing, and RPC dispatch."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from tobi_core.cost import PricingResolver
+from tobi_core.types import CompactConfig
+
+from ..app_server.methods import RpcMethodsMixin
+from ..automations import AutomationEngine, DaemonManager
+from ..errors import RpcError, method_not_found
+from ..hooks import HookRegistry
+from ..plugins import (
+    MarketplaceManager,
+    PluginEnvManager,
+    PluginHostSupervisor,
+    PluginSecretStore,
+    SlotRegistry,
+    ThemeRegistry,
+)
+from ..sandbox.session import SandboxBackendRegistry
+from ..stores.archive_store import ArchiveStore
+from ..stores.session_store import SessionStore
+from ..tools.registry import ToolSpec
+from ..transport.http_ws import PluginUiTokenManager
+from .approval_rules import ApprovalRuleStore
+from .automations_bridge import KernelAutomationsMixin
+from .prefix_plugins import KernelPrefixPluginsMixin
+from .state import (
+    _MUTATING_SANDBOX_SWITCH,
+    EventCallback,
+    ThreadState,
+    _iso_now,
+    _run_git,
+    _uid,
+)
+from .thread_continuation import KernelThreadContinuationMixin
+from .threads import KernelThreadsMixin
+from .turns import KernelTurnsMixin
+
+
+class ServerKernel(
+    RpcMethodsMixin,
+    KernelPrefixPluginsMixin,
+    KernelAutomationsMixin,
+    KernelThreadsMixin,
+    KernelThreadContinuationMixin,
+    KernelTurnsMixin,
+):
+    """Microkernel coordinating threads, turns, tools, plugins, sandboxes, and RPC dispatch."""
+
+    def __init__(
+        self,
+        *,
+        store: SessionStore | None = None,
+        archive: ArchiveStore | None = None,
+        pricing_resolver: PricingResolver | None = None,
+        extra_tools: list[ToolSpec] | None = None,
+        compact_config: CompactConfig | None = None,
+        agent_runner: Callable[..., Awaitable[Any]] | None = None,
+        workspace_root: str | None = None,
+    ) -> None:
+        self.store = store or SessionStore()
+        self.archive = archive or ArchiveStore()
+        self.approval_rules = ApprovalRuleStore()
+        self.default_workspace = workspace_root or os.getcwd()
+        if pricing_resolver is not None:
+            self.pricing_resolver = pricing_resolver
+        else:
+            from ..paths import pricing_cache_path
+            from ..providers.pricing import load_pricing_overrides
+
+            self.pricing_resolver = PricingResolver(
+                user_overrides=load_pricing_overrides(self.default_workspace),
+                remote_cache_path=pricing_cache_path(),
+            )
+        self.extra_tools = extra_tools or []
+        self.compact_config = compact_config or CompactConfig()
+        self.agent_runner = agent_runner
+        self.threads: dict[str, ThreadState] = {}
+        self.hook_registry = HookRegistry()
+        self.plugin_scopes: list[Any] = []
+        from ..plugins import PluginManager
+
+        self.plugin_manager = PluginManager(hook_registry=self.hook_registry)
+        self.secret_store = PluginSecretStore()
+        self.env_manager = PluginEnvManager()
+        self.marketplace = MarketplaceManager(
+            env_manager=self.env_manager,
+            secret_store=self.secret_store,
+        )
+        self.plugin_host = PluginHostSupervisor(
+            on_stream_chunk=self._on_plugin_stream_chunk,
+            on_ui_updated=self._on_plugin_ui_updated,
+            on_log=self._on_plugin_log,
+            on_thread_read=self._on_plugin_thread_read,
+            on_crash=self._on_plugin_host_crash,
+            on_trigger_event=self._on_plugin_trigger_event,
+        )
+        self.sandbox_registry = SandboxBackendRegistry(register_builtin=True)
+        self.theme_registry = ThemeRegistry()
+        self.slot_registry = SlotRegistry()
+        self.plugin_ui_tokens = PluginUiTokenManager()
+        self._stable_generation: int = 0
+        self._stable_load_errors: list[dict[str, str]] = []
+        self._global_subscribers: list[Callable[[str, dict[str, Any]], Any]] = []
+        self.automations = AutomationEngine(
+            self.store,
+            workspace_root=self.default_workspace,
+            run_executor=self._automation_run_executor,
+            worktree_create=self._automation_worktree_create,
+            worktree_apply=self._automation_worktree_apply,
+            worktree_remove=self._automation_worktree_remove,
+            cancel_turn_fn=self._automation_cancel_turn,
+            sink_invoker=self._automation_invoke_sink,
+            available_sinks_fn=self.plugin_host.list_sinks,
+            secret_lookup=self._lookup_automation_secret,
+            emit_event=self._emit_global,
+        )
+        self.daemon = DaemonManager()
+        from ..sandbox.pty_terminal import TerminalManager
+
+        self.terminals = TerminalManager(
+            on_output=lambda tid, data: self._emit_global(
+                "terminal.output", {"terminal_id": tid, "data": data}
+            ),
+            on_exit=lambda tid, code: self._emit_global(
+                "terminal.exit", {"terminal_id": tid, "exit_code": code}
+            ),
+        )
+        self.mcp_servers: list[dict[str, Any]] = []
+        self.commands: dict[str, dict[str, Any]] = {}
+        self._btw_tasks: dict[str, asyncio.Task[Any]] = {}
+        from ..runtime import BackgroundTaskManager, SubagentManager, SwarmBoard
+
+        self.task_manager = BackgroundTaskManager(on_update=self._on_task_updated)
+        self.subagent_manager = SubagentManager(kernel=self, on_update=self._on_subagent_updated)
+        self.swarm_board = SwarmBoard(kernel=self)
+        self._register_core_commands()
+
+    def _on_task_updated(self, thread_id: str, task: dict[str, Any]) -> None:
+        if thread_id in self.threads:
+            self._emit(thread_id, "task.updated", {"thread_id": thread_id, "task": task})
+
+    def _on_subagent_updated(self, thread_id: str, run: dict[str, Any]) -> None:
+        try:
+            self.store.upsert_subagent_run(run)
+        except Exception:  # noqa: BLE001
+            pass
+        if thread_id in self.threads:
+            self._emit(thread_id, "subagent.updated", {"thread_id": thread_id, "run": run})
+        self._emit_global("subagent.updated", {"thread_id": thread_id, "run": run})
+
+    # =====================================================================
+    # Subscription & event fan-out
+    # =====================================================================
+    def subscribe(self, thread_id: str, callback: EventCallback) -> Callable[[], None]:
+        """Subscribe to persisted events for ``thread_id`` and return an unsubscribe handle."""
+        st = self._require_thread(thread_id)
+        if callback not in st.subscribers:
+            st.subscribers.append(callback)
+
+        def _unsub() -> None:
+            if callback in st.subscribers:
+                st.subscribers.remove(callback)
+
+        return _unsub
+
+    def _emit(self, thread_id: str, event: str, payload: dict[str, Any]) -> int:
+        """Persist event with a fresh seq_id BEFORE broadcasting (gapless)."""
+        seq = self.store.append_event(thread_id, event, payload)
+        envelope = {
+            "thread_id": thread_id,
+            "seq_id": seq,
+            "replay": False,
+            "timestamp": _iso_now(),
+            "event": event,
+            "payload": payload,
+        }
+        st = self.threads.get(thread_id)
+        if st:
+            if (
+                st.run_id
+                and event == "item.completed"
+                and payload.get("kind") == "assistant_message"
+            ):
+                st.automation_assistant_text = str(payload.get("text") or "")
+            for cb in list(st.subscribers):
+                try:
+                    res = cb(envelope)
+                    if asyncio.iscoroutine(res):
+                        asyncio.create_task(res)
+                except Exception:  # noqa: BLE001
+                    pass
+        return seq
+
+    def subscribe_global(
+        self, callback: Callable[[str, dict[str, Any]], Any]
+    ) -> Callable[[], None]:
+        """Subscribe to server-wide notifications (e.g. ``automation.*``)."""
+        if callback not in self._global_subscribers:
+            self._global_subscribers.append(callback)
+
+        def _unsub() -> None:
+            if callback in self._global_subscribers:
+                self._global_subscribers.remove(callback)
+
+        return _unsub
+
+    def _emit_global(self, event: str, payload: dict[str, Any]) -> None:
+        for cb in list(self._global_subscribers):
+            try:
+                res = cb(event, payload)
+                if asyncio.iscoroutine(res):
+                    asyncio.create_task(res)
+            except Exception:  # noqa: BLE001
+                pass
+
+    # =====================================================================
+    # RPC dispatch
+    # =====================================================================
+    async def handle_rpc(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """Dispatch a JSON-RPC method name to the matching ``_rpc_*`` or ``ext.*`` handler."""
+        params = params or {}
+        handler = getattr(self, f"_rpc_{method.replace('.', '_')}", None)
+        if handler is None:
+            if method.startswith("ext."):
+                return await self._dispatch_ext_rpc(method, params)
+            raise method_not_found(method)
+        result = handler(params)
+        if asyncio.iscoroutine(result):
+            result = await result
+        return result
+
+    async def handle_envelope(self, env: dict[str, Any]) -> dict[str, Any] | None:
+        """Handle a full JSON-RPC envelope dict; returns a response envelope."""
+        from ..transport import jsonrpc
+
+        if env.get("method") == "session.authenticate":
+            return jsonrpc.success(env.get("id"), {"authenticated": True})
+        req_id = env.get("id")
+        method = env.get("method", "")
+        params = env.get("params") or {}
+        try:
+            result = await self.handle_rpc(method, params)
+        except RpcError as exc:
+            if req_id is None:
+                return None
+            return jsonrpc.error(req_id, exc.code, exc.message, exc.data)
+        except Exception as exc:  # noqa: BLE001
+            if req_id is None:
+                return None
+            from ..errors import INTERNAL_ERROR
+
+            return jsonrpc.error(req_id, INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
+        if req_id is None:
+            return None
+        return jsonrpc.success(req_id, result)
+
+    async def aclose(self) -> None:
+        """Gracefully shut down tasks, subagents, schedulers, terminals, sandboxes, and plugins."""
+        for t in list(getattr(self, "_btw_tasks", {}).values()):
+            t.cancel()
+        if hasattr(self, "task_manager"):
+            await self.task_manager.shutdown()
+        if hasattr(self, "subagent_manager"):
+            await self.subagent_manager.shutdown()
+        await self.automations.stop_scheduler()
+        self.terminals.close_all()
+        for st in list(self.threads.values()):
+            if st.sandbox_session is not None and hasattr(st.sandbox_session, "destroy"):
+                try:
+                    await st.sandbox_session.destroy()
+                except Exception:  # noqa: BLE001
+                    pass
+        await self.plugin_host.stop()
+        await self.plugin_manager.aclose_all()
+
+    async def shutdown(self) -> None:
+        """Alias for ``aclose()`` used by server lifecycle hooks."""
+        await self.aclose()
+
+    def _register_core_commands(self) -> None:
+        from ..app_server.commands import core_commands
+
+        for cmd in core_commands():
+            self.commands[cmd["name"]] = cmd
+
+
+__all__ = [
+    "ServerKernel",
+    "ThreadState",
+    "_run_git",
+    "_uid",
+    "_iso_now",
+    "EventCallback",
+    "_MUTATING_SANDBOX_SWITCH",
+]

@@ -1,0 +1,284 @@
+/* Toast, notification center, spring timing, touch fallback, and reduced-motion rules. */
+
+:where([popover].tobi-top-layer) {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  max-width: none;
+  max-height: none;
+  color: inherit;
+}
+
+.tobi-toast-layer {
+  position: fixed;
+  top: var(--space-float-top);
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+}
+
+.tobi-notif-layer {
+  position: fixed;
+  top: var(--space-float-top);
+  right: var(--space-float-edge);
+  left: auto;
+  bottom: auto;
+}
+
+.tobi-toast-surface {
+  background: var(--toast-bg);
+  border: 1px solid var(--toast-border);
+  box-shadow: var(--toast-shadow);
+  transition: width 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.tobi-toast-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.tobi-toast-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, var(--toast-sheen) 50%, transparent 100%);
+  animation: tobi-toast-sheen-sweep 900ms ease-out 80ms 1 both;
+}
+
+.tobi-toast-4a-in {
+  animation: tobi-toast-4a-in 500ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+
+.tobi-toast-4a-out {
+  pointer-events: none;
+  animation: tobi-toast-4a-out 220ms ease-in both;
+}
+
+.tobi-toast-morph-out {
+  animation: tobi-toast-morph-out 180ms ease-in both;
+}
+
+.tobi-toast-morph-in {
+  animation: tobi-toast-morph-in 300ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+.tobi-toast-icon-out {
+  animation: tobi-toast-icon-out 180ms ease-in both;
+}
+
+.tobi-toast-icon-in {
+  animation: tobi-toast-icon-in 320ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.tobi-notif-enter {
+  animation: tobi-notif-enter 560ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.tobi-notif-dismiss {
+  pointer-events: none;
+  animation: tobi-notif-dismiss 260ms ease-in both;
+}
+
+.tobi-notif-card {
+  transition:
+    transform 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 320ms ease-out,
+    box-shadow 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.tobi-notif-card-gap-close {
+  transition:
+    transform 400ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 400ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 320ms ease-out,
+    box-shadow 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.tobi-toast-in,
+.tobi-progress-card-in {
+  animation:
+    tobi-progress-card-in 280ms var(--ease-fast-out) both,
+    tobi-fade-in 140ms ease-out both;
+}
+
+.tobi-toast-out {
+  pointer-events: none;
+  animation: tobi-fade-out 150ms var(--ease-exit) both;
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  .tobi-dialog-in {
+    animation:
+      tobi-panel-tf 180ms var(--spring-panel) both,
+      tobi-fade-in 80ms ease-out both;
+  }
+
+  .tobi-preview-in {
+    animation:
+      tobi-preview-tf 540ms var(--spring-preview) both,
+      tobi-fade-in 110ms ease-out both;
+  }
+
+  .tobi-preview-btn {
+    animation:
+      tobi-preview-btn-tf 340ms var(--spring-preview-btn) 60ms both,
+      tobi-fade-in 110ms ease-out 60ms both;
+  }
+
+  .tobi-toast-in,
+  .tobi-progress-card-in {
+    animation:
+      tobi-toast-tf 420ms var(--spring-toast) both,
+      tobi-fade-in 140ms ease-out both;
+  }
+}
+
+@media (hover: none) {
+  .tobi-touch-flex {
+    display: flex !important;
+  }
+  .tobi-touch-inline-flex {
+    display: inline-flex !important;
+  }
+  .tobi-touch-visible {
+    opacity: 1 !important;
+  }
+  .tobi-touch-hide {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tobi-app-stage {
+    transition: none !important;
+  }
+
+  .tobi-app-stage[data-receded='true'] {
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .tobi-wait-enter,
+  .tobi-wait-exit,
+  .tobi-actions-fade,
+  .tobi-text-morph-in,
+  .tobi-shake-error,
+  .tobi-toolbar-material {
+    animation: none !important;
+    transform: none !important;
+    filter: none !important;
+    clip-path: none !important;
+  }
+
+  .tobi-toast-sheen::after {
+    display: none !important;
+    animation: none !important;
+  }
+
+  .tobi-toast-surface,
+  .tobi-notif-card,
+  .tobi-notif-card-gap-close {
+    transition: opacity 150ms ease-out !important;
+  }
+
+  .tobi-backdrop-in,
+  .tobi-dialog-in,
+  .tobi-preview-in,
+  .tobi-preview-btn,
+  .tobi-popover-in,
+  .tobi-popover-in > *,
+  .tobi-submenu-in,
+  .tobi-card-in,
+  .tobi-card-swap-in,
+  .tobi-toolbar-surface,
+  .tobi-toolbar-content,
+  .tobi-toolbar-btn,
+  .tobi-pill-in,
+  .tobi-bubble-in,
+  .tobi-stagger-item,
+  .tobi-row-reveal,
+  .tobi-toast-in,
+  .tobi-progress-card-in,
+  .tobi-toast-4a-in,
+  .tobi-toast-morph-in,
+  .tobi-toast-icon-in,
+  .tobi-notif-enter,
+  .tobi-view-in {
+    animation: tobi-fade-in 150ms ease-out both !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .tobi-backdrop-out,
+  .tobi-dialog-out,
+  .tobi-popover-out,
+  .tobi-submenu-out,
+  .tobi-card-out,
+  .tobi-toast-out,
+  .tobi-toast-4a-out,
+  .tobi-toast-morph-out,
+  .tobi-toast-icon-out,
+  .tobi-notif-dismiss {
+    animation: tobi-fade-out 150ms ease-out both !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .tobi-label-in {
+    animation: tobi-fade-in 120ms ease-out both !important;
+    transform: none !important;
+  }
+
+  .tobi-label-out {
+    animation: tobi-fade-out 60ms ease-out both !important;
+    transform: none !important;
+  }
+
+  .tobi-label-move,
+  .tobi-expand,
+  .tobi-expand__content,
+  .tobi-chevron {
+    transition: none !important;
+  }
+
+  .tobi-expand__content {
+    transform: none !important;
+  }
+
+  .tobi-spinner-ring,
+  .tobi-progress-indeterminate {
+    animation: tobi-soft-pulse 1.6s ease-in-out infinite !important;
+    transform: none !important;
+  }
+
+  .tobi-skeleton-list::after {
+    display: none !important;
+  }
+
+  .tobi-skeleton-shape {
+    animation: tobi-soft-pulse 1.8s ease-in-out infinite;
+  }
+
+  .tobi-btn-primary:active:not(:disabled),
+  .tobi-btn-secondary:active:not(:disabled),
+  .tobi-btn-ghost:active:not(:disabled),
+  .tobi-btn-danger:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .tobi-thinking-shimmer {
+    animation: none !important;
+    background: none !important;
+    -webkit-background-clip: initial !important;
+    background-clip: initial !important;
+    color: var(--on-surface-variant) !important;
+  }
+}

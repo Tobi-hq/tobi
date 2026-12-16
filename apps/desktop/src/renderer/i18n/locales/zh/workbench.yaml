@@ -1,0 +1,166 @@
+# ---- workbench (54) ----
+workbench.review: 审查
+workbench.reviewDesc: 查看未提交的 Git 变更
+workbench.openFile: 打开文件
+workbench.openFileDesc: 浏览并在标签页中查看代码文件
+workbench.terminal: 终端
+workbench.terminalDesc: 打开工作区交互式终端
+workbench.browser: 浏览器
+workbench.browserDesc: 预览本地服务或打开外部网页
+workbench.sideQuestion: 旁路提问
+workbench.sideQuestionDesc: 不污染主会话的 /btw 提问
+workbench.plugins: 插件
+workbench.pluginsDesc: 当前会话已激活的 MCP 与插件
+workbench.swarm: Swarm 与子代理
+workbench.swarmDesc: Agent Swarm 协作看板、子代理对话与关系图
+workbench.tasks: 后台任务
+workbench.tasksDesc: 异步后台 Shell 任务与实时输出日志
+workbench.newTab: 新建标签页
+workbench.refreshTab: 刷新当前标签页
+workbench.hideWorkbench: 收起工作台
+workbench.emptyTitle: 工作台暂无标签页
+workbench.emptyDesc: 点击下方工具或上方 + 号打开审查、文件、浏览器或旁路提问。
+workbench.noChanges: 暂无改动
+workbench.noChangesDesc: 当前工作区干净，代理修改文件后会显示在这里。
+workbench.loadingDiff: 正在加载差异…
+workbench.rewind: 回溯 (turn.rollback)
+workbench.filterFiles: 搜索工作区文件以在新标签页打开…
+workbench.noFiles: 未找到匹配文件
+workbench.noFilesDesc: 请尝试清空筛选词或刷新文件列表。
+workbench.noOutput: 暂无命令输出
+workbench.noOutputDesc: 代理执行的命令标准输出将在此显示。
+workbench.openInBrowser: 在系统浏览器中打开
+workbench.remotePreviewTitle: 外部网页预览
+workbench.remotePreviewDesc: 安全策略仅允许内嵌 localhost 页面，外网地址请使用系统浏览器打开。
+workbench.btwBanner: 发起临时 /btw 旁路提问，不会修改主会话记录。
+workbench.btwEmptyTitle: 暂无旁路提问
+workbench.btwEmptyDesc: 可在不打断主上下文的情况下随时追问符号、文件行为或设计细节。
+workbench.btwPlaceholder: 输入 /btw 旁路问题…
+workbench.btwClear: 清空
+workbench.btwReadOnlyBadge: 只读代理
+workbench.btwComposerPlaceholder: 输入旁路问题…（Enter 发送，Shift+Enter 换行，@ 添加上下文）
+workbench.ask: 提问
+workbench.asking: 提问中…
+workbench.pluginsBanner: 当前会话已冻结的工具集与 MCP 服务
+workbench.managePlugins: 管理插件
+workbench.noPluginsTitle: 暂无活跃插件或 MCP 服务
+workbench.noPluginsDesc: 启用的插件或 MCP 将在新建会话后生效。
+workbench.pluginViews: 插件视图
+workbench.sandboxSession: 沙箱会话
+workbench.suspend: 休眠
+workbench.resume: 唤醒
+workbench.loadingPlugins: 正在加载当前会话插件…
+workbench.copy: 复制
+workbench.copied: 已复制
+workbench.rollbackTitle: 回溯工作区
+workbench.rollbackConfirm: 确定要回溯到 {turnId} 之前的检查点吗？这会还原当前工作区文件。
+workbench.rollbackAction: 回溯
+workbench.backgroundTasks: 后台任务
+workbench.viewAll: 查看全部
+workbench.preview: 预览
+workbench.source: 源码
+workbench.toggleTree: 展开/收起目录树
+workbench.selectFileTitle: 选择要查看的文件
+workbench.selectFileDesc: 在右侧目录树中点击文件，或通过路径快速筛选查看。
+workbench.filesTreeTitle: 文件目录
+workbench.exportTrace: 导出诊断 Trace
+workbench.exportTraceJson: JSON
+workbench.exportTraceMarkdown: Markdown
+workbench.exportTraceSuccess: "已导出诊断 Trace（{format}）"
+workbench.exportTraceError: "导出诊断 Trace 失败：{error}"
+workbench.credBackendDpapi: Windows DPAPI 加密
+workbench.credBackendKeychain: macOS 钥匙串
+workbench.credBackendSecretService: Linux 密钥环
+workbench.credBackendFile0600: 本地 0600 文件
+diff.expandLines: "展开 {count} 行"
+diff.expandAll: 展开全部未修改行
+diff.collapseContext: 折叠未修改行（仅看变更）
+diff.hiddenLines: "已折叠 {count} 行未修改内容"
+diff.openInFiles: 在文件浏览器中打开
+
+# ---- terminal (9) ----
+terminal.starting: 正在启动交互式终端…
+terminal.exited: 终端进程已退出（退出码 {code}）
+terminal.restart: 重启终端
+terminal.clear: 清空屏幕
+terminal.switchShell: 切换终端 Shell
+terminal.menu: 终端选项
+terminal.copy: 复制
+terminal.paste: 粘贴
+terminal.newShellError: 启动终端失败：{error}
+
+# ---- tasks (29) ----
+tasks.filterAll: 全部
+tasks.filterSwarm: Swarm 看板
+tasks.filterShell: Shell 任务
+tasks.filterSubagents: 子代理
+tasks.runningCount: "{count} 个运行中"
+tasks.refresh: 刷新任务列表
+tasks.loading: 正在加载后台任务…
+tasks.emptyTitle: 暂无后台任务
+tasks.emptyDesc: Agent 在后台执行的 Shell 命令（background=true）会实时显示在这里。
+tasks.shellSection: 后台 Shell 任务
+tasks.subagentsSection: 子代理对话线程
+tasks.noShellTasks: 当前会话暂无后台 Shell 任务。
+tasks.noSubagentRuns: 当前会话暂无子代理运行记录。
+tasks.daemonBadge: 常驻服务
+tasks.viewLogs: 查看日志
+tasks.hideLogs: 收起日志
+tasks.stop: 停止
+tasks.cancel: 取消
+tasks.logsHeader: 实时输出（共 {count} 行）
+tasks.noLogsYet: （暂未捕获到输出）
+tasks.stdinPlaceholder: 输入标准输入内容后按 Enter 发送…
+tasks.sendStdin: 发送
+tasks.resultToggle: 查看结果
+tasks.openConversation: 打开对话
+tasks.openSwarmBoard: Swarm 看板
+tasks.toolCallsCount: "{count} 次工具"
+tasks.turnsCount: "{count} 轮"
+tasks.runningTool: "正在运行 {tool}…"
+tasks.followUpPlaceholder: 直接给此子代理发送追问…
+tasks.sendFollowUp: 发送
+
+# ---- swarm (37) ----
+swarm.rosterTitle: Swarm 成员花名册
+swarm.emptyTitle: 暂无 Swarm 协作消息
+swarm.emptyDesc: 来自 @coordinator、各子代理或你（使用 @名称 / @all）的消息都会显示在这里。
+swarm.postPlaceholder: 发送到 Swarm 留言板（用 @名称 或 @all 唤醒对应子代理）…
+swarm.sendPost: 发送
+swarm.defaultTitle: Agent Swarm
+swarm.liveBadge: 实时
+swarm.idleBadge: 已完成
+swarm.tabOverview: 概览
+swarm.tabBoard: 消息板
+swarm.tabMembers: 成员
+swarm.tabGraph: 关系图
+swarm.tasksCompleted: "{done} / {total} 项任务已完成"
+swarm.threadsSection: 线程
+swarm.teamMembersSection: 团队成员
+swarm.coordinatorLabel: 协调者
+swarm.workingStatus: 工作中
+swarm.waitingStatus: 等待中
+swarm.doneStatus: 已完成
+swarm.failedStatus: 已失败
+swarm.exitedSection: 已退出
+swarm.searchMessages: 搜索消息…
+swarm.searchMembers: 搜索成员…
+swarm.filterAllSenders: 全部
+swarm.noMatchingMessages: 无匹配消息
+swarm.noMatchingMembers: 无匹配成员
+swarm.graphHive: 蜂巢
+swarm.graphMentions: 提及图
+swarm.graphMessagesElapsed: "{count} 条消息 · 历时 {elapsed}"
+swarm.graphHideInactive: 隐藏非活跃
+swarm.graphExpandAll: 展开 @all
+swarm.graphEmpty: 产生 Swarm 协作消息后，这里会展示蜂巢状态图与 @提及关系图。
+swarm.legendDone: 已完成任务
+swarm.legendRecentMsg: 刚发出的消息
+swarm.legendWaiting: 正在等待
+swarm.legendMentionEdge: "@提及，线宽 = 次数"
+swarm.legendAllEdge: 通过 @all
+swarm.legendNoMentions: 未提及他人的发言
+swarm.openThread: 打开对话
+swarm.jumpToLive: 实时
+swarm.allBroadcastHint: "@all 广播，由「展开 @all」控制绘制"
+swarm.refresh: 刷新 Swarm 看板

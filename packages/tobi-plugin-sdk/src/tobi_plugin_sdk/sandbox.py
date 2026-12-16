@@ -1,0 +1,289 @@
+"""Sandbox plugin base classes and DTOs for Stable Tier plugins.
+
+Supports local OS, local container, and remote/cloud execution environments
+across both ``host_shared`` and ``proxied`` filesystem modes.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import Field
+
+from .models import SandboxFsMode, SandboxKind, SandboxPolicy, SdkModel
+
+if TYPE_CHECKING:
+    from .host_client import HostClient
+
+SessionState = Literal["ready", "starting", "suspended", "destroyed", "error"]
+
+
+class SandboxCapabilities(SdkModel):
+    backend_id: str
+    kind: SandboxKind = "remote_cloud"
+    fs_mode: SandboxFsMode = "proxied"
+    supported_policies: list[SandboxPolicy] = Field(default_factory=lambda: ["workspace-write"])
+    supports_network_isolation: bool = False
+    supports_ro_git: bool = False
+    supports_native_checkpoint: bool = False
+    supports_suspend_resume: bool = False
+    supports_grep: bool = True
+    supports_glob: bool = True
+    supports_apply_patch: bool = True
+
+
+class SessionCreateRequest(SdkModel):
+    thread_id: str
+    workspace_root: str = ""
+    policy: SandboxPolicy = "workspace-write"
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxSessionInfo(SdkModel):
+    session_id: str
+    backend_id: str = ""
+    state: SessionState = "ready"
+    fs_mode: SandboxFsMode = "proxied"
+    workspace_handle: str | None = None
+    detail: str | None = None
+    supports_grep: bool = True
+    supports_glob: bool = True
+    supports_apply_patch: bool = True
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExecRequest(SdkModel):
+    exec_id: str = ""
+    command: str | None = None
+    argv: list[str] | None = None
+    cwd: str | None = None
+    env: dict[str, str] = Field(default_factory=dict)
+    timeout_s: float | None = 120.0
+    stream: bool = False
+
+
+class ExecResult(SdkModel):
+    exit_code: int = 0
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+    duration_s: float = 0.0
+    blocked: bool = False
+    error: str | None = None
+
+
+class FsEntry(SdkModel):
+    name: str
+    path: str
+    is_dir: bool = False
+    is_file: bool = True
+    size: int = 0
+    mtime: float | None = None
+
+
+class FsStat(SdkModel):
+    path: str
+    exists: bool = True
+    is_dir: bool = False
+    is_file: bool = True
+    size: int = 0
+    mtime: float | None = None
+
+
+class GrepMatch(SdkModel):
+    path: str
+    line: int
+    text: str
+
+
+class PatchResult(SdkModel):
+    ok: bool = True
+    applied_files: list[str] = Field(default_factory=list)
+    output: str = ""
+    error: str | None = None
+
+
+class GitStatus(SdkModel):
+    branch: str = ""
+    clean: bool = True
+    staged: list[str] = Field(default_factory=list)
+    modified: list[str] = Field(default_factory=list)
+    untracked: list[str] = Field(default_factory=list)
+    raw: str = ""
+
+
+class GitDiff(SdkModel):
+    diff: str = ""
+    files: list[str] = Field(default_factory=list)
+
+
+class CheckpointRef(SdkModel):
+    checkpoint_id: str
+    turn_id: str = ""
+    strategy: Literal["git_tree", "native"] = "native"
+    created_at: float | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxSession:
+    """Base class for a thread-bound sandbox execution session.
+
+    Subclasses implement command execution, base ``fs_*`` primitives (when
+    ``fs_mode == "proxied"``), ``git_*`` inspection, and checkpoints. High-level
+    ``fs_apply_patch``, ``fs_grep``, and ``fs_glob`` are optional single-RTT
+    optimizations; omitting them triggers automatic fallback in ``tobi-harness``.
+    """
+
+    session_id: str
+    backend_id: str = ""
+    fs_mode: SandboxFsMode = "proxied"
+    host: HostClient | None = None
+
+    def detected_fs_capabilities(self) -> dict[str, bool]:
+        cls = type(self)
+        return {
+            "supports_grep": cls.fs_grep is not SandboxSession.fs_grep,
+            "supports_glob": cls.fs_glob is not SandboxSession.fs_glob,
+            "supports_apply_patch": cls.fs_apply_patch is not SandboxSession.fs_apply_patch,
+        }
+
+    # -- Lifecycle -----------------------------------------------------------
+    async def status(self) -> SandboxSessionInfo:
+        caps = self.detected_fs_capabilities()
+        return SandboxSessionInfo(
+            session_id=getattr(self, "session_id", ""),
+            backend_id=getattr(self, "backend_id", ""),
+            state="ready",
+            fs_mode=getattr(self, "fs_mode", "proxied"),
+            **caps,
+        )
+
+    async def suspend(self) -> SandboxSessionInfo:
+        raise NotImplementedError("suspend is not supported by this sandbox backend")
+
+    async def resume(self) -> SandboxSessionInfo:
+        raise NotImplementedError("resume is not supported by this sandbox backend")
+
+    async def destroy(self) -> None:
+        return None
+
+    # -- Command execution ---------------------------------------------------
+    async def exec(self, req: ExecRequest) -> ExecResult:
+        raise NotImplementedError("exec must be implemented by SandboxSession")
+
+    async def cancel(self, exec_id: str) -> bool:
+        return False
+
+    # -- Base filesystem proxy primitives -----------------------------------
+    async def fs_list(self, path: str = ".") -> list[FsEntry]:
+        raise NotImplementedError("fs_list must be implemented for proxied sandboxes")
+
+    async def fs_stat(self, path: str) -> FsStat:
+        raise NotImplementedError("fs_stat must be implemented for proxied sandboxes")
+
+    async def fs_read(self, path: str, *, binary: bool = False) -> bytes | str:
+        raise NotImplementedError("fs_read must be implemented for proxied sandboxes")
+
+    async def fs_write(self, path: str, content: bytes | str) -> None:
+        raise NotImplementedError("fs_write must be implemented for proxied sandboxes")
+
+    async def fs_delete(self, path: str) -> bool:
+        raise NotImplementedError("fs_delete must be implemented for proxied sandboxes")
+
+    # -- Optional single-RTT batch filesystem primitives ---------------------
+    async def fs_apply_patch(self, patch: str) -> PatchResult:
+        raise NotImplementedError("fs_apply_patch not implemented")
+
+    async def fs_grep(
+        self,
+        pattern: str,
+        path: str = ".",
+        *,
+        regex: bool = True,
+        max_matches: int = 500,
+    ) -> list[GrepMatch]:
+        raise NotImplementedError("fs_grep not implemented")
+
+    async def fs_glob(self, pattern: str, path: str = ".") -> list[str]:
+        raise NotImplementedError("fs_glob not implemented")
+
+    # -- Git & checkpoints ---------------------------------------------------
+    async def git_status(self) -> GitStatus:
+        raise NotImplementedError("git_status not implemented")
+
+    async def git_diff(
+        self, *, staged: bool = False, path: str | None = None, base: str | None = None
+    ) -> GitDiff:
+        raise NotImplementedError("git_diff not implemented")
+
+    async def checkpoint_create(self, turn_id: str) -> CheckpointRef:
+        raise NotImplementedError("checkpoint_create not implemented")
+
+    async def checkpoint_restore(self, checkpoint_id: str) -> bool:
+        raise NotImplementedError("checkpoint_restore not implemented")
+
+
+class SandboxBackend:
+    """Global descriptor and factory for creating :class:`SandboxSession` instances."""
+
+    backend_id: str = ""
+    kind: SandboxKind = "remote_cloud"
+    fs_mode: SandboxFsMode = "proxied"
+    supported_policies: list[SandboxPolicy] = ["workspace-write"]
+    supports_network_isolation: bool = False
+    supports_ro_git: bool = False
+    supports_native_checkpoint: bool = False
+    supports_suspend_resume: bool = False
+    supports_grep: bool = True
+    supports_glob: bool = True
+    supports_apply_patch: bool = True
+
+    def __init__(
+        self,
+        *,
+        settings: dict[str, Any] | None = None,
+        secrets: dict[str, str] | None = None,
+        permissions: dict[str, Any] | None = None,
+        host: HostClient | None = None,
+    ) -> None:
+        self.settings: dict[str, Any] = dict(settings or {})
+        self.secrets: dict[str, str] = dict(secrets or {})
+        self.permissions: dict[str, Any] = dict(permissions or {})
+        self.host: HostClient | None = host
+
+    def capabilities(self) -> SandboxCapabilities:
+        return SandboxCapabilities(
+            backend_id=self.backend_id,
+            kind=self.kind,
+            fs_mode=self.fs_mode,
+            supported_policies=list(self.supported_policies),
+            supports_network_isolation=self.supports_network_isolation,
+            supports_ro_git=self.supports_ro_git,
+            supports_native_checkpoint=self.supports_native_checkpoint,
+            supports_suspend_resume=self.supports_suspend_resume,
+            supports_grep=self.supports_grep,
+            supports_glob=self.supports_glob,
+            supports_apply_patch=self.supports_apply_patch,
+        )
+
+    async def create_session(self, req: SessionCreateRequest) -> SandboxSession:
+        raise NotImplementedError("SandboxBackend.create_session must be implemented")
+
+
+__all__ = [
+    "SessionState",
+    "SandboxCapabilities",
+    "SessionCreateRequest",
+    "SandboxSessionInfo",
+    "ExecRequest",
+    "ExecResult",
+    "FsEntry",
+    "FsStat",
+    "GrepMatch",
+    "PatchResult",
+    "GitStatus",
+    "GitDiff",
+    "CheckpointRef",
+    "SandboxSession",
+    "SandboxBackend",
+]

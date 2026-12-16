@@ -1,0 +1,255 @@
+# ---- settings (52) ----
+settings.backToApp: Back to app
+settings.searchPlaceholder: Search settings…
+settings.runDoctor: Run Doctor Check
+settings.userScope: User (~/.tobi)
+settings.projectScope: Project (.tobi)
+settings.changesImmediate: Changes apply immediately unless tagged
+settings.tagNewThread: New thread
+settings.tagRestart: Restart
+settings.savedLocallyRejected: "Saved locally — server rejected: {error}"
+settings.lowMicHint: Detected Windows file permission or Low Integrity (MIC) block on .venv — run icacls ".venv" /setintegritylevel M /T /Q in PowerShell and restart Tobi.
+settings.cat.general: General
+settings.cat.generalDesc: Appearance, startup, and notifications
+settings.cat.models: Models
+settings.cat.modelsDesc: Role defaults and providers
+settings.cat.context: Context & Memory
+settings.cat.contextDesc: Context engine, folding, and rules
+settings.cat.shell: Shell
+settings.cat.shellDesc: Execution shell and PATH
+settings.cat.usage: Usage
+settings.cat.usageDesc: Budgets and price overrides
+settings.cat.server: Server
+settings.cat.serverDesc: Transport, binding, and remote access
+settings.cat.keyboard: Keyboard
+settings.cat.keyboardDesc: Input behaviour and keybindings
+settings.cat.automations: Automations
+settings.cat.automationsDesc: Background daemon, default policies, and guardrails
+settings.cat.extensions: Plugins & Extensions
+settings.cat.extensionsDesc: Plugin settings, secrets, and custom panels
+settings.cat.archived: Archived Sessions
+settings.cat.archivedDesc: View, restore, or permanently delete archived conversations
+settings.cat.advanced: Advanced
+settings.cat.advancedDesc: Experimental, doctor, and maintenance
+settings.cat.credits: Credits
+settings.cat.creditsDesc: Open-source acknowledgments, inspirations, and third-party notices
+settings.credits.tabCredits: Credits
+settings.credits.tabNotice: Third-Party Notice
+settings.credits.tabLicense: License
+settings.credits.copy: Copy
+settings.credits.copied: Copied
+settings.searchFor: Search results for “{query}”
+settings.matchingEntries: "{count} matching {noun}"
+settings.entryOne: entry
+settings.entryMany: entries
+settings.clearSearch: Clear search
+settings.noMatch: No settings match “{query}”.
+settings.pluginThemesTitle: Plugin Themes
+settings.colorThemePreset: Color theme preset
+settings.colorThemePresetDesc: Apply a pure-data theme contributed by an installed plugin (or restore built-in defaults).
+settings.builtinThemeOption: Built-in (System / Light / Dark)
+settings.themeApplied: Applied plugin theme "{id}".
+settings.themeRestored: Restored built-in theme.
+settings.themeFailed: "Failed to apply theme: {error}"
+settings.extAppearanceSandbox: Extension Appearance & Sandbox Controls
+settings.extPanelsTitle: Plugin Settings Panels
+settings.extControlsTitle: Plugin Controls
+settings.extEmpty: No installed plugins expose settings, secrets, or custom settings panels yet.
+settings.extSaved: Saved settings for {id}.
+settings.extSecretSaved: Saved secret {key} for {id}.
+settings.extSecretDeleted: Deleted secret {key} for {id}.
+settings.save: Save
+settings.saving: Saving…
+settings.rotateSecret: Rotate secret…
+settings.enterSecret: Enter secret…
+
+# ---- typography (32) ----
+typography.sectionTitle: Typography & Live Preview
+typography.sectionDesc: Switch bundled SIL OFL 1.1 open-source fonts and preview CJK/Latin rendering in real time.
+typography.resetDefault: Reset to Scheme B
+typography.recommended: Default
+typography.uiFontLabel: Interface Font (Latin + CJK)
+typography.codeFontLabel: Code & Numbers Font
+typography.hoverHint: Hover a card to preview
+typography.customCodeLabel: Custom system monospace font
+typography.customCodePlaceholder: e.g. Maple Mono NF CN, Sarasa Mono SC
+typography.applyCustom: Apply
+typography.ui.inter.label: Inter + Noto Sans SC
+typography.ui.inter.desc: Crisp geometric clarity (Linear / Antigravity style)
+typography.ui.geist.label: Geist Sans + Noto Sans SC
+typography.ui.geist.desc: Minimalist Vercel-family UI sans
+typography.ui.ibm.label: IBM Plex Sans + Noto Sans SC
+typography.ui.ibm.desc: Sharp technical editorial character
+typography.ui.system.label: System Default Sans
+typography.ui.system.desc: Use OS native sans-serif fonts
+typography.code.jetbrains.label: JetBrains Mono
+typography.code.jetbrains.desc: Programming ligatures & high x-height
+typography.code.geist.label: Geist Mono
+typography.code.geist.desc: Clean geometric digits aligned with Geist
+typography.code.ibm.label: IBM Plex Mono
+typography.code.ibm.desc: Distinct slashed zero & serifed accents
+typography.code.system.label: System Monospace
+typography.code.system.desc: Cascadia Code / Consolas / Menlo
+typography.previewTitle: Live Preview
+typography.previewingBadge: Previewing
+typography.previewMetricTitle: Context Window 1%
+typography.previewProseBefore: Inline chips stay aligned on the same baseline as
+typography.previewProseAfter: mixed prose while keeping KV-Prefix stable (v1.0.24).
+typography.previewCodeComment: Context KV cache hit ratio
+
+# ---- projectSettings (30) ----
+projectSettings.railTitle: Projects
+projectSettings.newProject: New project
+projectSettings.subtitle: Manage project folders, primary directory, and context extensions.
+projectSettings.rename: Rename project
+projectSettings.renameSave: Save name
+projectSettings.foldersTitle: Folder List
+projectSettings.primaryBadge: Primary
+projectSettings.setPrimary: Set as primary
+projectSettings.readonlyBadge: Read-only
+projectSettings.readonlyToggle: Toggle read-only
+projectSettings.removeFolder: Remove folder
+projectSettings.addFolder: Add folder
+projectSettings.addFolderPlaceholder: Paste folder path…
+projectSettings.addFolderHint: Changes to primary or mounted folders apply cleanly to new conversations (active threads keep their frozen KV prefix).
+projectSettings.deleteProject: Remove project
+projectSettings.deleteTitle: Remove project grouping
+projectSettings.deleteConfirm: Remove project "{name}" from your sidebar? Existing conversations and files on disk will NOT be deleted.
+projectSettings.extensionsTitle: Custom Extensions
+projectSettings.extensionsDesc: Estimated static prefix token usage from rules, skills, and MCP tools across mounted folders.
+projectSettings.rulesLibrary: Rules Library
+projectSettings.otherExtensions: Other Custom Extensions
+projectSettings.skillsLibrary: Skills Library
+projectSettings.mcpTools: MCP & Plugin Tools
+projectSettings.tokenFraction: "{used} / {total} tokens ({pct}%)"
+projectSettings.tokenSummary: "{tokens} tokens"
+projectSettings.showDetails: Show {count} item(s)
+projectSettings.hideDetails: Hide details
+projectSettings.scopeGlobal: Global
+projectSettings.scopeProject: Project
+projectSettings.noItems: No active items detected for this project yet.
+
+# ---- kb (21) ----
+kb.title: Keybindings
+kb.filterPlaceholder: Filter actions or shortcuts…
+kb.colAction: Action
+kb.colCommand: Command ID
+kb.colShortcut: Shortcut
+kb.pressKeys: Press shortcut… (Esc to cancel)
+kb.clickToEdit: Click to record shortcut
+kb.unbound: Unassigned
+kb.resetOne: Reset to default
+kb.resetAll: Reset all
+kb.requireModifier: Include Ctrl, Alt, Meta, or use F1–F12.
+kb.conflict: Conflicts with "{action}". Choose another shortcut.
+kb.hint: Click any shortcut to record a new key combination. Press Backspace while recording to clear.
+kb.action.sidebarToggle: Toggle left sidebar
+kb.action.drawerToggle: Toggle right workbench
+kb.action.commandPalette: Open command palette
+kb.action.newThread: New conversation
+kb.action.settings: Open settings
+kb.action.zoomIn: Zoom in
+kb.action.zoomOut: Zoom out
+kb.action.zoomReset: Reset zoom
+
+# ---- archived (16) ----
+archived.searchPlaceholder: Search archived conversations…
+archived.allProjects: All projects
+archived.countSummary: "{count} archived"
+archived.restoreAll: Restore all
+archived.deleteAll: Delete all
+archived.deleteAllTitle: Delete all archived conversations
+archived.deleteAllConfirm: Are you sure you want to permanently delete all {count} archived conversations? This action cannot be undone.
+archived.emptyTitle: No archived conversations
+archived.emptyDesc: Archived conversations will appear here so you can review, restore, or remove them anytime.
+archived.noMatch: No archived conversations match your filter.
+archived.openThread: Open conversation
+archived.archivedToast: Conversation archived
+archived.restoredToast: Conversation restored
+archived.restoredAllToast: "Restored {count} conversations"
+archived.deletedToast: Conversation deleted
+archived.deletedAllToast: "Deleted {count} archived conversations"
+archived.manageInSettings: Manage archived sessions
+settings.autoApprovalRules: Saved auto-approved command prefixes
+settings.autoApprovalRulesHint: Single commands matching a saved prefix run without prompting (unless blocked by sandbox policy).
+settings.autoApprovalRuleDelete: 'Remove rule "{prefix}"'
+
+# ---- toml-backed settings cards ----
+settings.appliesNewThread: Saved. Changes take effect on new threads.
+settings.tomlCommon.add: Add
+settings.tomlCommon.empty: None configured.
+settings.sandboxCard.title: Sandbox & Command Permissions
+settings.sandboxCard.isolationOsEnforced: OS Sandbox Enforced
+settings.sandboxCard.isolationProcessGate: Process Constrained + Approval Gate
+settings.sandboxCard.backendLabel: Sandbox execution backend
+settings.sandboxCard.backendLocalOs: Local OS
+settings.sandboxCard.backendDocker: Docker
+settings.sandboxCard.dockerTitle: Docker Container Limits ([sandbox.docker])
+settings.sandboxCard.dockerImage: Container image
+settings.sandboxCard.dockerAllowNetwork: Allow network access in Docker
+settings.sandboxCard.dockerMemoryLimit: Memory limit
+settings.sandboxCard.dockerCpus: CPU quota
+settings.sandboxCard.dockerPidsLimit: PIDs limit
+settings.sandboxCard.permAllow: Allowed command patterns ([permissions].allow)
+settings.sandboxCard.permAllowHint: Single commands matching a glob run without approval unless denied or blocked by sandbox policy.
+settings.sandboxCard.permAsk: Always-ask patterns ([permissions].ask)
+settings.sandboxCard.permAskHint: Commands matching these patterns always prompt before execution.
+settings.sandboxCard.permDeny: Denied command patterns ([permissions].deny)
+settings.sandboxCard.permDenyHint: Matching commands are unconditionally blocked before execution.
+settings.sandboxCard.envAllow: Inherited env allowlist ([sandbox.env].allow)
+settings.sandboxCard.envAllowHint: Additional environment variable patterns passed into tool subprocesses.
+settings.sandboxCard.envDeny: Env denylist ([sandbox.env].deny)
+settings.sandboxCard.envDenyHint: Secret or sensitive environment variable patterns stripped from tool subprocesses.
+settings.agentCard.title: Agent Runtime & Compaction
+settings.agentCard.maxSteps: Max steps per turn
+settings.agentCard.maxStepsHint: Maximum tool-calling iterations before stopping a turn.
+settings.agentCard.maxTokens: Max output tokens
+settings.agentCard.temperature: Sampling temperature
+settings.agentCard.repeatWarn: Repeat tool warning threshold
+settings.agentCard.repeatWarnHint: Warn the agent after repeating the same tool call N times.
+settings.agentCard.repeatBreak: Repeat tool circuit-breaker
+settings.agentCard.subagentsTitle: Subagents ([agent.subagents])
+settings.agentCard.subMaxSteps: Subagent max steps
+settings.agentCard.subTimeout: Subagent timeout (s)
+settings.agentCard.compactionTitle: Compaction & Budget ([compaction])
+settings.agentCard.compactTriggerRatio: Compaction trigger ratio
+settings.agentCard.compactTriggerRatioHint: Fold older segments when prompt tokens exceed this fraction of context budget.
+settings.agentCard.keepRecentTurns: Keep recent turns uncompacted
+settings.agentCard.contextBudget: Context token budget
+settings.cliPath.title: Command Line Tools (CLI)
+settings.cliPath.label: Expose tobi in terminal PATH
+settings.cliPath.installedTag: Installed
+settings.cliPath.notInstalledTag: Not installed
+settings.cliPath.installedHint: "Symlinked at {path} — run tobi from any terminal."
+settings.cliPath.notInstalledHint: "Creates symlinks in {dir} so you can run tobi and tobi-app-server directly."
+settings.cliPath.installBtn: Install 'tobi' in PATH
+settings.cliPath.uninstallBtn: Remove from PATH
+settings.cliPath.installedToast: "Installed 'tobi' command at {path}."
+settings.cliPath.uninstalledToast: "Removed 'tobi' command from PATH."
+settings.cliPath.cancelledToast: Administrator authorization was cancelled.
+settings.cliPath.failedToast: "Failed to update PATH: {error}"
+settings.toolsCard.title: Tools & Search Limits
+settings.toolsCard.shellPreferred: Preferred shell ([shell].preferred)
+settings.toolsCard.shellPreferredHint: Preferred shell family for new threads (falls back automatically if unavailable).
+settings.toolsCard.shellAuto: Auto-detect
+settings.toolsCard.readMaxLines: Max lines per read_file call
+settings.toolsCard.shellTimeout: Default shell timeout (s)
+settings.toolsCard.requireReadBeforeEdit: Require read_file before editing
+settings.toolsCard.requireReadBeforeEditHint: Block edits to existing files unless read in the current session first.
+settings.toolsCard.searchTitle: Code Search ([tools.search])
+settings.toolsCard.extraSkipDirs: Extra skipped directories
+settings.toolsCard.extraSkipDirsHint: Directory names excluded from grep and glob scans.
+settings.toolsCard.maxMatches: Max search matches
+settings.networkCard.title: Network Resilience, Pricing & Trace Redaction
+settings.networkCard.subtitle: Retry backoff, offline pricing guard, and trace export redaction rules.
+settings.networkCard.retryTitle: Provider Retries ([retry])
+settings.networkCard.maxRetries: Max retries
+settings.networkCard.baseDelay: Base retry delay (s)
+settings.networkCard.maxDelay: Max retry delay (s)
+settings.networkCard.pricingOffline: Offline pricing mode ([pricing].offline)
+settings.networkCard.pricingOfflineHint: Use bundled pricing tables only without fetching remote updates.
+settings.networkCard.traceTitle: Trace Redaction ([trace])
+settings.networkCard.redactPatterns: Extra regex redact patterns
+settings.networkCard.redactPatternsHint: Regular expressions scrubbed from exported session traces.
+settings.networkCard.sensitiveEnvVars: Extra sensitive env var names
+settings.networkCard.sensitiveEnvVarsHint: Environment variables whose values are masked in exported traces.

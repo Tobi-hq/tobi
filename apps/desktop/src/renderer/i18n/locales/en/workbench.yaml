@@ -1,0 +1,166 @@
+# ---- workbench (54) ----
+workbench.review: Review
+workbench.reviewDesc: Review uncommitted Git diff
+workbench.openFile: Open File
+workbench.openFileDesc: Browse & read workspace files
+workbench.terminal: Terminal
+workbench.terminalDesc: Interactive workspace shell
+workbench.browser: Browser
+workbench.browserDesc: Preview localhost web apps
+workbench.sideQuestion: Side Question
+workbench.sideQuestionDesc: Ephemeral /btw query
+workbench.plugins: Plugins
+workbench.pluginsDesc: Active MCP servers & plugins
+workbench.swarm: Swarm & Subagents
+workbench.swarmDesc: Agent Swarm board, member threads, and mention graph
+workbench.tasks: Background Tasks
+workbench.tasksDesc: Async background shell tasks & live output logs
+workbench.newTab: New tab
+workbench.refreshTab: Refresh active tab
+workbench.hideWorkbench: Hide workbench
+workbench.emptyTitle: Workbench is empty
+workbench.emptyDesc: Open a tool tab or click + above to inspect files, diffs, browser, or run side questions.
+workbench.noChanges: No changes
+workbench.noChangesDesc: The working tree is clean. Edits made by the agent will appear here.
+workbench.loadingDiff: Loading diff…
+workbench.rewind: Rewind (turn.rollback)
+workbench.filterFiles: Search workspace files to open in a tab…
+workbench.noFiles: No files found
+workbench.noFilesDesc: Try clearing the filter or refreshing the workspace tree.
+workbench.noOutput: No command output
+workbench.noOutputDesc: Shell output streamed by the agent appears here.
+workbench.openInBrowser: Open in system browser
+workbench.remotePreviewTitle: Remote URL preview
+workbench.remotePreviewDesc: Only localhost origins embed inline for security. Open external origins in your system browser.
+workbench.btwBanner: Ask an ephemeral /btw side question without mutating thread history.
+workbench.btwEmptyTitle: No side questions yet
+workbench.btwEmptyDesc: Use /btw to check a symbol, file behavior, or idea while keeping the main prompt clean.
+workbench.btwPlaceholder: Ask /btw side question…
+workbench.btwClear: Clear
+workbench.btwReadOnlyBadge: Read-only agent
+workbench.btwComposerPlaceholder: Ask a side question… (Enter to send, @ to attach context)
+workbench.ask: Ask
+workbench.asking: Asking…
+workbench.pluginsBanner: Toolsets & MCP servers frozen for this thread
+workbench.managePlugins: Manage plugins
+workbench.noPluginsTitle: No active plugins or MCP servers
+workbench.noPluginsDesc: Enabled plugins and MCP servers will appear here on new threads.
+workbench.pluginViews: Plugin Views
+workbench.sandboxSession: Sandbox Session
+workbench.suspend: Suspend
+workbench.resume: Resume
+workbench.loadingPlugins: Loading thread plugins…
+workbench.copy: Copy
+workbench.copied: Copied
+workbench.rollbackTitle: Roll back workspace
+workbench.rollbackConfirm: Rewind thread to the checkpoint before {turnId}? This will restore workspace files.
+workbench.rollbackAction: Roll back
+workbench.backgroundTasks: Background tasks
+workbench.viewAll: View all
+workbench.preview: Preview
+workbench.source: Source
+workbench.toggleTree: Toggle file tree
+workbench.selectFileTitle: Select a file to view
+workbench.selectFileDesc: Choose a file from the directory tree on the right, or search by path.
+workbench.filesTreeTitle: Files
+workbench.exportTrace: Export Diagnostic Trace
+workbench.exportTraceJson: JSON
+workbench.exportTraceMarkdown: Markdown
+workbench.exportTraceSuccess: "Exported diagnostic trace ({format})"
+workbench.exportTraceError: "Failed to export trace: {error}"
+workbench.credBackendDpapi: Windows DPAPI
+workbench.credBackendKeychain: macOS Keychain
+workbench.credBackendSecretService: Linux Secret Service
+workbench.credBackendFile0600: Local 0600 file
+diff.expandLines: "Expand {count} lines"
+diff.expandAll: Expand all context
+diff.collapseContext: Focus on changes
+diff.hiddenLines: "{count} unchanged lines"
+diff.openInFiles: Open in file viewer
+
+# ---- terminal (9) ----
+terminal.starting: Starting interactive shell…
+terminal.exited: Shell exited (code {code})
+terminal.restart: Restart shell
+terminal.clear: Clear terminal
+terminal.switchShell: Switch shell
+terminal.menu: Terminal actions
+terminal.copy: Copy
+terminal.paste: Paste
+terminal.newShellError: "Failed to start shell: {error}"
+
+# ---- tasks (29) ----
+tasks.filterAll: All
+tasks.filterSwarm: Swarm
+tasks.filterShell: Shell
+tasks.filterSubagents: Subagents
+tasks.runningCount: "{count} active"
+tasks.refresh: Refresh tasks
+tasks.loading: Loading tasks…
+tasks.emptyTitle: No background tasks yet
+tasks.emptyDesc: Shell commands launched with background=true will appear here with live output logs.
+tasks.shellSection: Background Shell Tasks
+tasks.subagentsSection: Subagent Child Threads
+tasks.noShellTasks: No background shell tasks in this thread.
+tasks.noSubagentRuns: No subagent runs in this thread.
+tasks.daemonBadge: Daemon
+tasks.viewLogs: Logs
+tasks.hideLogs: Hide logs
+tasks.stop: Stop
+tasks.cancel: Cancel
+tasks.logsHeader: Output ({count} lines)
+tasks.noLogsYet: (No output captured yet)
+tasks.stdinPlaceholder: Send stdin line and press Enter…
+tasks.sendStdin: Send
+tasks.resultToggle: Result
+tasks.openConversation: Open
+tasks.openSwarmBoard: Swarm Board
+tasks.toolCallsCount: "{count} tools"
+tasks.turnsCount: "{count} turns"
+tasks.runningTool: "Running {tool}…"
+tasks.followUpPlaceholder: Send follow-up to this subagent…
+tasks.sendFollowUp: Send
+
+# ---- swarm (37) ----
+swarm.rosterTitle: Swarm Roster
+swarm.emptyTitle: No Swarm messages yet
+swarm.emptyDesc: Posts from @coordinator, subagents, or you (@name / @all) appear here.
+swarm.postPlaceholder: Post to Swarm Board (use @name or @all to wake workers)…
+swarm.sendPost: Post
+swarm.defaultTitle: Agent Swarm
+swarm.liveBadge: Live
+swarm.idleBadge: Idle
+swarm.tabOverview: Overview
+swarm.tabBoard: Board
+swarm.tabMembers: Members
+swarm.tabGraph: Graph
+swarm.tasksCompleted: "{done} / {total} tasks completed"
+swarm.threadsSection: Threads
+swarm.teamMembersSection: Team Members
+swarm.coordinatorLabel: Coordinator
+swarm.workingStatus: Working
+swarm.waitingStatus: Waiting
+swarm.doneStatus: Done
+swarm.failedStatus: Failed
+swarm.exitedSection: Exited
+swarm.searchMessages: Search messages…
+swarm.searchMembers: Search members…
+swarm.filterAllSenders: All
+swarm.noMatchingMessages: No matching messages
+swarm.noMatchingMembers: No matching members
+swarm.graphHive: Hive
+swarm.graphMentions: Mentions
+swarm.graphMessagesElapsed: "{count} messages · {elapsed}"
+swarm.graphHideInactive: Hide inactive
+swarm.graphExpandAll: Expand @all
+swarm.graphEmpty: Send or wait for Swarm messages to see the collaboration graph.
+swarm.legendDone: Completed
+swarm.legendRecentMsg: Latest message
+swarm.legendWaiting: Waiting / active
+swarm.legendMentionEdge: "@mention (width = count)"
+swarm.legendAllEdge: via @all
+swarm.legendNoMentions: Spoke without mentions
+swarm.openThread: Open thread
+swarm.jumpToLive: Live
+swarm.allBroadcastHint: "@all broadcast (toggle Expand @all)"
+swarm.refresh: Refresh Swarm

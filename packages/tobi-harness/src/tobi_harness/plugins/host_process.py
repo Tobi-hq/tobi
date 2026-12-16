@@ -1,0 +1,306 @@
+"""Plugin load specs, Windows Job Object process cleanup, and sandbox RPC proxies."""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .. import errors as _errors
+
+PLUGIN_NOT_FOUND = getattr(_errors, "PLUGIN_NOT_FOUND", -32009)
+PLUGIN_API_INCOMPATIBLE = getattr(_errors, "PLUGIN_API_INCOMPATIBLE", -32010)
+PLUGIN_PERMISSION_DENIED = getattr(_errors, "PLUGIN_PERMISSION_DENIED", -32012)
+PLUGIN_HOST_UNAVAILABLE = getattr(_errors, "PLUGIN_HOST_UNAVAILABLE", -32013)
+
+
+@dataclass
+class PluginLoadSpec:
+    """Self-contained specification passed to ``PluginHostSupervisor.load_plugin``."""
+
+    plugin_id: str
+    plugin_dir: str
+    entry: str = ""
+    sandbox_entry: str = ""
+    settings: dict[str, Any] = field(default_factory=dict)
+    secrets: dict[str, str] = field(default_factory=dict)
+    permissions: dict[str, Any] = field(default_factory=dict)
+    manifest: dict[str, Any] = field(default_factory=dict)
+
+    def to_rpc_params(self) -> dict[str, Any]:
+        """Serialize this load spec into ``plugin.load`` JSON-RPC parameters."""
+        return {
+            "plugin_id": self.plugin_id,
+            "plugin_dir": self.plugin_dir,
+            "entry": self.entry,
+            "sandbox_entry": self.sandbox_entry,
+            "settings": dict(self.settings),
+            "secrets": dict(self.secrets),
+            "permissions": dict(self.permissions),
+            "manifest": dict(self.manifest),
+        }
+
+    @classmethod
+    def from_manifest(
+        cls,
+        manifest: Any,
+        plugin_dir: str | Path,
+        *,
+        settings: dict[str, Any] | None = None,
+        secrets: dict[str, str] | None = None,
+    ) -> PluginLoadSpec:
+        """Build a ``PluginLoadSpec`` from a validated ``PluginManifest`` and allowlisted secrets."""
+        caps = getattr(manifest, "capabilities", None)
+        be = getattr(caps, "backend", None) if caps else None
+        sb = getattr(caps, "sandbox", None) if caps else None
+        perms = getattr(manifest, "permissions", None)
+        perms_dict = perms.model_dump() if hasattr(perms, "model_dump") else dict(perms or {})
+        manifest_dict = manifest.model_dump() if hasattr(manifest, "model_dump") else dict(manifest)
+        return cls(
+            plugin_id=manifest.plugin_id,
+            plugin_dir=str(plugin_dir),
+            entry=getattr(be, "entry", "") or "",
+            sandbox_entry=getattr(sb, "entry", "") or "",
+            settings=dict(settings or {}),
+            secrets=dict(secrets or {}),
+            permissions=perms_dict,
+            manifest=manifest_dict,
+        )
+
+
+class _WindowsJobObject:
+    """Best-effort Windows Job Object ensuring child process tree teardown."""
+
+    def __init__(self) -> None:
+        self._handle: int | None = None
+        if sys.platform != "win32":
+            return
+        try:
+            k32 = ctypes.windll.kernel32
+            job = k32.CreateJobObjectW(None, None)
+            if not job:
+                return
+
+            class _IO_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("ReadOperationCount", ctypes.c_uint64),
+                    ("WriteOperationCount", ctypes.c_uint64),
+                    ("OtherOperationCount", ctypes.c_uint64),
+                    ("ReadTransferCount", ctypes.c_uint64),
+                    ("WriteTransferCount", ctypes.c_uint64),
+                    ("OtherTransferCount", ctypes.c_uint64),
+                ]
+
+            class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_int64),
+                    ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", ctypes.c_uint32),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", ctypes.c_uint32),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", ctypes.c_uint32),
+                    ("SchedulingClass", ctypes.c_uint32),
+                ]
+
+            class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+                _fields_ = [
+                    ("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                    ("IoInfo", _IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            ok = k32.SetInformationJobObject(
+                job,
+                9,  # JobObjectExtendedLimitInformation
+                ctypes.byref(info),
+                ctypes.sizeof(info),
+            )
+            if not ok:
+                k32.CloseHandle(job)
+                return
+            self._handle = int(job)
+        except Exception:  # noqa: BLE001
+            self._handle = None
+
+    def assign_pid(self, pid: int) -> bool:
+        if sys.platform != "win32" or not self._handle or pid <= 0:
+            return False
+        try:
+            k32 = ctypes.windll.kernel32
+            proc_handle = k32.OpenProcess(0x1F0FFF, False, int(pid))
+            if not proc_handle:
+                return False
+            try:
+                return bool(k32.AssignProcessToJobObject(self._handle, proc_handle))
+            finally:
+                k32.CloseHandle(proc_handle)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def close(self) -> None:
+        if sys.platform != "win32" or not self._handle:
+            return
+        try:
+            ctypes.windll.kernel32.CloseHandle(self._handle)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            self._handle = None
+
+
+def _discover_repo_sdk_src() -> Path | None:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        candidate = parent / "packages" / "tobi-plugin-sdk" / "src"
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+class HostSandboxProxyMixin:
+    """JSON-RPC proxy methods forwarding ``sandbox.*`` calls to ``tobi-plugin-host``."""
+
+    async def sandbox_session_create(
+        self,
+        backend_id: str,
+        *,
+        thread_id: str,
+        workspace_root: str = "",
+        policy: str = "workspace-write",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.session.create",
+            {
+                "backend_id": backend_id,
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "policy": policy,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_session_status(self, session_id: str) -> dict[str, Any]:
+        return await self.call("sandbox.session.status", {"session_id": session_id})
+
+    async def sandbox_session_suspend(self, session_id: str) -> dict[str, Any]:
+        return await self.call("sandbox.session.suspend", {"session_id": session_id})
+
+    async def sandbox_session_resume(self, session_id: str) -> dict[str, Any]:
+        return await self.call("sandbox.session.resume", {"session_id": session_id})
+
+    async def sandbox_session_destroy(self, session_id: str) -> dict[str, Any]:
+        return await self.call("sandbox.session.destroy", {"session_id": session_id})
+
+    async def sandbox_exec_start(self, session_id: str, req: dict[str, Any]) -> dict[str, Any]:
+        return await self.call("sandbox.exec.start", {"session_id": session_id, **req})
+
+    async def sandbox_exec_cancel(self, session_id: str, exec_id: str) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.exec.cancel", {"session_id": session_id, "exec_id": exec_id}
+        )
+
+    async def sandbox_fs_list(self, session_id: str, path: str = ".") -> list[dict[str, Any]]:
+        res = await self.call("sandbox.fs.list", {"session_id": session_id, "path": path})
+        return list(res.get("entries", []))
+
+    async def sandbox_fs_stat(self, session_id: str, path: str) -> dict[str, Any]:
+        return await self.call("sandbox.fs.stat", {"session_id": session_id, "path": path})
+
+    async def sandbox_fs_read(
+        self, session_id: str, path: str, *, binary: bool = False
+    ) -> bytes | str:
+        res = await self.call(
+            "sandbox.fs.read", {"session_id": session_id, "path": path, "binary": binary}
+        )
+        content = str(res.get("content", ""))
+        if res.get("encoding") == "base64":
+            raw = base64.b64decode(content.encode("ascii"))
+            return raw if binary else raw.decode("utf-8", errors="replace")
+        return content.encode("utf-8") if binary else content
+
+    async def sandbox_fs_write(
+        self, session_id: str, path: str, content: str | bytes, *, binary: bool = False
+    ) -> dict[str, Any]:
+        is_bin = binary or isinstance(content, (bytes, bytearray))
+        payload = (
+            base64.b64encode(bytes(content)).decode("ascii")
+            if isinstance(content, (bytes, bytearray))
+            else (base64.b64encode(content.encode("utf-8")).decode("ascii") if binary else content)
+        )
+        return await self.call(
+            "sandbox.fs.write",
+            {"session_id": session_id, "path": path, "content": payload, "binary": is_bin},
+        )
+
+    async def sandbox_fs_delete(self, session_id: str, path: str) -> bool:
+        res = await self.call("sandbox.fs.delete", {"session_id": session_id, "path": path})
+        return bool(res.get("deleted", False))
+
+    async def sandbox_fs_apply_patch(self, session_id: str, patch: str) -> dict[str, Any]:
+        return await self.call("sandbox.fs.apply_patch", {"session_id": session_id, "patch": patch})
+
+    async def sandbox_fs_grep(
+        self,
+        session_id: str,
+        pattern: str,
+        path: str = ".",
+        *,
+        regex: bool = True,
+        max_matches: int = 500,
+    ) -> list[dict[str, Any]]:
+        res = await self.call(
+            "sandbox.fs.grep",
+            {
+                "session_id": session_id,
+                "pattern": pattern,
+                "path": path,
+                "regex": regex,
+                "max_matches": max_matches,
+            },
+        )
+        return list(res.get("matches", []))
+
+    async def sandbox_fs_glob(self, session_id: str, pattern: str, path: str = ".") -> list[str]:
+        res = await self.call(
+            "sandbox.fs.glob", {"session_id": session_id, "pattern": pattern, "path": path}
+        )
+        return list(res.get("paths", []))
+
+    async def sandbox_git_status(self, session_id: str) -> dict[str, Any]:
+        return await self.call("sandbox.git.status", {"session_id": session_id})
+
+    async def sandbox_git_diff(
+        self,
+        session_id: str,
+        *,
+        staged: bool = False,
+        path: str | None = None,
+        base: str | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.git.diff",
+            {"session_id": session_id, "staged": staged, "path": path, "base": base},
+        )
+
+    async def sandbox_checkpoint_create(self, session_id: str, turn_id: str) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.checkpoint.create", {"session_id": session_id, "turn_id": turn_id}
+        )
+
+    async def sandbox_checkpoint_restore(self, session_id: str, checkpoint_id: str) -> bool:
+        res = await self.call(
+            "sandbox.checkpoint.restore",
+            {"session_id": session_id, "checkpoint_id": checkpoint_id},
+        )
+        return bool(res.get("restored", False))

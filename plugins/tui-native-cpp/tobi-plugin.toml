@@ -1,0 +1,37 @@
+[plugin]
+id = "tobi-official/tui-native-cpp"
+name = "Tobi Native C++ TUI"
+version = "0.1.0"
+description = "Zero-dependency C++20 native TUI frontend speaking tobi-app-server JSON-RPC 2.0 over WebSocket (shared local server) and stdio."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+
+[capabilities.frontend]
+
+[[capabilities.frontend.tui_frontends]]
+id = "native-cpp"
+name = "Tobi Native C++ TUI"
+description = "Zero-dependency C++20 native TUI frontend speaking tobi-app-server JSON-RPC 2.0 over WebSocket (shared local server) and stdio."
+runtime = "native"
+modes = ["fullscreen", "inline"]
+priority = 100
+transports = ["ws", "stdio"]
+command = ["bin/tobi-tui-native"]
+
+[capabilities.frontend.tui_frontends.platform_commands]
+win32 = ["bin/tobi-tui-native.exe"]
+linux = ["bin/tobi-tui-native"]
+darwin = ["bin/tobi-tui-native"]
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = true
+sandbox_exec = false
+rpc_read_thread = true
+rpc_write_thread = true
+kernel_in_process = false
+theme_override = false

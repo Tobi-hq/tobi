@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      include_macos:
+        description: "Also run macOS matrix jobs (10x private-repo minutes)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    name: Configure CI Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      os_matrix: ${{ steps.cfg.outputs.os_matrix }}
+      py_matrix: ${{ steps.cfg.outputs.py_matrix }}
+    steps:
+      - name: Compute runner matrices
+        id: cfg
+        run: |
+          if [ "${{ inputs.include_macos == true }}" = "true" ]; then
+            OS_MATRIX='["ubuntu-latest","windows-latest","macos-latest"]'
+            PY_MATRIX='[{"os":"ubuntu-latest","python-version":"3.11","run-eval":false},{"os":"ubuntu-latest","python-version":"3.12","run-eval":true},{"os":"windows-latest","python-version":"3.12","run-eval":true},{"os":"macos-latest","python-version":"3.12","run-eval":false}]'
+          else
+            OS_MATRIX='["ubuntu-latest","windows-latest"]'
+            PY_MATRIX='[{"os":"ubuntu-latest","python-version":"3.11","run-eval":false},{"os":"ubuntu-latest","python-version":"3.12","run-eval":true},{"os":"windows-latest","python-version":"3.12","run-eval":true}]'
+          fi
+          echo "os_matrix=$OS_MATRIX" >> "$GITHUB_OUTPUT"
+          echo "py_matrix=$PY_MATRIX" >> "$GITHUB_OUTPUT"
+
+  python-lint:
+    name: Python Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: python -m pip install --upgrade pip ruff
+      - name: Run ruff check
+        run: |
+          ruff check packages/ plugins/ scripts/release_version.py scripts/build_backend_bundle.py
+      - name: Run ruff format check
+        run: |
+          ruff format --check packages/ plugins/ scripts/release_version.py scripts/build_backend_bundle.py
+
+  python-test:
+    name: Python Suite (${{ matrix.os }} / py${{ matrix.python-version }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.py_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pydantic>=2.0" "textual>=1.0.0" psutil pytest ruff
+      - name: Verify Python kernel, CLI, SDK & invariants
+        run: python scripts/verify.py
+      - name: Run mock live eval scenarios
+        if: ${{ matrix.run-eval }}
+        run: python scripts/live_eval.py --mode mock
+
+  python-dist-smoke:
+    name: Python Wheel/SDist Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tooling
+        run: python -m pip install --upgrade pip build
+      - name: Build wheels and sdists for all Python packages
+        run: |
+          mkdir -p dist-smoke
+          for pkg in \
+            packages/tobi-core \
+            packages/tobi-harness \
+            packages/tobi-cli \
+            packages/tobi-plugin-sdk \
+            plugins/plan-mode \
+            plugins/subagent; do
+            python -m build --outdir dist-smoke "$pkg"
+          done
+      - name: Smoke-install built wheels in isolated venv
+        run: |
+          python -m venv .smoke-venv
+          .smoke-venv/bin/python -m pip install --upgrade pip
+          .smoke-venv/bin/python -m pip install dist-smoke/*.whl psutil
+          .smoke-venv/bin/tobi --version
+          .smoke-venv/bin/tobi doctor
+      - name: Verify release version resolver
+        run: |
+          python scripts/release_version.py resolve --base-version 0.1.0 --channel nightly
+
+  desktop:
+    name: Desktop Checks & Build (${{ matrix.os }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.prepare.outputs.os_matrix) }}
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install Desktop dependencies
+        run: npm ci
+      - name: Run Desktop invariant, schema, i18n, and markdown guards
+        run: npm run verify
+      - name: Typecheck Desktop renderer and main/preload
+        run: npm run typecheck
+      - name: Build Desktop Electron & Vite bundle
+        run: npm run build
+
+  tui-native-cpp:
+    name: Native C++20 TUI Build (${{ matrix.os }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.prepare.outputs.os_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build tobi-tui-native
+        run: python plugins/tui-native-cpp/build.py
+      - name: Verify native binary output
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            test -f plugins/tui-native-cpp/bin/tobi-tui-native.exe
+          else
+            test -x plugins/tui-native-cpp/bin/tobi-tui-native
+          fi

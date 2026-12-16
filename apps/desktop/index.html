@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Content Security Policy: the renderer only talks to the Electron preload
+      bridge (window.tobi) which forwards JSON-RPC to tobi-app-server. No direct
+      network, no filesystem. `connect-src 'none'` is intentional: the renderer
+      never opens sockets itself. Fonts and icons are bundled locally, so no
+      external font host is needed.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'none'; font-src 'self' data:; frame-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:*;"
+    />
+    <title>Tobi Desktop</title>
+    <link rel="icon" type="image/svg+xml" href="./tobi-icon.svg" />
+    <script src="./theme-bootstrap.js"></script>
+  </head>
+  <body class="bg-surface-container-lowest text-on-surface antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/renderer/main.tsx"></script>
+  </body>
+</html>

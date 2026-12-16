@@ -1,0 +1,847 @@
+"""Thread creation, rehydration, fork, reload, rename, and configuration."""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+from pathlib import Path
+from typing import Any
+
+from tobi_core.compact.engine import CompactContextEngine
+from tobi_core.cost import CloudApiCostModel
+from tobi_core.profiles import get_profile
+from tobi_core.types import (
+    ApprovalPolicy,
+    BillingMode,
+    CompactConfig,
+    ProfileName,
+    ProviderProtocol,
+    SandboxPolicy,
+)
+
+from ..errors import (
+    SANDBOX_SWITCH_FORBIDDEN,
+    RpcError,
+)
+from ..sandbox.launcher import SandboxLauncher
+from ..sandbox.session import LocalOsSandboxSession
+from ..tools.registry import ToolRegistry, ToolSpec
+from .approval_rules import normalize_approval_policy
+from .state import _MUTATING_SANDBOX_SWITCH, ThreadState, _iso_now, _uid
+
+
+def _load_workspace_config(workspace_root: str | None) -> dict[str, Any]:
+    try:
+        from ..providers.store import load_config
+
+        cfg = load_config(workspace_root=workspace_root)
+    except Exception:  # noqa: BLE001
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def _resolve_shell_pref(toml_cfg: dict[str, Any]) -> str | None:
+    shell_tbl = toml_cfg.get("shell")
+    if not isinstance(shell_tbl, dict):
+        return None
+    raw = shell_tbl.get("preferred")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
+def _resolve_tools_kwargs(toml_cfg: dict[str, Any]) -> dict[str, Any]:
+    tools_tbl = toml_cfg.get("tools")
+    if not isinstance(tools_tbl, dict):
+        return {}
+    out: dict[str, Any] = {}
+    if isinstance(tools_tbl.get("require_read_before_edit"), bool):
+        out["require_read_before_edit"] = tools_tbl["require_read_before_edit"]
+    for int_key in ("read_max_lines", "max_read_bytes"):
+        raw = tools_tbl.get(int_key)
+        if not isinstance(raw, bool) and raw is not None:
+            try:
+                val = int(raw)
+                if val > 0:
+                    out[int_key] = val
+            except (TypeError, ValueError):
+                pass
+    raw_timeout = tools_tbl.get("shell_timeout_s")
+    if not isinstance(raw_timeout, bool) and raw_timeout is not None:
+        try:
+            fval = float(raw_timeout)
+            if fval > 0:
+                out["shell_timeout_s"] = fval
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def _apply_profile_overrides(prof: Any, overrides: dict[str, Any]) -> tuple[Any, bool]:
+    """Safely apply ``[profiles.<name>]`` overrides via ``dataclasses.replace``."""
+    if not overrides or not dataclasses.is_dataclass(prof):
+        return prof, False
+    valid_fields = {f.name for f in dataclasses.fields(prof)}
+    updates: dict[str, Any] = {}
+    has_ctx_override = False
+
+    if "context_window" in overrides and "context_window" in valid_fields:
+        raw = overrides["context_window"]
+        if not isinstance(raw, bool) and raw is not None:
+            try:
+                cw = int(raw)
+                if cw > 0:
+                    updates["context_window"] = cw
+                    has_ctx_override = True
+            except (TypeError, ValueError):
+                pass
+
+    if "compact_trigger_ratio" in overrides and "compact_trigger_ratio" in valid_fields:
+        raw = overrides["compact_trigger_ratio"]
+        if not isinstance(raw, bool) and raw is not None:
+            try:
+                ratio = float(raw)
+                if 0.0 < ratio <= 1.0:
+                    updates["compact_trigger_ratio"] = ratio
+            except (TypeError, ValueError):
+                pass
+
+    if "max_cache_breakpoints" in overrides and "max_cache_breakpoints" in valid_fields:
+        raw = overrides["max_cache_breakpoints"]
+        if not isinstance(raw, bool) and raw is not None:
+            try:
+                bp = int(raw)
+                if bp >= 0:
+                    updates["max_cache_breakpoints"] = bp
+            except (TypeError, ValueError):
+                pass
+
+    if "prefill" in overrides and "prefill" in valid_fields:
+        raw = overrides["prefill"]
+        if isinstance(raw, str):
+            updates["prefill"] = raw
+
+    for bool_key in ("supports_prefill", "supports_cache_control", "supports_structured_output"):
+        if bool_key in overrides and bool_key in valid_fields:
+            raw = overrides[bool_key]
+            if isinstance(raw, bool):
+                updates[bool_key] = raw
+
+    if not updates:
+        return prof, False
+    return dataclasses.replace(prof, **updates), has_ctx_override
+
+
+def _apply_compaction_overrides(cfg: CompactConfig, overrides: dict[str, Any]) -> None:
+    if not isinstance(overrides, dict):
+        return
+    for ratio_key in ("compact_trigger_ratio", "compact_target_low_ratio"):
+        raw = overrides.get(ratio_key)
+        if not isinstance(raw, bool) and raw is not None:
+            try:
+                val = float(raw)
+                if 0.0 < val <= 1.0:
+                    setattr(cfg, ratio_key, val)
+            except (TypeError, ValueError):
+                pass
+
+    raw_keep = overrides.get("keep_recent_turns")
+    if not isinstance(raw_keep, bool) and raw_keep is not None:
+        try:
+            kval = int(raw_keep)
+            if kval >= 0:
+                cfg.keep_recent_turns = kval
+        except (TypeError, ValueError):
+            pass
+
+    raw_seg = overrides.get("max_segment_steps")
+    if not isinstance(raw_seg, bool) and raw_seg is not None:
+        try:
+            sval = int(raw_seg)
+            if sval >= 1:
+                cfg.max_segment_steps = sval
+        except (TypeError, ValueError):
+            pass
+
+    raw_budget = overrides.get("context_budget")
+    if not isinstance(raw_budget, bool) and raw_budget is not None:
+        try:
+            bval = int(raw_budget)
+            if bval > 0:
+                cfg.context_budget = bval
+        except (TypeError, ValueError):
+            pass
+
+
+class KernelThreadsMixin:
+    """Mixin implementing thread creation, listing, attachment, configuration, and state setup."""
+
+    async def _rpc_thread_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ..providers import resolve_thread_defaults
+
+        bare = bool(params.get("bare", False))
+        if not bare:
+            if not self.plugin_scopes and not self.plugin_manager.initialized:
+                await self.plugin_manager.load_all()
+                self.plugin_scopes = list(self.plugin_manager.scopes)
+            await self._ensure_stable_plugins_loaded()
+
+        project_id: str | None = params.get("project_id")
+        raw_ws = params.get("workspace_root")
+        additional_roots: list[str] = []
+        readonly_roots: list[str] = []
+
+        proj = self.store.get_project(project_id) if project_id else None
+        if proj is not None:
+            if not raw_ws and proj.get("primary_root"):
+                raw_ws = proj["primary_root"]
+        elif project_id is None and raw_ws:
+            matched_proj = self.store.find_project_by_folder(str(raw_ws))
+            if matched_proj is not None:
+                project_id = matched_proj["project_id"]
+
+        workspace_root = str(Path(raw_ws or self.default_workspace).resolve())
+        Path(workspace_root).mkdir(parents=True, exist_ok=True)
+        ws_norm = os.path.normcase(workspace_root)
+
+        seen_extra: set[str] = {ws_norm}
+        for r in params.get("additional_roots") or []:
+            rp = str(Path(str(r)).resolve())
+            rk = os.path.normcase(rp)
+            if rk not in seen_extra:
+                seen_extra.add(rk)
+                additional_roots.append(rp)
+        if proj is not None:
+            for f in proj.get("folders") or []:
+                fp = str(Path(str(f.get("path") or "")).resolve())
+                fk = os.path.normcase(fp)
+                if fk and fk != ws_norm:
+                    if fk not in seen_extra:
+                        seen_extra.add(fk)
+                        additional_roots.append(fp)
+                    if f.get("readonly") and fp not in readonly_roots:
+                        readonly_roots.append(fp)
+        defaults = resolve_thread_defaults(
+            provider=params.get("provider"),
+            model=params.get("model"),
+            provider_protocol=params.get("provider_protocol"),
+            profile=params.get("profile"),
+            billing_mode=params.get("billing_mode"),
+            workspace_root=workspace_root,
+        )
+        provider: str | None = defaults["provider"]
+        model: str = defaults["model"]
+        provider_protocol: ProviderProtocol = defaults["provider_protocol"]
+        profile_name: ProfileName = defaults["profile"]
+        billing_mode: BillingMode = defaults["billing_mode"]
+        sandbox_policy: SandboxPolicy = params.get("sandbox_policy") or "workspace-write"
+        approval_policy: ApprovalPolicy = normalize_approval_policy(
+            params.get("approval_policy") or "on-request"
+        )
+        sandbox_backend: str = str(params.get("sandbox_backend") or "local-os")
+        sandbox_config = params.get("sandbox_config")
+        raw_effort = params.get("reasoning_effort")
+        reasoning_effort: str | None = None
+        if isinstance(raw_effort, str) and raw_effort.strip():
+            eff_norm = raw_effort.strip().lower()
+            if eff_norm in ("low", "medium", "high", "max"):
+                reasoning_effort = eff_norm
+        plan_mode = bool(params.get("plan_mode", False))
+        thread_id = _uid("thr")
+
+        toml_cfg = _load_workspace_config(workspace_root)
+        shell_pref = _resolve_shell_pref(toml_cfg)
+        tools_kwargs = _resolve_tools_kwargs(toml_cfg)
+        eff_sandbox_config = dict(sandbox_config) if isinstance(sandbox_config, dict) else None
+        if sandbox_backend == "local-os" and shell_pref:
+            if eff_sandbox_config is None:
+                eff_sandbox_config = {"shell_pref": shell_pref}
+            else:
+                eff_sandbox_config.setdefault("shell_pref", shell_pref)
+
+        sandbox_session = await self.sandbox_registry.create_session(
+            sandbox_backend,
+            thread_id,
+            workspace_root,
+            policy=sandbox_policy,
+            config=eff_sandbox_config,
+            require_network_isolation=bool(params.get("require_network_isolation", False)),
+            require_ro_git=bool(params.get("require_ro_git", False)),
+            allow_degraded=bool(params.get("allow_degraded", False)),
+        )
+
+        plugin_tools = (
+            ()
+            if bare
+            else (
+                *self._collect_plugin_tool_specs(),
+                *self._collect_stable_plugin_tool_specs(
+                    thread_id=thread_id, workspace_root=workspace_root
+                ),
+            )
+        )
+        registry = ToolRegistry(
+            workspace_root,
+            archive_store=self.archive,
+            additional_roots=additional_roots,
+            readonly_roots=readonly_roots,
+            session_store=self.store,
+            marketplace=self.marketplace,
+            **tools_kwargs,
+        )
+        deferred_catalog = self._populate_registry_with_lazy_tools(
+            registry,
+            list((*self.extra_tools, *plugin_tools)),
+            workspace_root=workspace_root,
+            bare=bare,
+            write_schemas=not bare,
+        )
+        static_prefix = self._build_static_prefix(
+            workspace_root,
+            bare=bare,
+            append=params.get("append_system_prompt"),
+            sandbox_policy=sandbox_policy,
+            approval_policy=approval_policy,
+            profile_name=profile_name,
+            additional_roots=additional_roots,
+            deferred_tools_section=deferred_catalog,
+        )
+        digest = registry.freeze()
+
+        self.store.create_thread(
+            {
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "title": params.get("title"),
+                "provider": provider,
+                "model": model,
+                "provider_protocol": provider_protocol,
+                "profile": profile_name,
+                "billing_mode": billing_mode,
+                "sandbox_policy": sandbox_policy,
+                "approval_policy": approval_policy,
+                "frozen_toolset_digest": digest,
+                "static_prefix": static_prefix,
+                "horizon_step": 0,
+                "head_seq": 0,
+                "automation_id": params.get("automation_id"),
+                "run_id": params.get("run_id"),
+                "project_id": project_id,
+                "additional_roots": additional_roots,
+                "reasoning_effort": reasoning_effort,
+                "plan_mode": plan_mode,
+            }
+        )
+        self.threads[thread_id] = self._new_thread_state(
+            thread_id=thread_id,
+            workspace_root=workspace_root,
+            title=params.get("title"),
+            provider=provider,
+            model=model,
+            provider_protocol=provider_protocol,
+            profile_name=profile_name,
+            billing_mode=billing_mode,
+            sandbox_policy=sandbox_policy,
+            approval_policy=approval_policy,
+            frozen_toolset_digest=digest,
+            static_prefix=static_prefix,
+            project_id=project_id,
+            additional_roots=additional_roots,
+            readonly_roots=readonly_roots,
+            sandbox_backend=sandbox_backend,
+            sandbox_session=sandbox_session,
+            extra_plugin_tools=list(plugin_tools),
+            bare=bare,
+            append_system_prompt=params.get("append_system_prompt"),
+            automation_id=params.get("automation_id"),
+            run_id=params.get("run_id"),
+            reasoning_effort=reasoning_effort,
+            plan_mode=plan_mode,
+            compaction_overrides=(
+                params.get("compaction") if isinstance(params.get("compaction"), dict) else None
+            ),
+        )
+        self.archive.write_meta(
+            thread_id,
+            {
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "project_id": project_id,
+                "additional_roots": additional_roots,
+                "sandbox_backend": sandbox_backend,
+                "frozen_toolset_digest": digest,
+                "created_at": _iso_now(),
+            },
+        )
+        self._emit(
+            thread_id, "thread.created", {"thread_id": thread_id, "title": params.get("title")}
+        )
+        self._emit_global(
+            "thread.created",
+            {
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "title": params.get("title"),
+                "model": model,
+                "provider": provider,
+            },
+        )
+        return {
+            "thread_id": thread_id,
+            "head_seq": self.store.head_seq(thread_id),
+            "frozen_toolset_digest": digest,
+            "workspace_root": workspace_root,
+            "project_id": project_id,
+            "additional_roots": additional_roots,
+            "provider": provider,
+            "model": model,
+            "provider_protocol": provider_protocol,
+            "sandbox_backend": sandbox_backend,
+            "sandbox_policy": sandbox_policy,
+            "approval_policy": approval_policy,
+            "reasoning_effort": reasoning_effort,
+            "plan_mode": plan_mode,
+        }
+
+    def _config_for(
+        self,
+        profile_name: ProfileName,
+        *,
+        model: str | None = None,
+        provider: str | None = None,
+        workspace_root: str | None = None,
+        overrides: dict[str, Any] | None = None,
+    ) -> CompactConfig:
+        cfg = self.compact_config.model_copy(deep=True)
+        toml_cfg = _load_workspace_config(workspace_root)
+        profiles_tbl = (
+            toml_cfg.get("profiles") if isinstance(toml_cfg.get("profiles"), dict) else {}
+        )
+        prof_overrides = (
+            profiles_tbl.get(profile_name)
+            if isinstance(profiles_tbl.get(profile_name), dict)
+            else {}
+        )
+        prof, has_prof_ctx_override = _apply_profile_overrides(
+            get_profile(profile_name), prof_overrides
+        )
+        if hasattr(prof, "compact_trigger_ratio"):
+            cfg.compact_trigger_ratio = prof.compact_trigger_ratio
+        prof_window = getattr(prof, "context_window", None) or cfg.context_budget
+        if has_prof_ctx_override:
+            cfg.context_budget = int(prof_window)
+        elif model:
+            from ..providers import resolve_model_context_window
+
+            cfg.context_budget = resolve_model_context_window(
+                model,
+                provider=provider,
+                workspace_root=workspace_root,
+                fallback=int(prof_window),
+            )
+        elif prof_window:
+            cfg.context_budget = int(prof_window)
+
+        comp_tbl = toml_cfg.get("compaction")
+        if isinstance(comp_tbl, dict):
+            _apply_compaction_overrides(cfg, comp_tbl)
+        if isinstance(overrides, dict):
+            _apply_compaction_overrides(cfg, overrides)
+        return cfg
+
+    def _new_thread_state(
+        self,
+        *,
+        thread_id: str,
+        workspace_root: str,
+        title: str | None,
+        model: str,
+        provider_protocol: ProviderProtocol,
+        profile_name: ProfileName,
+        billing_mode: BillingMode,
+        sandbox_policy: SandboxPolicy,
+        approval_policy: ApprovalPolicy,
+        frozen_toolset_digest: str,
+        static_prefix: str,
+        provider: str | None = None,
+        project_id: str | None = None,
+        additional_roots: list[str] | None = None,
+        readonly_roots: list[str] | None = None,
+        parent_thread_id: str | None = None,
+        subagent_run_id: str | None = None,
+        sandbox_backend: str = "local-os",
+        sandbox_session: Any = None,
+        extra_plugin_tools: list[ToolSpec] | None = None,
+        extra_core_tools: list[ToolSpec] | None = None,
+        allow_subagent_tool: bool = True,
+        allowed_tools: set[str] | list[str] | None = None,
+        write_schemas: bool | None = None,
+        bare: bool = False,
+        append_system_prompt: str | None = None,
+        automation_id: str | None = None,
+        run_id: str | None = None,
+        reasoning_effort: str | None = None,
+        plan_mode: bool = False,
+        compaction_overrides: dict[str, Any] | None = None,
+    ) -> ThreadState:
+        """Construct a ThreadState with a fresh (frozen) tool registry and engine.
+
+        Shared by ``thread.create`` and restart rehydration so the two paths can
+        never drift apart in how they bind digests, profiles, and cost models.
+        """
+        extra_roots = list(additional_roots or ())
+        ro_roots = list(readonly_roots or ())
+        toml_cfg = _load_workspace_config(workspace_root)
+        shell_pref = _resolve_shell_pref(toml_cfg)
+        tools_kwargs = _resolve_tools_kwargs(toml_cfg)
+        sandbox = SandboxLauncher(
+            workspace_root=workspace_root,
+            policy=sandbox_policy,
+            user_shell_pref=shell_pref,
+        )
+        if sandbox_session is None:
+            sandbox_session = LocalOsSandboxSession(
+                thread_id=thread_id,
+                workspace_root=workspace_root,
+                policy=sandbox_policy,
+                backend_id=sandbox_backend,
+                user_shell_pref=shell_pref,
+            )
+        reg_sandbox = (
+            sandbox_session
+            if getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
+            else sandbox
+        )
+        registry = ToolRegistry(
+            workspace_root,
+            archive_store=self.archive,
+            sandbox=reg_sandbox,
+            additional_roots=extra_roots,
+            readonly_roots=ro_roots,
+            task_manager=self.task_manager,
+            subagent_manager=self.subagent_manager,
+            thread_id=thread_id,
+            allow_subagent_tool=allow_subagent_tool,
+            session_store=self.store,
+            marketplace=self.marketplace,
+            plan_handler=self,
+            **tools_kwargs,
+        )
+        # Share the kernel's hook registry so plugin middlewares (registered via
+        # PluginScope) actually fire on tools/pre-execute during dispatch.
+        registry.hook.registry = self.hook_registry
+        for spec in extra_core_tools or ():
+            registry.register(spec)
+        if extra_plugin_tools is not None:
+            plugin_specs = list(extra_plugin_tools)
+        elif allowed_tools is not None:
+            plugin_specs = []
+        else:
+            plugin_specs = [
+                *self._collect_plugin_tool_specs(),
+                *self._collect_stable_plugin_tool_specs(
+                    thread_id=thread_id, workspace_root=workspace_root
+                ),
+            ]
+        eff_write_schemas = (
+            (not bare and not subagent_run_id) if write_schemas is None else bool(write_schemas)
+        )
+        self._populate_registry_with_lazy_tools(
+            registry,
+            list((*self.extra_tools, *plugin_specs)),
+            workspace_root=workspace_root,
+            bare=bare,
+            write_schemas=eff_write_schemas,
+        )
+        self._apply_proxied_core_tools(registry, sandbox_session)
+        if allowed_tools is not None:
+            allow_set = {str(t) for t in allowed_tools}
+            if not allow_subagent_tool:
+                allow_set.discard("subagent")
+            for tname in list(registry._tools):
+                if tname not in allow_set:
+                    registry._tools.pop(tname, None)
+            for tname in list(registry._deferred_tools):
+                if tname not in allow_set:
+                    registry._deferred_tools.pop(tname, None)
+        if not allow_subagent_tool:
+            registry._tools.pop("subagent", None)
+        digest = registry.freeze()
+        if frozen_toolset_digest:
+            # Preserve the persisted digest so the frozen toolset identity is
+            # stable across restarts (KV-prefix / tool-schema stability).
+            digest = frozen_toolset_digest
+            registry._digest = frozen_toolset_digest
+        cost_model = CloudApiCostModel(
+            resolver=self.pricing_resolver, model=model, billing_mode=billing_mode
+        )
+        from ..providers import make_transport, resolve_provider_config
+        from ..runtime import make_summarize_fn
+
+        prov_cfg = resolve_provider_config(
+            model=model,
+            protocol=provider_protocol,
+            provider=provider,
+            workspace_root=workspace_root,
+        )
+        summarize_fn = (
+            make_summarize_fn(
+                transport=make_transport(prov_cfg),
+                model=prov_cfg.model,
+                system_prompt=static_prefix,
+                tools=registry.schema(),
+                cache_key=thread_id,
+            )
+            if prov_cfg is not None
+            else None
+        )
+        engine = CompactContextEngine(
+            config=self._config_for(
+                profile_name,
+                model=model,
+                provider=provider,
+                workspace_root=workspace_root,
+                overrides=compaction_overrides,
+            ),
+            cost_model=cost_model,
+            summarize_fn=summarize_fn,
+        )
+        return ThreadState(
+            thread_id=thread_id,
+            workspace_root=workspace_root,
+            title=title,
+            provider=provider,
+            model=model,
+            provider_protocol=provider_protocol,
+            profile_name=profile_name,
+            billing_mode=billing_mode,
+            sandbox_policy=sandbox_policy,
+            approval_policy=approval_policy,
+            frozen_toolset_digest=digest,
+            static_prefix=static_prefix,
+            registry=registry,
+            engine=engine,
+            cost_model=cost_model,
+            sandbox=sandbox,
+            sandbox_backend=sandbox_backend,
+            sandbox_session=sandbox_session,
+            plugin_generation=(self.plugin_manager._generation, self._stable_generation),
+            bare=bare,
+            append_system_prompt=append_system_prompt,
+            project_id=project_id,
+            additional_roots=extra_roots,
+            readonly_roots=ro_roots,
+            parent_thread_id=parent_thread_id,
+            subagent_run_id=subagent_run_id,
+            automation_id=automation_id,
+            run_id=run_id,
+            reasoning_effort=reasoning_effort,
+            plan_mode=plan_mode,
+        )
+
+    async def _rpc_thread_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        threads = self.store.list_threads(
+            workspace_root=params.get("workspace_root"),
+            limit=int(params.get("limit", 50)),
+            offset=int(params.get("cursor", 0) or 0),
+        )
+        return {
+            "threads": [
+                {
+                    "thread_id": t["thread_id"],
+                    "title": t["title"],
+                    "workspace_root": t["workspace_root"],
+                    "project_id": t.get("project_id"),
+                    "additional_roots": t.get("additional_roots", []),
+                    "updated_at": t["updated_at"],
+                    "active_turn_id": t["active_turn_id"],
+                }
+                for t in threads
+            ]
+        }
+
+    async def _rpc_thread_attach(self, params: dict[str, Any]) -> dict[str, Any]:
+        thread_id = params["thread_id"]
+        st = self._require_thread(thread_id)
+        since_seq = params.get("since_seq")
+        replay = []
+        if since_seq is not None:
+            replay = self.store.events_since(thread_id, int(since_seq))
+        snapshot = self._thread_snapshot(st)
+        snapshot["replay_events"] = replay
+        return snapshot
+
+    async def _rpc_thread_detach(self, params: dict[str, Any]) -> dict[str, Any]:
+        # Detach is client-transport specific; at the kernel level this is a no-op
+        # acknowledgement (the transport drops its subscription handle).
+        self._require_thread(params["thread_id"])
+        return {"detached": True, "thread_id": params["thread_id"]}
+
+    def _derive_thread_title(self, parent: ThreadState, turns: list[dict[str, Any]]) -> str:
+        if isinstance(parent.title, str) and parent.title.strip():
+            return parent.title.strip()
+        for t in turns:
+            p = t.get("prompt")
+            if isinstance(p, str) and p.strip():
+                clean = " ".join(p.strip().split())
+                return clean[:57] + "…" if len(clean) > 60 else clean
+        return "thread"
+
+    async def _rpc_thread_rename(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        title = params.get("title") or params.get("name") or ""
+        self.store.update_thread(st.thread_id, title=title)
+        st.title = title
+        self._emit(st.thread_id, "thread.renamed", {"thread_id": st.thread_id, "title": title})
+        self._emit_global("thread.updated", {"thread_id": st.thread_id, "title": title})
+        return {"thread_id": st.thread_id, "title": title}
+
+    async def _rpc_thread_configure(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        active = st.active_turn_id is not None
+        if "sandbox_backend" in params and params["sandbox_backend"] != st.sandbox_backend:
+            raise RpcError(
+                SANDBOX_SWITCH_FORBIDDEN,
+                "sandbox_backend is frozen at thread start and cannot be switched",
+            )
+        if "sandbox_config" in params and params["sandbox_config"] is not None:
+            raise RpcError(
+                SANDBOX_SWITCH_FORBIDDEN,
+                "sandbox_config is frozen at thread start and cannot be changed",
+            )
+        if active and ("sandbox_policy" in params or "approval_policy" in params):
+            raise RpcError(SANDBOX_SWITCH_FORBIDDEN, _MUTATING_SANDBOX_SWITCH)
+        if params.get("sandbox_policy") and params["sandbox_policy"] != st.sandbox_policy:
+            if active:
+                raise RpcError(SANDBOX_SWITCH_FORBIDDEN, _MUTATING_SANDBOX_SWITCH)
+            self.sandbox_registry.validate_policy(st.sandbox_backend, params["sandbox_policy"])
+            st.sandbox_policy = params["sandbox_policy"]
+            st.sandbox.policy = params["sandbox_policy"]
+            if st.sandbox_session is not None:
+                st.sandbox_session.policy = params["sandbox_policy"]
+                if hasattr(st.sandbox_session, "_launcher"):
+                    st.sandbox_session._launcher.policy = params["sandbox_policy"]
+            self.store.update_thread(st.thread_id, sandbox_policy=st.sandbox_policy)
+        rebind_provider = False
+        if "provider" in params and params["provider"]:
+            from ..providers import PROVIDER_PRESETS, load_config
+
+            prov_name = str(params["provider"]).strip()
+            cfg = load_config(workspace_root=st.workspace_root)
+            provs = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+            entry = provs.get(prov_name) if isinstance(provs.get(prov_name), dict) else {}
+            preset = PROVIDER_PRESETS.get(prov_name)
+            st.provider = prov_name
+            self.store.update_thread(st.thread_id, provider=st.provider)
+            if not params.get("provider_protocol"):
+                new_proto = entry.get("protocol") or (preset.protocol if preset else None)
+                if new_proto:
+                    st.provider_protocol = new_proto
+                    self.store.update_thread(st.thread_id, provider_protocol=st.provider_protocol)
+            if not params.get("model"):
+                new_model = entry.get("default_model") or (preset.default_model if preset else None)
+                if new_model:
+                    st.model = new_model
+                    st.cost_model.set_model(st.model)
+                    self.store.update_thread(st.thread_id, model=st.model)
+            if not params.get("billing_mode"):
+                new_billing = entry.get("billing_mode") or (preset.billing_mode if preset else None)
+                if new_billing:
+                    st.billing_mode = new_billing
+                    st.cost_model.billing_mode = st.billing_mode
+                    self.store.update_thread(st.thread_id, billing_mode=st.billing_mode)
+            rebind_provider = True
+        if "model" in params and params["model"]:
+            st.model = params["model"]
+            st.cost_model.set_model(st.model)
+            self.store.update_thread(st.thread_id, model=st.model)
+            rebind_provider = True
+        if "profile" in params and params["profile"]:
+            prof_val = str(params["profile"]).strip()
+            if prof_val not in ("frontier-cloud", "midtier-fast", "local-vllm"):
+                from ..errors import invalid_params
+
+                raise invalid_params(f"unknown profile: {prof_val!r}")
+            st.profile_name = prof_val  # type: ignore[assignment]
+            self.store.update_thread(st.thread_id, profile=st.profile_name)
+        if "provider_protocol" in params and params["provider_protocol"]:
+            st.provider_protocol = params["provider_protocol"]
+            self.store.update_thread(st.thread_id, provider_protocol=st.provider_protocol)
+            rebind_provider = True
+        if "billing_mode" in params and params["billing_mode"]:
+            st.billing_mode = params["billing_mode"]
+            st.cost_model.billing_mode = st.billing_mode
+            self.store.update_thread(st.thread_id, billing_mode=st.billing_mode)
+        if "approval_policy" in params and params["approval_policy"]:
+            st.approval_policy = normalize_approval_policy(params["approval_policy"])
+            self.store.update_thread(st.thread_id, approval_policy=st.approval_policy)
+        raw_effort = (
+            params.get("reasoning_effort") if "reasoning_effort" in params else params.get("effort")
+        )
+        if raw_effort is not None:
+            eff = str(raw_effort).strip().lower()
+            if eff not in ("low", "medium", "high", "max", "default"):
+                from ..errors import invalid_params
+
+                raise invalid_params(f"invalid reasoning_effort: {eff!r}")
+            st.reasoning_effort = None if eff == "default" else eff
+            self.store.update_thread(st.thread_id, reasoning_effort=st.reasoning_effort)
+        if "plan_mode" in params and params["plan_mode"] is not None:
+            st.plan_mode = bool(params["plan_mode"])
+            self.store.update_thread(st.thread_id, plan_mode=st.plan_mode)
+        if rebind_provider or "profile" in params or isinstance(params.get("compaction"), dict):
+            new_cfg = self._config_for(
+                st.profile_name,
+                model=st.model,
+                provider=st.provider,
+                workspace_root=st.workspace_root,
+                overrides=(
+                    params.get("compaction") if isinstance(params.get("compaction"), dict) else None
+                ),
+            )
+            st.engine.config.context_budget = new_cfg.context_budget
+            st.engine.config.compact_trigger_ratio = new_cfg.compact_trigger_ratio
+            st.engine.config.compact_target_low_ratio = new_cfg.compact_target_low_ratio
+            st.engine.config.keep_recent_turns = new_cfg.keep_recent_turns
+            st.engine.config.max_segment_steps = new_cfg.max_segment_steps
+        if rebind_provider:
+            from ..providers import make_transport, resolve_provider_config
+            from ..runtime import make_summarize_fn
+
+            prov_cfg = resolve_provider_config(
+                model=st.model,
+                protocol=st.provider_protocol,
+                provider=st.provider,
+                workspace_root=st.workspace_root,
+            )
+            st.engine.summarize_fn = (
+                make_summarize_fn(
+                    transport=make_transport(prov_cfg),
+                    model=prov_cfg.model,
+                    system_prompt=st.static_prefix,
+                    tools=st.registry.schema(),
+                    cache_key=st.thread_id,
+                )
+                if prov_cfg is not None
+                else None
+            )
+        self._emit(
+            st.thread_id,
+            "thread.configured",
+            {
+                "thread_id": st.thread_id,
+                "settings": {k: v for k, v in params.items() if k != "thread_id"},
+            },
+        )
+        return {
+            "thread_id": st.thread_id,
+            "provider": st.provider,
+            "model": st.model,
+            "provider_protocol": st.provider_protocol,
+            "profile": st.profile_name,
+            "sandbox_policy": st.sandbox_policy,
+            "approval_policy": st.approval_policy,
+            "reasoning_effort": st.reasoning_effort,
+            "plan_mode": st.plan_mode,
+            "mid_turn_blocked": False,
+        }

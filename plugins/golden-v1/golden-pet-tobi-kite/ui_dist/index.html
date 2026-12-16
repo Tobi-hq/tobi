@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tobi Black-Eared Kite Companion</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="runway" class="runway" data-kite-state="idle">
+      <button id="kite-avatar" class="kite-btn" type="button" title="Click to feed Tobi Kite">
+        <svg class="kite-svg" viewBox="0 0 120 64" width="84" height="44" aria-hidden="true">
+          <!-- Forked notched tail (characteristic of Milvus migrans / Black-Eared Kite) -->
+          <polygon class="kite-tail" points="14,34 2,26 8,34 2,42" />
+          <!-- Far wing -->
+          <path class="kite-wing-back" d="M46,30 C56,8 78,10 92,22 C74,24 60,28 50,33 Z" />
+          <!-- Body -->
+          <ellipse class="kite-body" cx="52" cy="34" rx="22" ry="11" />
+          <!-- Breast plumage -->
+          <ellipse class="kite-breast" cx="58" cy="36" rx="13" ry="7" />
+          <!-- Near wing (animated flap/soar) -->
+          <path class="kite-wing-front" d="M42,32 C52,14 76,14 96,26 C78,30 62,36 46,37 Z" />
+          <!-- Head + distinctive black ear-patch behind the eye -->
+          <circle class="kite-head" cx="76" cy="27" r="9" />
+          <ellipse class="kite-ear-patch" cx="72" cy="28" rx="4.2" ry="2.6" />
+          <!-- Warm amber eye -->
+          <circle class="kite-eye" cx="79" cy="25.5" r="1.8" />
+          <circle class="kite-pupil" cx="79.5" cy="25.5" r="0.8" />
+          <!-- Hooked beak -->
+          <path class="kite-beak" d="M84,25 L92,27 C89,30 86,30 84,29 Z" />
+          <!-- Talons -->
+          <path class="kite-talons" d="M52,44 L50,51 M56,44 L56,51" />
+          <!-- Paper-plane fold emblem (visible during folding) -->
+          <polygon class="fold-plane" points="96,14 114,20 100,26 102,20" />
+        </svg>
+        <span id="state-glyph" class="state-glyph" aria-hidden="true"></span>
+      </button>
+
+      <div class="status-meta">
+        <span id="kite-label" class="kite-label">黑耳鸢 · Perched</span>
+        <span id="kv-badge" class="kv-badge" hidden>KV --</span>
+      </div>
+
+      <button id="feed-btn" class="treat-btn" type="button">Treat</button>
+    </div>
+    <script src="kite.js"></script>
+  </body>
+</html>

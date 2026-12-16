@@ -1,0 +1,271 @@
+/* Motion utility classes for stream effects, dialogs, popovers, toolbars, cards, and accordions. */
+
+.tobi-wait-enter {
+  transform-origin: left center;
+  animation: tobi-wait-in 280ms cubic-bezier(0, 0, 0.2, 1) forwards;
+}
+
+.tobi-wait-exit {
+  transform-origin: left center;
+  animation: tobi-wait-out 200ms cubic-bezier(0, 0, 0.2, 1) forwards;
+}
+
+.tobi-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--on-surface-variant) 0%,
+    var(--on-surface-variant) 35%,
+    var(--on-surface) 50%,
+    var(--on-surface-variant) 65%,
+    var(--on-surface-variant) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tobi-shimmer 1.6s linear infinite;
+}
+
+.tobi-decode-ch {
+  position: relative;
+  display: inline-block;
+}
+
+.tobi-decode-ch::after {
+  content: attr(data-decode);
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--tobi-decode-color, currentColor);
+  pointer-events: none;
+  user-select: none;
+}
+
+.tobi-actions-fade {
+  animation: tobi-actions-in 220ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+.tobi-backdrop-in {
+  animation: tobi-fade-in 160ms ease-out both;
+}
+
+.tobi-backdrop-out {
+  pointer-events: none;
+  animation: tobi-fade-out 150ms var(--ease-exit) both;
+}
+
+.tobi-dialog-in {
+  transform-origin: center center;
+  animation:
+    tobi-panel-tf 150ms var(--ease-panel-fallback) both,
+    tobi-fade-in 80ms ease-out both;
+}
+
+.tobi-dialog-out {
+  pointer-events: none;
+  animation: tobi-fade-out 150ms var(--ease-exit) both;
+}
+
+.tobi-preview-in {
+  animation:
+    tobi-preview-tf 320ms var(--ease-fast-out) both,
+    tobi-fade-in 110ms ease-out both;
+}
+
+.tobi-preview-btn {
+  animation:
+    tobi-preview-btn-tf 240ms var(--ease-fast-out) 60ms both,
+    tobi-fade-in 110ms ease-out 60ms both;
+}
+
+.tobi-popover-in {
+  transform-origin: var(--tobi-origin, top left);
+  animation:
+    tobi-menu-tf 360ms var(--ease-menu-bounce) both,
+    tobi-fade-in 170ms ease both;
+}
+
+.tobi-popover-out {
+  pointer-events: none;
+  transform-origin: var(--tobi-origin, top left);
+  animation: tobi-fade-out 140ms var(--ease-exit) both;
+}
+
+.tobi-popover-in > * {
+  animation: tobi-menu-content-in 200ms var(--ease-fast-out) 20ms both;
+}
+
+.tobi-submenu-in {
+  transform-origin: var(--tobi-origin, left center);
+  animation:
+    tobi-submenu-tf 360ms var(--ease-menu-bounce) both,
+    tobi-fade-in 170ms ease both;
+}
+
+.tobi-submenu-out {
+  pointer-events: none;
+  animation: tobi-fade-out 140ms var(--ease-exit) both;
+}
+
+.tobi-label-in {
+  animation:
+    tobi-label-tf 140ms var(--ease-fast-out) both,
+    tobi-fade-in 100ms ease-out both;
+}
+
+.tobi-label-out {
+  animation: tobi-fade-out 60ms var(--ease-exit) both;
+}
+
+.tobi-label-move {
+  transition: left 110ms var(--ease-move), top 110ms var(--ease-move);
+}
+
+.tobi-card-in {
+  animation:
+    tobi-card-tf 140ms var(--ease-fast-out) both,
+    tobi-fade-in 100ms ease-out both;
+}
+
+.tobi-card-out {
+  pointer-events: none;
+  animation: tobi-fade-out 120ms var(--ease-exit) both;
+}
+
+.tobi-card-swap-in {
+  animation: tobi-fade-in 200ms var(--ease-fast-out) both;
+}
+
+.tobi-toolbar-surface,
+.tobi-pill-in {
+  animation:
+    tobi-toolbar-surface-tf 160ms ease both,
+    tobi-fade-in 140ms ease both;
+}
+
+.tobi-toolbar-material {
+  animation: tobi-toolbar-widen 240ms var(--ease-fast-out) both;
+}
+
+.tobi-toolbar-content {
+  animation: tobi-fade-in 260ms var(--ease-fast-out) 20ms both;
+}
+
+.tobi-toolbar-btn {
+  animation: tobi-toolbar-btn-slide 280ms var(--ease-fast-out) 30ms both;
+}
+
+.tobi-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 200ms var(--ease-exit);
+}
+
+.tobi-expand[data-open='true'] {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 280ms var(--ease-fast-out);
+}
+
+.tobi-expand__inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.tobi-expand__content {
+  opacity: 0;
+  transform: translateY(-6px);
+  transition:
+    opacity 120ms ease-out,
+    transform 160ms var(--ease-exit);
+}
+
+.tobi-expand[data-open='true'] .tobi-expand__content {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 220ms ease-out 40ms,
+    transform 240ms var(--ease-fast-out) 40ms;
+}
+
+.tobi-chevron {
+  transition: transform 280ms var(--ease-fast-out);
+}
+
+.tobi-chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+.tobi-stagger-item,
+.tobi-row-reveal {
+  animation:
+    tobi-stagger-tf 240ms var(--ease-fast-out) calc(var(--tobi-stagger-idx, var(--row-idx, 0)) * 30ms) both,
+    tobi-fade-in 160ms ease-out calc(var(--tobi-stagger-idx, var(--row-idx, 0)) * 30ms) both;
+}
+
+.tobi-view-in {
+  animation:
+    tobi-view-tf 240ms var(--ease-fast-out) both,
+    tobi-fade-in 160ms ease-out both;
+}
+
+.tobi-bubble-in {
+  animation: tobi-bubble-in 180ms var(--ease-fast-out) both;
+}
+
+.tobi-spinner-ring {
+  animation: tobi-spinner-ring 0.9s linear infinite;
+}
+
+.tobi-text-morph-in {
+  animation: tobi-text-morph-in 420ms var(--ease-fast-out) both;
+}
+
+.tobi-shake-error {
+  animation: tobi-shake-error 360ms var(--ease-move) both;
+}
+
+.tobi-progress-indeterminate {
+  animation: tobi-progress-indeterminate 1.25s var(--ease-move) infinite;
+}
+
+.tobi-skeleton-list {
+  position: relative;
+  overflow: hidden;
+}
+
+.tobi-skeleton-list::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.75) 50%,
+    transparent 100%
+  );
+  background-size: 320px 100%;
+  background-repeat: no-repeat;
+  animation: tobi-skeleton-band 1.2s linear infinite;
+}
+
+.dark .tobi-skeleton-list::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.12) 50%,
+    transparent 100%
+  );
+  background-size: 320px 100%;
+  background-repeat: no-repeat;
+}
+
+.tobi-skeleton-shape {
+  background: rgb(240 240 242);
+}
+
+.dark .tobi-skeleton-shape {
+  background: rgba(255, 255, 255, 0.08);
+}

@@ -1,0 +1,133 @@
+# ---- onboarding (124) ----
+onboarding.step.1: 欢迎与主题
+onboarding.step.2: 连接模型供应商
+onboarding.step.3: 配置工作区与插件
+onboarding.step.4: 打开第一个项目
+onboarding.stepCounter: 第 {step} 步，共 4 步
+onboarding.welcome.title: 欢迎使用 Tobi
+onboarding.welcome.subtitle: 面向并行编码代理的极简本地优先工作区。
+onboarding.theme.preference: 主题偏好
+onboarding.theme.light: 浅色
+onboarding.theme.dark: 深色
+onboarding.theme.system: 跟随系统
+onboarding.footer.back: 上一步
+onboarding.footer.skipSetup: 跳过设置
+onboarding.footer.skipForNow: 暂时跳过
+onboarding.footer.getStarted: 开始使用
+onboarding.footer.launch: 启动 Tobi
+onboarding.footer.continue: 继续
+onboarding.step2.title: 连接模型供应商
+onboarding.step2.subtitle: 填入 API 密钥、登录，或连接本地运行时。
+onboarding.step2.addProvider: 添加供应商
+onboarding.step2.listFailed: provider.list 调用失败：{error}
+onboarding.step2.loadingProviders: 正在加载供应商…
+onboarding.step2.noProviders: 还没有可用供应商，请先添加一个。
+onboarding.step2.newProvider: 新建供应商
+onboarding.step2.cancelAdding: 取消添加供应商
+onboarding.step2.name: 名称
+onboarding.step2.namePlaceholder: 例如：My Gateway
+onboarding.step2.wireFormat: 协议格式
+onboarding.step2.apiHost: API 地址
+onboarding.step2.apiKey: API 密钥
+onboarding.step2.apiKeyHint: 保存在 ~/.tobi/credentials.json（权限 0600），不会写入 config.toml。
+onboarding.step2.cancel: 取消
+onboarding.step2.adding: 添加中…
+onboarding.step2.add: 添加供应商
+onboarding.step2.enable: 启用 {name}
+onboarding.step2.apiSettings: API 设置
+onboarding.step2.saveKey: 保存密钥
+onboarding.step2.saving: 保存中…
+onboarding.step2.check: 检查
+onboarding.step2.checking: 检查中…
+onboarding.step2.keyStored: 密钥已保存到 ~/.tobi/credentials.json
+onboarding.step2.storedKey: 已保存密钥：{masked} —— 存于 ~/.tobi/credentials.json（0600），不写入 config.toml。
+onboarding.step2.noKeyStored: 尚未保存密钥。密钥会写入 ~/.tobi/credentials.json（0600），不写入 config.toml。
+onboarding.step2.storedKeyOs: "已保存密钥：{masked} —— 由 {backend} 加密存储，不写入 config.toml。"
+onboarding.step2.noKeyStoredOs: "尚未保存密钥。密钥将由 {backend} 加密存储，不写入 config.toml。"
+onboarding.step2.apiHostLabel: API 地址
+onboarding.step2.hostPlaceholder: 官方地址（默认）
+onboarding.step2.models: 模型
+onboarding.step2.modelDocs: 模型文档
+onboarding.step2.clearSearch: 清除搜索
+onboarding.step2.search: 搜索
+onboarding.step2.filter: 筛选
+onboarding.step2.addModel: 添加模型
+onboarding.step2.syncModels: 同步模型
+onboarding.step2.syncing: 同步中…
+onboarding.step2.searchPlaceholder: 搜索模型…
+onboarding.step2.noModels: 该供应商还没有同步到模型。接口可用后点击「同步模型」。
+onboarding.step2.noMatch: 没有符合当前搜索 / 筛选条件的模型。
+onboarding.step2.discoveryFailed: 模型发现失败：{error}
+onboarding.step2.allFamilies: 全部
+onboarding.step2.default: 默认
+onboarding.step2.defaultModel: 默认模型
+onboarding.step2.setAsDefault: 设为默认
+onboarding.step2.removeModel: 移除模型
+onboarding.step3.title: 配置工作区
+onboarding.step3.subtitle: 设置默认执行方式并启用初始插件。
+onboarding.step3.environment: 执行环境
+onboarding.step3.approvalMode: 审批模式
+onboarding.step3.local: 本地
+onboarding.step3.localDesc: 直接在当前本地工作区中读取文件与执行命令。
+onboarding.step3.worktree: 工作树
+onboarding.step3.worktreeDesc: 为任务创建隔离的 Git Worktree 分支与工作目录。
+onboarding.step3.sandbox: 沙箱
+onboarding.step3.sandboxDesc: 在操作系统或容器沙箱边界内安全运行工具。
+onboarding.step3.ask: 询问
+onboarding.step3.askDesc: 每次修改文件或执行终端命令前都需要手动确认。
+onboarding.step3.auto: 自动
+onboarding.step3.autoDesc: 自动放行工作区常规读写，仅在网络或高风险命令时询问。
+onboarding.step3.plan: 计划
+onboarding.step3.planDesc: 先只读调研代码库并制定可执行方案，再动工修改。
+onboarding.step3.readOnlyAsk: 只读 + 询问
+onboarding.step3.sandboxAuto: 沙箱 + 自动
+onboarding.step3.starterPlugins: 初始插件
+onboarding.step3.toggle: 切换 {name}
+onboarding.step4.title: 打开第一个项目
+onboarding.step4.subtitle: 选择一个本地文件夹或克隆仓库，开始第一次会话。
+onboarding.step4.openLocal: 打开本地文件夹
+onboarding.step4.clone: 克隆仓库
+onboarding.step4.cloneUnavailable: 克隆需要服务端提供 git 方法
+onboarding.step4.detected: 检测到的仓库
+onboarding.step4.chooseFolder: 请选择一个项目文件夹以继续。
+onboarding.step4.custom: 自定义
+onboarding.step4.add: 添加
+onboarding.step4.selected: 已选项目
+onboarding.plugin.gitDiff.name: Git 与差异
+onboarding.plugin.gitDiff.detail: 跟踪版本历史并查看行级差异
+onboarding.plugin.terminal.name: 集成终端
+onboarding.plugin.terminal.detail: 在沙箱环境中运行 shell 命令
+onboarding.plugin.webPreview.name: 网页预览
+onboarding.plugin.webPreview.detail: 在本地渲染网页输出与预览
+onboarding.plugin.mcp.name: MCP 连接器
+onboarding.plugin.mcp.detail: 连接 Model Context Protocol 工具
+onboarding.apiSettings.title: API 设置
+onboarding.apiSettings.cacheThreshold: 缓存 Token 阈值
+onboarding.apiSettings.cacheTtl: 缓存时长
+onboarding.apiSettings.ttlOff: 关闭
+onboarding.apiSettings.ttl5m: 5 分钟
+onboarding.apiSettings.ttl15m: 15 分钟
+onboarding.apiSettings.ttl1h: 1 小时
+onboarding.apiSettings.cacheLastN: 缓存最后 N 条消息
+onboarding.apiSettings.cacheSystem: 缓存系统消息
+onboarding.apiSettings.save: 保存
+onboarding.apiSettings.saving: 保存中…
+onboarding.apiSettings.uploadAvatar: 图片上传
+onboarding.apiSettings.builtinAvatar: 内置头像
+onboarding.apiSettings.resetAvatar: 重置头像
+onboarding.apiSettings.providerName: 提供商名称
+onboarding.apiSettings.providerNamePlaceholder: 输入供应商显示名称
+onboarding.apiSettings.avatarColors: 字母头像
+onboarding.apiSettings.avatarIcons: 图标头像
+onboarding.apiSettings.avatarUploadError: 无法读取该图片文件。
+onboarding.apiSettings.cacheSection: 缓存设置
+onboarding.docs.title: 模型文档
+onboarding.docs.url: 文档地址
+onboarding.docs.open: 打开
+onboarding.docs.missing: 该供应商在服务端预设里没有登记文档地址。
+onboarding.docs.source: 地址由后端 PROVIDER_PRESETS 维护，随开源仓库更新；前端不保存任何供应商元数据。
+onboarding.error.nameRequired: 供应商名称必填。
+onboarding.error.duplicate: 已存在同名供应商。
+onboarding.error.hostRequired: API 地址必填。
+onboarding.check.ok: 服务可达 —— 供应商检查通过。
+onboarding.check.failed: 检查失败 —— 参见「设置 › 高级」。

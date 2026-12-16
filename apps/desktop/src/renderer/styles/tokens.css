@@ -1,0 +1,247 @@
+/* Design tokens (light & dark themes), base typography, and layout primitives. */
+
+:root {
+  color-scheme: light;
+
+  /* Primary & ink */
+  --primary: #1a1b23;
+  --on-primary: #ffffff;
+  --primary-container: #e3e1ec;
+  --on-primary-container: #1a1b23;
+  --secondary: #5f5e62;
+  --on-secondary: #ffffff;
+  --secondary-container: #e4e1e6;
+  --on-secondary-container: #303034;
+  --tertiary: #535f78;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #d1ddfa;
+  --on-tertiary-container: #243147;
+  --error: #9e3f4e;
+  --on-error: #fff7f7;
+  --error-container: #ffdadc;
+  --on-error-container: #782232;
+
+  /* Surfaces */
+  --background: #fcf8f9;
+  --on-background: #1c1b1c;
+  --surface: #fcf8f9;
+  --surface-dim: #dcd9dd;
+  --surface-bright: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f7f6f7;
+  --surface-container: #f0edef;
+  --surface-container-high: #eae7ea;
+  --surface-container-highest: #e5e1e5;
+  --on-surface: #1c1b1c;
+  --surface-variant: #e5e1e5;
+  --on-surface-variant: #605e61;
+  --outline: #7c7a7d;
+  --outline-variant: #d4d2d6;
+  --inverse-surface: #1a1b23;
+  --inverse-on-surface: #f4f0f1;
+  --inverse-primary: #c7c5d0;
+
+  /* Diff & status accents */
+  --diff-add: #116b30;
+  --diff-add-bg: #ecfdf5;
+  --diff-add-hl: #c6f6dd;
+  --diff-del: #b91c1c;
+  --diff-del-bg: #fef2f2;
+  --diff-del-hl: #fdd9d9;
+  --status-running: #2563eb;
+
+  /* Structure */
+  --hairline: #e5e1e5;
+
+  /* Corner radius tokens (4px grid, concentric r = R - p) */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+
+  /* Global spacing scale — strict 4px grid */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Gestalt Proximity (relationship gaps: inner < sibling < group < section < region) */
+  --space-rel-tight: var(--space-1);     /*  4px — atomic pair: icon+label, title+subtitle, badge items */
+  --space-rel-related: var(--space-2);   /*  8px — related siblings: toolbar actions, chip list, card header parts */
+  --space-rel-sibling: var(--space-3);   /* 12px — peer blocks: form rows, stacked sub-cards, composer slots */
+  --space-rel-group: var(--space-4);     /* 16px — distinct logical groups: stream blocks, label<->control, modal blocks */
+  --space-rel-section: var(--space-6);   /* 24px — major sections: settings cards, pane sections, empty-state blocks */
+  --space-rel-region: var(--space-8);    /* 32px — page-level regions: view header-to-body, large section breaks */
+
+  /* Gestalt Common Region (container insets: nested child inset <= parent inset; inset >= inner child gap) */
+  --space-inset-micro: var(--space-1);   /*  4px — popover/menu outer shell, inline chip X, compact badge */
+  --space-inset-xs: var(--space-2);      /*  8px — compact pill/chip X, menu/list row, rail section pad */
+  --space-inset-sm: var(--space-3);      /* 12px — nested sub-card, alert banner, modal header Y, sm button X */
+  --space-inset-md: var(--space-4);      /* 16px — standard card, modal body/header X, composer X, top header X */
+  --space-inset-lg: var(--space-5);      /* 20px — workbench / inspector / drawer canvas */
+  --space-inset-xl: var(--space-6);      /* 24px — conversation stream / document canvas */
+  --space-inset-2xl: var(--space-8);     /* 32px — wide viewport / settings page horizontal gutter */
+
+  /* Gestalt Figure-Ground (floating layers & window chrome offsets) */
+  --space-chrome-bar: var(--space-12);   /* 48px — frameless titlebar / header height */
+  --space-float-gap: var(--space-2);     /*  8px — trigger-to-popover clearance */
+  --space-float-edge: var(--space-4);    /* 16px — floating layer inset from viewport edge */
+  --space-float-top: calc(var(--space-chrome-bar) + var(--space-3)); /* 60px (4x15) — top-layer toast/notif offset */
+
+  /* Semantic motion curves & sampled linear() springs */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-fast-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter-spring: cubic-bezier(0.2, 1.45, 0.35, 1);
+  --ease-menu-bounce: cubic-bezier(0.2, 1.45, 0.35, 1);
+  --ease-recede: cubic-bezier(0.2, 0.9, 0.1, 1);
+  --ease-panel-fallback: cubic-bezier(0.18, 1.32, 0.32, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-move: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --spring-panel: linear(0, 0.0617, 0.2047, 0.3798, 0.5541, 0.708, 0.8325, 0.9253, 0.9888, 1.0278, 1.0478, 1.0542, 1.0518, 1.0446, 1.0352, 1.0256, 1.0171, 1.01, 1.0047, 1.0011, 1);
+  --spring-preview: linear(0, 0.1435, 0.4414, 0.7436, 0.9698, 1.0971, 1.1391, 1.1253, 1.0855, 1.0423, 1.0085, 0.9885, 0.9809, 0.9818, 0.987, 0.9931, 0.9982, 1.0013, 1.0026, 1.0026, 1.002, 1.0011, 1);
+  --spring-preview-btn: linear(0, 0.0627, 0.2045, 0.3741, 0.5399, 0.6845, 0.8009, 0.8884, 0.9497, 0.9895, 1.0129, 1.0244, 1.028, 1.0268, 1.0231, 1.0184, 1.0137, 1.0095, 1.0061, 1.0035, 1.0017, 1.0004, 1);
+  --spring-toast: linear(0, 0.0896, 0.2889, 0.5176, 0.7254, 0.8875, 0.9973, 1.0597, 1.0851, 1.0855, 1.0718, 1.0523, 1.0328, 1.0164, 1.0045, 0.997, 0.9933, 0.9923, 0.993, 0.9945, 0.9963, 0.9979, 1);
+
+  /* Tactile neutral button overhead lighting (#001) */
+  --btn-top-highlight: rgba(255, 255, 255, 0.72);
+  --btn-bottom-shade: rgba(0, 0, 0, 0.05);
+  --btn-contact-shadow: rgba(0, 0, 0, 0.08);
+  --btn-lift-shadow: rgba(0, 0, 0, 0.06);
+
+  /* Typography controls (live-updated by Settings) */
+  --ui-font-size: 14px;
+  --ui-font-family: 'Inter Variable', 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --ui-code-font: 'JetBrains Mono Variable', 'Noto Sans SC Variable', 'Cascadia Code', ui-monospace, monospace;
+
+  /* 4A Toast & 4B Notification surfaces, borders, shadows, and sheen */
+  --toast-bg: linear-gradient(180deg, #ffffff 0%, #f7f6f7 100%);
+  --toast-border: rgba(212, 210, 214, 0.95);
+  --toast-shadow: 0 16px 36px rgba(26, 27, 35, 0.08), 0 3px 10px rgba(26, 27, 35, 0.05);
+  --toast-sheen: rgba(255, 255, 255, 0.72);
+  --notif-shadow-front: 0 18px 40px rgba(26, 27, 35, 0.12), 0 4px 12px rgba(26, 27, 35, 0.06);
+  --notif-shadow-list: 0 4px 14px rgba(26, 27, 35, 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --primary: #c7c5d0;
+  --on-primary: #1a1b23;
+  --primary-container: #2f3038;
+  --on-primary-container: #e3e1ec;
+  --secondary: #9f9da1;
+  --on-secondary: #1b1b1f;
+  --secondary-container: #303034;
+  --on-secondary-container: #e4e1e6;
+  --tertiary: #bac7e3;
+  --on-tertiary: #243147;
+  --tertiary-container: #3b475e;
+  --on-tertiary-container: #d7e3ff;
+  --error: #ec7c8a;
+  --on-error: #490013;
+  --error-container: #7f2737;
+  --on-error-container: #ffdadc;
+
+  --background: #0e0e0f;
+  --on-background: #e8e4e8;
+  --surface: #0e0e0f;
+  --surface-dim: #0e0e0f;
+  --surface-bright: #2c2c2f;
+  --surface-container-lowest: #0a0a0b;
+  --surface-container-low: #131314;
+  --surface-container: #1a191b;
+  --surface-container-high: #201f21;
+  --surface-container-highest: #262528;
+  --on-surface: #e8e4e8;
+  --surface-variant: #262528;
+  --on-surface-variant: #acaaad;
+  --outline: #767578;
+  --outline-variant: #303034;
+  --inverse-surface: #fcf8f9;
+  --inverse-on-surface: #1c1b1c;
+  --inverse-primary: #5d5e67;
+
+  --diff-add: #4ade80;
+  --diff-add-bg: #0f2419;
+  --diff-add-hl: #16452b;
+  --diff-del: #f87171;
+  --diff-del-bg: #2a1416;
+  --diff-del-hl: #4a1d20;
+  --status-running: #60a5fa;
+
+  --hairline: #262528;
+
+  --btn-top-highlight: rgba(255, 255, 255, 0.1);
+  --btn-bottom-shade: rgba(0, 0, 0, 0.35);
+  --btn-contact-shadow: rgba(0, 0, 0, 0.36);
+  --btn-lift-shadow: rgba(0, 0, 0, 0.26);
+
+  --toast-bg: linear-gradient(180deg, #201f21 0%, #131314 100%);
+  --toast-border: rgba(48, 48, 52, 0.95);
+  --toast-shadow: 0 16px 36px rgba(0, 0, 0, 0.44), 0 3px 10px rgba(0, 0, 0, 0.28);
+  --toast-sheen: rgba(255, 255, 255, 0.14);
+  --notif-shadow-front: 0 20px 44px rgba(0, 0, 0, 0.52), 0 4px 12px rgba(0, 0, 0, 0.3);
+  --notif-shadow-list: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  font-family: var(--ui-font-family);
+  font-size: var(--ui-font-size);
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* CJK + English typography switches (#007) */
+:where(h1, h2, h3, .font-headline, .font-title) {
+  text-wrap: balance;
+}
+
+:where(p, .font-body) {
+  text-wrap: pretty;
+}
+
+:where(pre, code, .font-code) {
+  text-autospace: no-autospace;
+  text-spacing-trim: normal;
+  text-wrap: auto;
+}
+
+/* Layout stability: reserve scrollbar gutter (#028) */
+.tobi-scroll-stable {
+  scrollbar-gutter: stable;
+}
+
+/* Progressive continuous corners (Chrome / Edge 139+; graceful fallback elsewhere) */
+@supports (corner-shape: superellipse(1.25)) {
+  :where(*) {
+    corner-shape: superellipse(1.25);
+  }
+  .rounded-full,
+  ::-webkit-scrollbar-thumb {
+    corner-shape: round;
+  }
+}

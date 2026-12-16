@@ -1,0 +1,224 @@
+# ---- automations (210) ----
+automations.title: Automations
+automations.subtitle: Schedule, event-drive, and review isolated background runs executed as real Tobi threads.
+automations.tabSchedule: Automations
+automations.tabRuns: Review Inbox & Runs
+automations.newAutomation: New automation
+automations.editAutomation: Edit automation
+automations.refresh: Refresh
+automations.search: Search automations
+automations.searchPlaceholder: Search by name, prompt, tag, or workspace…
+automations.allProjects: All projects
+automations.allSources: All sources
+automations.sourceUser: Personal (SQLite)
+automations.sourceRepo: Repo (.tobi/automations)
+automations.daemonLabel: Background Daemon
+automations.daemonRunning: Running ({platform}{pid})
+automations.daemonInstalledRunning: Installed · Running ({platform}{pid})
+automations.daemonEmbeddedRunning: Running with app ({platform}{pid}) · OS daemon not installed
+automations.daemonStopped: Installed · Stopped ({platform})
+automations.daemonNotInstalled: Not installed ({platform})
+automations.daemonLeader: Scheduler leader
+automations.daemonInstall: Install & Start
+automations.daemonInstallAutoStart: Install OS Daemon
+automations.daemonStart: Start
+automations.daemonStop: Stop
+automations.daemonUninstall: Uninstall
+automations.daemonDescInstalledRunning: The per-user OS daemon is active. Scheduled and event-driven automations keep running even after Desktop is closed.
+automations.daemonDescStopped: The per-user OS daemon is registered but stopped. Start it to keep automations running in the background.
+automations.daemonDescEmbeddedRunning: Currently scheduled by this app session only; timers pause when Desktop closes. Install the per-user OS daemon to run unattended in the background.
+automations.daemonDescNotInstalled: Install the per-user OS daemon to run scheduled automations even when Tobi Desktop is closed.
+automations.daemonMetaService: Service
+automations.daemonMetaEndpoint: Endpoint
+automations.daemonMetaLog: Log file
+automations.daemonActionSuccess: Daemon state updated ({state}).
+automations.daemonActionFailed: "Daemon operation failed: {error}"
+automations.openSettings: Automation settings
+automations.openSettingsWithState: Automation settings ({state})
+automations.configuredTitle: Configured Automations
+automations.loading: Loading automations from tobi-app-server…
+automations.emptyTitle: No automations configured
+automations.emptyDesc: Create a personal automation or review a repository-shared .tobi/automations/*.toml file to start scheduling isolated runs.
+automations.starterTemplates: Starter Templates
+automations.useTemplate: Use template
+automations.runNow: Run now
+automations.edit: Edit
+automations.delete: Delete
+automations.deleteTitle: Delete automation
+automations.deleteConfirm: Delete "{name}"? Historical run threads and transcripts will remain preserved.
+automations.optionsLabel: Automation options for {name}
+automations.toggleLabel: Enable or disable {name}
+automations.needsReviewTag: Needs review
+automations.awaitingApprovalTag: Awaiting approval
+automations.runningTag: Running
+automations.nextRunAt: "Next: {when}"
+automations.lastRunAt: "Last: {when}"
+automations.dailyCost: "Today: ${usd}"
+automations.repoSourceBadge: Repo TOML
+automations.userSourceBadge: Personal
+automations.trustTrusted: Trusted
+automations.trustUntrusted: Untrusted
+automations.trustStale: Modified (Stale)
+automations.reviewTrustBtn: Review & Trust
+automations.trigger.schedule: Schedule
+automations.trigger.manual: Manual
+automations.trigger.file_watch: File watch
+automations.trigger.git_event: Git event
+automations.trigger.webhook: Webhook
+automations.trigger.plugin_event: Plugin event
+automations.runsAriaLabel: Automation runs
+automations.inspectorAriaLabel: Run inspector
+automations.filterAll: All
+automations.filterReview: Needs review
+automations.filterAwaiting: Approvals
+automations.filterRunning: Active
+automations.filterFailed: Issues
+automations.noRunsTitle: No runs yet
+automations.noRunsDesc: Trigger an automation manually or wait for its next schedule/event.
+automations.selectRunTitle: Select a run
+automations.selectRunDesc: Pick a run from the left to inspect its diff, cost receipt, or open its full thread.
+automations.runNumber: Run {id}
+automations.openInConversation: Open in conversation
+automations.applyChanges: Apply changes
+automations.applying: Applying…
+automations.discardChanges: Discard
+automations.discarding: Discarding…
+automations.cancelRun: Cancel run
+automations.cancelling: Cancelling…
+automations.diffPreviewTitle: Isolated Worktree Diff
+automations.loadingDiff: Loading worktree diff…
+automations.noDiffText: No file changes recorded for this run.
+automations.diffTruncated: Diff truncated by server for size.
+automations.summaryTitle: Execution Summary
+automations.worktreeBranch: "Worktree: {branch}"
+automations.costLabel: "Cost: {cost}"
+automations.tokensLabel: "Tokens: {tokens}"
+automations.estimatedCostHint: estimated_ratio (USD omitted)
+automations.errorLabel: Error
+automations.status.queued: Queued
+automations.status.running: Running
+automations.status.awaiting_approval: Awaiting approval
+automations.status.needs_review: Needs review
+automations.status.clean: Clean
+automations.status.applied: Applied
+automations.status.discarded: Discarded
+automations.status.budget_exceeded: Budget exceeded
+automations.status.timed_out: Timed out
+automations.status.failed: Failed
+automations.status.cancelled: Cancelled
+automations.trustModal.title: Review & Trust Repository Automation
+automations.trustModal.subtitle: Repository-defined .tobi/automations/*.toml files require explicit SHA-256 pinning before execution.
+automations.trustModal.shaLabel: Current SHA-256
+automations.trustModal.relPathLabel: Definition file
+automations.trustModal.policyLabel: Requested sandbox policy
+automations.trustModal.diffLabel: Changes since previously trusted revision
+automations.trustModal.promptLabel: Prompt instructions
+automations.trustModal.noDiff: First-time trust review (no prior trusted snapshot).
+automations.trustModal.enableAfter: Enable scheduling immediately after trusting
+automations.trustModal.confirm: Pin SHA-256 & Trust
+automations.trustModal.trusting: Trusting…
+automations.trustModal.warningUntrusted: Untrusted repo automations cannot be enabled or triggered until you review and pin this digest.
+automations.trustModal.warningStale: This file changed on disk since it was last trusted. Execution is blocked until you review the diff and re-trust.
+automations.modal.createTitle: New automation
+automations.modal.editTitle: Edit automation
+automations.modal.subtitle: Runs execute as real isolated Tobi threads with Frozen Toolset and Guardrails.
+automations.modal.name: Name
+automations.modal.namePlaceholder: e.g. Nightly Flake Hunter
+automations.modal.workspace: Workspace
+automations.modal.description: Description (optional)
+automations.modal.descriptionPlaceholder: Short summary of what this automation checks or maintains
+automations.modal.prompt: Instructions (Turn 1 Prompt)
+automations.modal.promptPlaceholder: Describe the exact task, verification commands, and constraints…
+automations.modal.triggerSection: Trigger
+automations.modal.triggerKind: Trigger kind
+automations.modal.cron: Cron (5-field)
+automations.modal.cronPreset: Schedule preset
+automations.modal.cronHourly: Every hour (0 * * * *)
+automations.modal.cronDaily: Daily 02:00 (0 2 * * *)
+automations.modal.cronWeekdays: Weekdays 09:00 (0 9 * * 1-5)
+automations.modal.cronWeekly: Fridays 17:00 (0 17 * * 5)
+automations.modal.cronCustom: Custom cron
+automations.modal.timezone: IANA Timezone
+automations.modal.timezoneSearch: Search timezones…
+automations.modal.jitter: Start jitter (s)
+automations.modal.missedRunPolicy: Missed runs on wake
+automations.modal.missedSkip: Skip missed ticks
+automations.modal.missedRunOnce: Run once on wake (coalesce)
+automations.modal.globs: File globs (comma-separated)
+automations.modal.globsPlaceholder: src/**/*.ts, packages/**/*.py
+automations.modal.debounce: Debounce (s)
+automations.modal.gitEvents: Git events (comma-separated)
+automations.modal.gitEventsPlaceholder: commit, checkout, merge
+automations.modal.webhookSecretRef: HMAC secret credential key
+automations.modal.webhookHeader: Signature header
+automations.modal.pluginTrigger: Plugin trigger source
+automations.modal.pluginTriggerNone: Custom / Manual plugin event
+automations.modal.pluginId: Plugin ID
+automations.modal.eventType: Event type
+automations.modal.executionSection: Execution & Sandbox
+automations.modal.sandboxPolicy: Security tier
+automations.modal.policyReadOnly: Read-Only
+automations.modal.policyWorkspaceWrite: Workspace Write (Sandbox Auto)
+automations.modal.policyFullAccess: Full Access
+automations.modal.sandboxBackend: Sandbox backend
+automations.modal.backendDefault: Default OS Sandbox
+automations.modal.worktreeIsolation: Worktree isolation
+automations.modal.worktreeRequired: Required (auto/* branch)
+automations.modal.worktreeAuto: Auto (worktree when mutating)
+automations.modal.worktreeNone: None (read-only / opt-in)
+automations.modal.onApproval: Unattended approval policy
+automations.modal.approvalPause: Pause & notify inbox
+automations.modal.approvalDeny: Deny risky call & continue
+automations.modal.modelProfile: Model profile
+automations.modal.profileDefault: Server default
+automations.modal.modelOverride: Model override (optional)
+automations.modal.modelOverridePlaceholder: e.g. claude-sonnet-4-5 or deepseek-chat
+automations.modal.modelUseDefault: Use default model
+automations.modal.modelUseDefaultHint: Inherit workspace / server default provider & model
+automations.modal.modelSearchPlaceholder: Search providers or models…
+automations.modal.clearModel: Clear model override
+automations.modal.refreshModels: Refresh live models
+automations.modal.guardrailsSection: Guardrails & Concurrency
+automations.modal.maxCostRun: Max USD / run
+automations.modal.maxCostDay: Max USD / day
+automations.modal.maxTokensRun: Max tokens / run
+automations.modal.maxTurns: Max turns
+automations.modal.timeoutS: Timeout (s)
+automations.modal.cooldownS: Cooldown (s)
+automations.modal.concurrency: Overlap policy
+automations.modal.concurrencySkip: Skip if already running
+automations.modal.concurrencyQueue: Queue one pending run
+automations.modal.concurrencyCancel: Cancel previous run
+automations.modal.deliverySection: Notifications & Plugin Sinks
+automations.modal.desktopNotify: Desktop notifications
+automations.modal.notifyReviewOrError: On review or error
+automations.modal.notifyAlways: Always
+automations.modal.notifyNever: Never
+automations.modal.sinks: Delivery sinks
+automations.modal.noSinksAvailable: No plugin delivery sinks registered.
+automations.modal.enableImmediately: Enable schedule / trigger immediately
+automations.modal.saveChanges: Save changes
+automations.modal.createBtn: Create automation
+automations.modal.saving: Saving…
+automations.modal.testRunBtn: Create & Run
+automations.notice.created: Created automation "{name}".
+automations.notice.updated: Updated automation "{name}".
+automations.notice.deleted: Deleted automation "{name}".
+automations.notice.trusted: Pinned SHA-256 trust for "{name}".
+automations.notice.triggered: Triggered run {runId} for "{name}".
+automations.notice.applied: Applied worktree changes from run {runId}.
+automations.notice.discarded: Discarded worktree for run {runId}.
+automations.notice.cancelled: Cancelled run {runId}.
+automations.error.untrusted: Automation "{name}" is untrusted or modified — review & pin SHA-256 first.
+automations.error.alreadyRunning: 'Trigger skipped: "{name}" is already running or within cooldown.'
+automations.error.budgetExceeded: "Trigger blocked: cost or token budget guardrail exceeded."
+automations.tpl.nightly-flake-hunter.name: Nightly Flake Hunter
+automations.tpl.nightly-flake-hunter.desc: Run tests overnight in an isolated worktree and propose minimal fixes.
+automations.tpl.daily-security-audit.name: Daily Dependency & Security Audit
+automations.tpl.daily-security-audit.desc: Inspect dependencies, secrets hygiene, and changed files in read-only mode.
+automations.tpl.daily-dep-audit.name: Daily Dependency & Security Audit
+automations.tpl.daily-dep-audit.desc: Audit project dependencies and surface vulnerabilities or outdated packages.
+automations.tpl.pr-first-pass-review.name: PR First-Pass Review
+automations.tpl.pr-first-pass-review.desc: Inspect recent git changes and highlight regressions or missing edge cases.
+automations.tpl.schema-docs-sync.name: Schema Docs Sync
+automations.tpl.schema-docs-sync.desc: Check OpenAPI, RPC, or SQL schemas against project documentation.

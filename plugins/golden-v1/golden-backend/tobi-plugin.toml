@@ -1,0 +1,52 @@
+[plugin]
+id = "tobi-golden/golden-backend"
+name = "Golden Backend v1"
+version = "1.0.0"
+description = "Frozen v1 golden conformance backend plugin exercising @app.tool, @app.command, @app.rpc, [settings], and [secrets]."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.backend]
+entry = "golden_backend.plugin:app"
+tools = ["golden_echo", "golden_secret_check"]
+commands = ["golden-ping"]
+rpc_namespace = "ext.tobi-golden.golden-backend"
+
+[[capabilities.mentions]]
+prefix = "golden"
+title = "Golden Reference Items"
+description = "Search and attach golden reference specs and settings via @golden:."
+icon = "auto_awesome"
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = false
+rpc_read_thread = true
+rpc_write_thread = false
+kernel_in_process = false
+
+[settings.greeting]
+type = "string"
+title = "Greeting Prefix"
+description = "Prefix included in golden-backend tool, command, and RPC responses."
+default = "hello"
+
+[settings.max_repeat]
+type = "integer"
+title = "Max Repeat Count"
+description = "Upper bound for golden_echo repetition."
+default = 3
+minimum = 1
+maximum = 10
+
+[secrets.GOLDEN_API_TOKEN]
+title = "Golden API Token"
+description = "Allowlisted test credential injected into golden-backend."
+required = false
+env_hint = "GOLDEN_API_TOKEN"

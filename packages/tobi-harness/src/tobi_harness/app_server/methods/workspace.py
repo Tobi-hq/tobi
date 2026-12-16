@@ -1,0 +1,526 @@
+"""Workspace filesystem, git, archive, rollback, and terminal RPC handlers."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from ...errors import (
+    CHECKPOINT_NOT_FOUND,
+    RpcError,
+    invalid_params,
+)
+from ...tools.core import resolve_within
+
+
+class WorkspaceMethodsMixin:
+    """JSON-RPC handlers for workspace filesystem, Git status/diff, archive, rollback, and PTY."""
+
+    # ------------------------------------------------------------------
+    # §6 fs.*
+    # ------------------------------------------------------------------
+    async def _rpc_fs_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        rel = params.get("path") or "."
+        include_hidden = bool(params.get("include_hidden", False))
+        max_depth = int(params.get("max_depth", 4))
+        raw_max_entries = params.get("max_entries")
+        max_entries = (
+            int(raw_max_entries)
+            if isinstance(raw_max_entries, int)
+            and not isinstance(raw_max_entries, bool)
+            and raw_max_entries > 0
+            else None
+        )
+        tid = params.get("thread_id")
+        if tid:
+            st = self._require_thread(str(tid))
+            if (
+                st.sandbox_session is not None
+                and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+            ):
+                res = await st.sandbox_session.fs_list(
+                    rel, include_hidden=include_hidden, max_depth=max_depth
+                )
+                if max_entries and isinstance(res.get("entries"), list):
+                    res = {**res, "entries": res["entries"][:max_entries]}
+                return res
+            ws_root = st.workspace_root
+            extra_roots = list(st.additional_roots)
+        else:
+            ws_root = str(params.get("workspace_root") or self.default_workspace or "").strip()
+            if not ws_root:
+                raise invalid_params("thread_id or workspace_root is required")
+            extra_roots = []
+
+        target = resolve_within(ws_root, rel, extra_roots=extra_roots)
+        candidate_roots = [
+            Path(ws_root).resolve(),
+            *(Path(r).resolve() for r in extra_roots if str(r or "").strip()),
+        ]
+        root = candidate_roots[0]
+        for cr in candidate_roots:
+            try:
+                target.relative_to(cr)
+                root = cr
+                break
+            except ValueError:
+                continue
+        entries: list[dict[str, Any]] = []
+        if not target.exists():
+            return {"path": rel, "entries": []}
+        skip_vendor = {"node_modules", "__pycache__", ".venv", "venv", "target", "dist", "build"}
+        base_depth = len(target.relative_to(root).parts) if target != root else 0
+        for dirpath, dirnames, filenames in os.walk(target):
+            cur = Path(dirpath)
+            depth = len(cur.relative_to(root).parts) - base_depth
+            if depth >= max_depth:
+                dirnames[:] = []
+            if not include_hidden:
+                dirnames[:] = [
+                    d for d in dirnames if not d.startswith(".") and d not in skip_vendor
+                ]
+            for d in sorted(dirnames):
+                p = cur / d
+                entries.append(self._entry(root, p, "dir"))
+                if max_entries is not None and len(entries) >= max_entries:
+                    return {"path": rel, "entries": entries}
+            for f in sorted(filenames):
+                if not include_hidden and f.startswith("."):
+                    continue
+                p = cur / f
+                entries.append(self._entry(root, p, "file"))
+                if max_entries is not None and len(entries) >= max_entries:
+                    return {"path": rel, "entries": entries}
+        return {"path": rel, "entries": entries}
+
+    def _entry(self, root: Path, p: Path, kind: str) -> dict[str, Any]:
+        try:
+            stat = p.stat()
+            size = stat.st_size if kind == "file" else 0
+            mtime = stat.st_mtime
+        except OSError:
+            size, mtime = 0, 0.0
+        try:
+            rel_path = p.relative_to(root).as_posix()
+        except ValueError:
+            rel_path = p.as_posix()
+        return {
+            "name": p.name,
+            "rel_path": rel_path,
+            "kind": kind,
+            "size_bytes": size,
+            "mtime": mtime,
+        }
+
+    async def _rpc_fs_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        max_bytes = int(params.get("max_bytes", 2_000_000))
+        start_line = params.get("start_line")
+        end_line = params.get("end_line")
+        encoding = params.get("encoding") or "text"
+        if (
+            st.sandbox_session is not None
+            and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+        ):
+            res = await st.sandbox_session.fs_read(
+                params["path"],
+                start_line=start_line,
+                end_line=end_line,
+                max_bytes=max_bytes,
+                encoding=encoding,
+            )
+            if res.get("ok") is False:
+                raise invalid_params(res.get("error") or f"not a file: {params['path']}")
+            return {
+                "path": res.get("path") or params["path"],
+                "content": res.get("content", ""),
+                "total_lines": int(res.get("total_lines", 0)),
+                "truncated": bool(res.get("truncated", False)),
+                "sha256": str(res.get("sha256") or ""),
+            }
+        target = resolve_within(st.workspace_root, params["path"], extra_roots=st.additional_roots)
+        if not target.exists() or not target.is_file():
+            raise invalid_params(f"not a file: {params['path']}")
+        data = target.read_bytes()
+        truncated = len(data) > max_bytes
+        data = data[:max_bytes]
+        if encoding == "binary":
+            import base64
+
+            content = base64.b64encode(data).decode("ascii")
+            total_lines = 0
+        else:
+            text = data.decode("utf-8", errors="replace")
+            lines = text.splitlines(keepends=True)
+            total_lines = len(lines)
+            if start_line is not None or end_line is not None:
+                s = max(1, int(start_line or 1))
+                e = int(end_line) if end_line is not None else total_lines
+                text = "".join(lines[s - 1 : e])
+            content = text
+        return {
+            "path": params["path"],
+            "content": content,
+            "total_lines": total_lines,
+            "truncated": truncated,
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+
+    # ------------------------------------------------------------------
+    # §6 git.*
+    # ------------------------------------------------------------------
+    async def _rpc_git_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if (
+            st.sandbox_session is not None
+            and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+        ):
+            return await st.sandbox_session.git_status()
+        root = st.workspace_root
+        if not (Path(root) / ".git").exists():
+            return {
+                "git": False,
+                "branch": None,
+                "head_sha": None,
+                "staged": [],
+                "unstaged": [],
+                "untracked": [],
+                "checkpoints": [],
+            }
+        branch = self._git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).strip()
+        head = self._git(root, ["rev-parse", "HEAD"]).strip()
+        porcelain = self._git(root, ["status", "--porcelain"])
+        staged, unstaged, untracked = [], [], []
+        for line in porcelain.splitlines():
+            if not line.strip():
+                continue
+            code, path = line[:2], line[3:].strip()
+            if code == "??":
+                untracked.append(path)
+            else:
+                if code[0] not in (" ", "?"):
+                    staged.append(path)
+                if code[1] not in (" ", "?"):
+                    unstaged.append(path)
+        return {
+            "git": True,
+            "branch": branch,
+            "head_sha": head,
+            "staged": staged,
+            "unstaged": unstaged,
+            "untracked": untracked,
+            "checkpoints": self._list_checkpoints(root),
+        }
+
+    async def _rpc_git_diff(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if (
+            st.sandbox_session is not None
+            and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+        ):
+            return await st.sandbox_session.git_diff(
+                staged=bool(params.get("staged")),
+                base_ref=params.get("base_ref"),
+                target_ref=params.get("target_ref"),
+                path=params.get("path"),
+            )
+        root = st.workspace_root
+        if not (Path(root) / ".git").exists():
+            return {"diff": "", "stats": {}, "git": False}
+        args = ["diff", "--no-color"]
+        if params.get("staged"):
+            args.append("--staged")
+        if params.get("base_ref") and params.get("target_ref"):
+            args = ["diff", "--no-color", f"{params['base_ref']}..{params['target_ref']}"]
+        if params.get("path"):
+            resolve_within(root, params["path"])  # traversal guard
+            args += ["--", params["path"]]
+        diff = self._git(root, args)
+        truncated = len(diff) > 500_000
+        if truncated:
+            diff = diff[:500_000]
+        stat = self._git(root, ["diff", "--stat"])
+        return {"diff": diff, "stats": {"summary": stat}, "truncated": truncated, "git": True}
+
+    # ------------------------------------------------------------------
+    # §6 archive.get
+    # ------------------------------------------------------------------
+    async def _rpc_archive_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_thread(params["thread_id"])
+        thread_id = params["thread_id"]
+        step_ids = list(params.get("step_ids") or [])
+        steps = self.archive.get_steps(
+            thread_id,
+            step_ids,
+            offset=int(params.get("offset", 0)),
+            limit_bytes=params.get("limit_bytes"),
+        )
+        return {"steps": steps}
+
+    # ------------------------------------------------------------------
+    # §6 turn.rollback_preview & turn.rollback
+    # ------------------------------------------------------------------
+    def _diff_checkpoint_worktree(
+        self, root: str, checkpoint_ref: str
+    ) -> tuple[str | None, list[dict[str, str]]]:
+        """Compare a checkpoint ref's tree against the current full working tree."""
+        from ...sandbox.local_session import diff_git_checkpoint
+
+        return diff_git_checkpoint(root, checkpoint_ref)
+
+    def _collect_turn_added_path_filter(
+        self, thread_id: str, target_turn: dict[str, Any]
+    ) -> set[str] | None:
+        """Return tracked file paths for pure file-tool turns so unrelated untracked files survive.
+
+        Returns ``None`` (remove all newly added paths relative to the checkpoint)
+        when an opaque command (such as ``shell``) ran during the rolled-back turns
+        or when no tool events were recorded (e.g., manual/synthetic checkpoints).
+        """
+        seq_start = max(0, int(target_turn.get("seq_start") or 0) - 1)
+        events = self.store.events_since(thread_id, seq_start)
+        read_only_tools = {
+            "read_file",
+            "grep",
+            "glob",
+            "archive",
+            "read_conversation",
+            "search_marketplace",
+            "update_plan",
+            "enter_plan_mode",
+            "exit_plan_mode",
+            "ask_user_question",
+        }
+        tracked_edit_tools = {"apply_patch", "write_file", "edit_file"}
+
+        tracked_paths: set[str] = set()
+        saw_tool_call = False
+        saw_opaque_mutator = False
+
+        for ev in events:
+            if ev.get("event") != "item.completed":
+                continue
+            payload = ev.get("payload")
+            if not isinstance(payload, dict) or payload.get("kind") != "tool_call":
+                continue
+            saw_tool_call = True
+            tname = str(payload.get("tool_name") or "")
+            res = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            args = payload.get("args") or payload.get("arguments") or {}
+            for fp in res.get("file_paths") or ():
+                if isinstance(fp, str) and fp.strip():
+                    tracked_paths.add(fp.strip().replace("\\", "/").lstrip("./"))
+            if tname in tracked_edit_tools and isinstance(args, dict):
+                raw_path = args.get("path")
+                if isinstance(raw_path, str) and raw_path.strip():
+                    tracked_paths.add(raw_path.strip().replace("\\", "/").lstrip("./"))
+            if tname not in read_only_tools and tname not in tracked_edit_tools:
+                saw_opaque_mutator = True
+
+        if saw_tool_call and not saw_opaque_mutator:
+            return tracked_paths
+        return None
+
+    async def _rpc_turn_rollback_preview(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        target_turn = params["target_turn_id"]
+        turn = self.store.get_turn(target_turn)
+        if turn is None:
+            raise RpcError(CHECKPOINT_NOT_FOUND, f"unknown turn: {target_turn}")
+        checkpoint = str(turn.get("checkpoint_ref") or "")
+        prompt_text = str(turn.get("prompt") or "")
+        if (
+            st.sandbox_session is not None
+            and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+        ):
+            return {
+                "target_turn_id": target_turn,
+                "has_checkpoint": bool(checkpoint),
+                "has_file_changes": bool(checkpoint),
+                "changed_files": [],
+                "prompt": prompt_text,
+            }
+        ckpt_tree, changed = await asyncio.to_thread(
+            self._diff_checkpoint_worktree, st.workspace_root, checkpoint
+        )
+        return {
+            "target_turn_id": target_turn,
+            "has_checkpoint": ckpt_tree is not None,
+            "has_file_changes": len(changed) > 0,
+            "changed_files": changed,
+            "prompt": prompt_text,
+        }
+
+    async def _rpc_turn_rollback(self, params: dict[str, Any]) -> dict[str, Any]:
+        from tobi_core.compact.engine import CompactContextEngine
+
+        st = self._require_thread(params["thread_id"])
+        target_turn = params["target_turn_id"]
+        turn = self.store.get_turn(target_turn)
+        if turn is None:
+            raise RpcError(CHECKPOINT_NOT_FOUND, f"unknown turn: {target_turn}")
+        if st.active_turn_id is not None:
+            await self._rpc_turn_cancel({"thread_id": st.thread_id})
+
+        checkpoint = str(turn.get("checkpoint_ref") or "")
+        prompt_text = str(turn.get("prompt") or "")
+        restore = bool(params.get("restore_workspace", False))
+        if restore:
+            if (
+                st.sandbox_session is not None
+                and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+            ):
+                if not checkpoint:
+                    raise RpcError(CHECKPOINT_NOT_FOUND, "no checkpoint ref")
+                restored = await st.sandbox_session.checkpoint_restore(checkpoint)
+                if not restored:
+                    raise RpcError(
+                        CHECKPOINT_NOT_FOUND,
+                        f"checkpoint restore failed: {checkpoint}",
+                    )
+            else:
+                from ...sandbox.local_session import restore_git_checkpoint
+
+                allowed_remove = self._collect_turn_added_path_filter(st.thread_id, turn)
+                await asyncio.to_thread(
+                    restore_git_checkpoint,
+                    st.workspace_root,
+                    checkpoint,
+                    allowed_remove_paths=allowed_remove,
+                )
+
+        seq = self._emit(
+            st.thread_id,
+            "thread.rolled_back",
+            {
+                "thread_id": st.thread_id,
+                "target_turn_id": target_turn,
+                "restore_workspace": restore,
+                "restored_prompt": prompt_text,
+            },
+        )
+        # Rewind in-memory LLM ContextEngine ledger from append-only events so future turns
+        # never see the rolled-back messages/tool results.
+        fresh_engine = CompactContextEngine(
+            config=st.engine.config,
+            cost_model=st.cost_model,
+            summarize_fn=st.engine.summarize_fn,
+        )
+        events = self.store.events_since(st.thread_id, 0)
+        turns = self.store.list_turns(st.thread_id)
+        st.turn_index = self._replay_events_into_engine(fresh_engine, events, turns)
+        st.engine = fresh_engine
+        st.pending_plan_approval = None
+        st.plan_steps = []
+        st.plan_goal = ""
+        self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
+        return {
+            "rolled_back": True,
+            "target_turn_id": target_turn,
+            "restore_workspace": restore,
+            "restored_prompt": prompt_text,
+            "seq_id": seq,
+        }
+
+    # ------------------------------------------------------------------
+    # §7.5 terminal.* (Interactive ConPTY / POSIX PTY sessions)
+    # ------------------------------------------------------------------
+    async def _rpc_terminal_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...sandbox.pty_terminal import list_interactive_shells
+
+        cwd = str(params.get("cwd") or "").strip()
+        tid = params.get("thread_id")
+        if not cwd and tid:
+            cwd = self._require_thread(str(tid)).workspace_root
+        if not cwd:
+            cwd = self.default_workspace
+
+        cols = int(params.get("cols") or 80)
+        rows = int(params.get("rows") or 24)
+        requested_shell = params.get("shell")
+        requested_str = str(requested_shell).strip() if isinstance(requested_shell, str) else None
+
+        user_pref: str | None = None
+        custom_path: str | None = None
+        if not requested_str:
+            cfg = self._read_config("effective")
+            raw_pref = cfg.get("shell.preferred")
+            raw_custom = cfg.get("shell.custom")
+            shell_tbl = cfg.get("shell")
+            if isinstance(shell_tbl, dict):
+                raw_pref = raw_pref or shell_tbl.get("preferred")
+                raw_custom = raw_custom or shell_tbl.get("custom")
+            user_pref = str(raw_pref).strip() if isinstance(raw_pref, str) else None
+            custom_path = str(raw_custom).strip() if isinstance(raw_custom, str) else None
+
+        try:
+            info = self.terminals.create(
+                cwd=cwd,
+                cols=cols,
+                rows=rows,
+                requested_shell=requested_str or None,
+                user_pref=user_pref,
+                custom_path=custom_path,
+            )
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        info["available_shells"] = list_interactive_shells()
+        return info
+
+    async def _rpc_terminal_write(self, params: dict[str, Any]) -> dict[str, Any]:
+        term_id = str(params.get("terminal_id") or "").strip()
+        data = params.get("data")
+        if not term_id or not isinstance(data, str):
+            raise invalid_params("terminal_id and data (string) are required")
+        try:
+            self.terminals.write(term_id, data)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from exc
+        return {"ok": True}
+
+    async def _rpc_terminal_resize(self, params: dict[str, Any]) -> dict[str, Any]:
+        term_id = str(params.get("terminal_id") or "").strip()
+        if not term_id:
+            raise invalid_params("terminal_id is required")
+        cols = int(params.get("cols") or 80)
+        rows = int(params.get("rows") or 24)
+        try:
+            self.terminals.resize(term_id, cols, rows)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from exc
+        return {"ok": True}
+
+    async def _rpc_terminal_close(self, params: dict[str, Any]) -> dict[str, Any]:
+        term_id = str(params.get("terminal_id") or "").strip()
+        if not term_id:
+            raise invalid_params("terminal_id is required")
+        self.terminals.close(term_id)
+        return {"ok": True}
+
+    async def _rpc_terminal_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...sandbox.pty_terminal import list_interactive_shells
+
+        return {
+            "terminals": self.terminals.list_sessions(),
+            "available_shells": list_interactive_shells(),
+        }
+
+    # ------------------------------------------------------------------
+    # helpers
+    # ------------------------------------------------------------------
+    def _git(self, root: str, args: list[str]) -> str:
+        from ...sandbox.subproc import run_sync
+
+        try:
+            out = run_sync(["git", "-C", root, *args], cwd=root, timeout=30)
+            return out.stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def _list_checkpoints(self, root: str) -> list[str]:
+        out = self._git(root, ["for-each-ref", "--format=%(refname)", "refs/tobi/checkpoints/"])
+        return [line for line in out.splitlines() if line.strip()]

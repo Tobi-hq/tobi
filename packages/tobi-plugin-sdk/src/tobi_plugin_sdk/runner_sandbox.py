@@ -1,0 +1,215 @@
+"""SandboxBackend/SandboxSession RPC proxy handlers for PluginHostWorker."""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+from typing import Any
+
+from .protocol import (
+    METHOD_NOT_FOUND,
+    SANDBOX_BACKEND_NOT_FOUND,
+    ProtocolError,
+    SandboxCheckpointCreateParams,
+    SandboxCheckpointRestoreParams,
+    SandboxCreateParams,
+    SandboxExecCancelParams,
+    SandboxExecStartParams,
+    SandboxFsParams,
+    SandboxGitDiffParams,
+    SandboxSessionIdParams,
+)
+from .sandbox import ExecRequest, SandboxSession, SessionCreateRequest
+
+
+@dataclass
+class _ActiveSession:
+    session_id: str
+    plugin_id: str
+    backend_id: str
+    session: SandboxSession
+
+
+class SandboxWorkerMixin:
+    """Mixin implementing ``sandbox.*`` JSON-RPC handlers for ``PluginHostWorker``."""
+
+    # -- Sandbox dispatch ----------------------------------------------------
+
+    async def _sandbox_session_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxCreateParams.model_validate(params)
+        entry = self._backends.get(req.backend_id)
+        if entry is None:
+            raise ProtocolError(
+                SANDBOX_BACKEND_NOT_FOUND,
+                f"Unknown sandbox backend: {req.backend_id!r}",
+            )
+        plugin_id, backend = entry
+        loaded = self._resolve_plugin(plugin_id)
+        create_req = SessionCreateRequest(
+            thread_id=req.thread_id,
+            workspace_root=req.workspace_root,
+            policy=req.policy,  # type: ignore[arg-type]
+            config=req.config,
+        )
+        session = await backend.create_session(create_req)
+        session.backend_id = req.backend_id
+        session.host = loaded.host
+        if not getattr(session, "session_id", ""):
+            session.session_id = f"{req.backend_id}:{req.thread_id}"
+        self._sessions[session.session_id] = _ActiveSession(
+            session_id=session.session_id,
+            plugin_id=plugin_id,
+            backend_id=req.backend_id,
+            session=session,
+        )
+        info = await session.status()
+        caps = session.detected_fs_capabilities()
+        data = info.model_dump()
+        data.update(caps)
+        return data
+
+    async def _sandbox_session_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        info = await act.session.status()
+        data = info.model_dump()
+        data.update(act.session.detected_fs_capabilities())
+        return data
+
+    async def _sandbox_session_suspend(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        return (await act.session.suspend()).model_dump()
+
+    async def _sandbox_session_resume(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        return (await act.session.resume()).model_dump()
+
+    async def _sandbox_session_destroy(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._sessions.pop(req.session_id, None)
+        if act is not None:
+            await act.session.destroy()
+        return {"session_id": req.session_id, "destroyed": True}
+
+    async def _sandbox_exec_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxExecStartParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        exec_req = ExecRequest(
+            exec_id=req.exec_id,
+            command=req.command,
+            argv=req.argv,
+            cwd=req.cwd,
+            env=req.env,
+            timeout_s=req.timeout_s,
+            stream=req.stream,
+        )
+        res = await act.session.exec(exec_req)
+        return res.model_dump()
+
+    async def _sandbox_exec_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxExecCancelParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        cancelled = await act.session.cancel(req.exec_id)
+        return {"session_id": req.session_id, "exec_id": req.exec_id, "cancelled": bool(cancelled)}
+
+    async def _sandbox_fs_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        entries = await act.session.fs_list(req.path)
+        return {"entries": [e.model_dump() for e in entries]}
+
+    async def _sandbox_fs_stat(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        st = await act.session.fs_stat(req.path)
+        return st.model_dump()
+
+    async def _sandbox_fs_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        data = await act.session.fs_read(req.path, binary=req.binary)
+        if isinstance(data, (bytes, bytearray)):
+            return {
+                "path": req.path,
+                "encoding": "base64",
+                "content": base64.b64encode(bytes(data)).decode("ascii"),
+            }
+        return {"path": req.path, "encoding": "utf-8", "content": data}
+
+    async def _sandbox_fs_write(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        payload: bytes | str = (
+            base64.b64decode(req.content.encode("ascii")) if req.binary else req.content
+        )
+        await act.session.fs_write(req.path, payload)
+        return {"path": req.path, "written": True}
+
+    async def _sandbox_fs_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        deleted = await act.session.fs_delete(req.path)
+        return {"path": req.path, "deleted": bool(deleted)}
+
+    async def _sandbox_fs_apply_patch(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).fs_apply_patch is SandboxSession.fs_apply_patch:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "fs_apply_patch not implemented by sandbox",
+                {"capability": "apply_patch", "fallback_supported": True},
+            )
+        res = await act.session.fs_apply_patch(req.patch)
+        return res.model_dump()
+
+    async def _sandbox_fs_grep(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).fs_grep is SandboxSession.fs_grep:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "fs_grep not implemented by sandbox",
+                {"capability": "grep", "fallback_supported": True},
+            )
+        matches = await act.session.fs_grep(
+            req.pattern, req.path, regex=req.regex, max_matches=req.max_matches
+        )
+        return {"matches": [m.model_dump() for m in matches]}
+
+    async def _sandbox_fs_glob(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxFsParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).fs_glob is SandboxSession.fs_glob:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "fs_glob not implemented by sandbox",
+                {"capability": "glob", "fallback_supported": True},
+            )
+        paths = await act.session.fs_glob(req.pattern, req.path)
+        return {"paths": list(paths)}
+
+    async def _sandbox_git_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        return (await act.session.git_status()).model_dump()
+
+    async def _sandbox_git_diff(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxGitDiffParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        return (
+            await act.session.git_diff(staged=req.staged, path=req.path, base=req.base)
+        ).model_dump()
+
+    async def _sandbox_checkpoint_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxCheckpointCreateParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        return (await act.session.checkpoint_create(req.turn_id)).model_dump()
+
+    async def _sandbox_checkpoint_restore(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxCheckpointRestoreParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        restored = await act.session.checkpoint_restore(req.checkpoint_id)
+        return {"checkpoint_id": req.checkpoint_id, "restored": bool(restored)}

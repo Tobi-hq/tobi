@@ -1,0 +1,469 @@
+/**
+ * Root controller hook composing bootstrap, workspace, effects, actions,
+ * queue, agents, derived state, commands, and keybindings for `App.tsx`.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { CliPathStatus } from '../../../rpc/client';
+import { useI18n } from '../../i18n';
+import type { PlanDocument } from '../inspector/FilesPanes';
+import { resolveSlotEntries } from '../plugins/PluginSlotHost';
+import type { SettingValue } from '../settings/model';
+import { useFeedback } from '../ui';
+import { buildDesktopCommands } from './buildDesktopCommands';
+import { UNREAD_THREADS_KEY, persistStringList } from './storage';
+import { useAppActions } from './useAppActions';
+import { useAppAgents } from './useAppAgents';
+import { useAppBootstrap } from './useAppBootstrap';
+import { useAppDerived } from './useAppDerived';
+import { useAppEffects } from './useAppEffects';
+import { useAppKeybindings } from './useAppKeybindings';
+import { useAppQueue } from './useAppQueue';
+import { useAppShellState } from './useAppShellState';
+import { useAppWorkspace } from './useAppWorkspace';
+
+/** Wire all desktop application hooks and expose the unified controller state. */
+export function useAppController() {
+  const s = useAppShellState();
+  const { setLocale, t } = useI18n();
+  const { toast } = useFeedback();
+  const [cliPathStatus, setCliPathStatus] = useState<CliPathStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const fn = window.tobi?.getCliPathStatus;
+    if (!fn) return undefined;
+    void fn()
+      .then((res) => {
+        if (active) setCliPathStatus(res);
+      })
+      .catch(() => {
+        if (active) setCliPathStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleCliPath = useCallback(async () => {
+    const latest = (await window.tobi?.getCliPathStatus?.().catch(() => null)) ?? cliPathStatus;
+    if (!latest?.supported) return;
+    const action = latest.installed
+      ? window.tobi?.uninstallCliFromPath
+      : window.tobi?.installCliInPath;
+    if (!action) return;
+    try {
+      const res = await action();
+      setCliPathStatus(res);
+      if (res.cancelled) {
+        toast(t('settings.cliPath.cancelledToast'), { tone: 'info' });
+      } else if (!res.ok) {
+        toast(t('settings.cliPath.failedToast', { error: res.error || 'unknown error' }), {
+          tone: 'error',
+        });
+      } else if (res.installed) {
+        toast(t('settings.cliPath.installedToast', { path: res.linkPath }), { tone: 'success' });
+      } else {
+        toast(t('settings.cliPath.uninstalledToast'), { tone: 'success' });
+      }
+    } catch (e) {
+      toast(
+        t('settings.cliPath.failedToast', {
+          error: e instanceof Error ? e.message : String(e),
+        }),
+        { tone: 'error' },
+      );
+    }
+  }, [cliPathStatus, t, toast]);
+
+  const bootstrap = useAppBootstrap({
+    client: s.client,
+    initialSettings: s.initialSettings as Record<string, SettingValue>,
+    activeThreadIdRef: s.activeThreadIdRef,
+    selectedProviderRef: s.selectedProviderRef,
+    transportStatus: s.transportStatus,
+    theme: s.theme,
+    view: s.view,
+    onboarded: s.onboarded,
+    pending: s.pending,
+    setLocale,
+    setTheme: s.setTheme,
+    setVimMode: s.setVimMode,
+    setSendShortcut: s.setSendShortcut,
+    setTier: s.setTier,
+    setConnecting: s.setConnecting,
+    setTransportStatus: s.setTransportStatus,
+    setBanner: s.setBanner,
+    setConnectionError: s.setConnectionError,
+    setRecentThreads: s.setRecentThreads,
+    setRecentWorkspaces: s.setRecentWorkspaces,
+    setProviders: s.setProviders,
+    setSelectedProvider: s.setSelectedProvider,
+    setSelectedModel: s.setSelectedModel,
+    setManagedProjects: s.setManagedProjects,
+    setSandboxBackends: s.setSandboxBackends,
+    setSlotEntries: s.setSlotEntries,
+    setSlotConflicts: s.setSlotConflicts,
+    setSelectedSandboxBackend: s.setSelectedSandboxBackend,
+    setKeybindings: s.setKeybindings,
+    setOnboarded: s.setOnboarded,
+    setView: s.setView,
+  });
+
+  const pluginRailViews = useMemo(
+    () => resolveSlotEntries(s.slotEntries, 'workbench.left_rail', 'list'),
+    [s.slotEntries],
+  );
+
+  const statusText = s.connecting
+    ? 'connecting…'
+    : s.transportStatus.connected
+      ? `connected (${s.transportStatus.mode ?? 'spawn'})`
+      : s.transportStatus.error
+        ? `error: ${s.transportStatus.error}`
+        : 'disconnected';
+
+  const workspace = useAppWorkspace({
+    client: s.client,
+    activeThreadIdRef: s.activeThreadIdRef,
+    openThreadRef: s.openThreadRef,
+    transportStatus: s.transportStatus,
+    ensureConnected: bootstrap.ensureConnected,
+    managedProjects: s.managedProjects,
+    activeProjectId: s.activeProjectId,
+    setActiveProjectId: s.setActiveProjectId,
+    activeWorkspaceRoot: s.activeWorkspaceRoot,
+    setActiveWorkspaceRoot: s.setActiveWorkspaceRoot,
+    tier: s.tier,
+    setTier: s.setTier,
+    selectedProvider: s.selectedProvider,
+    selectedModel: s.selectedModel,
+    reasoningEffort: s.reasoningEffort,
+    setReasoningEffort: s.setReasoningEffort,
+    planMode: s.planMode,
+    setPlanMode: s.setPlanMode,
+    selectedSandboxBackend: s.selectedSandboxBackend,
+    navHistory: s.navHistory,
+    setNavHistory: s.setNavHistory,
+    remoteEndpoint: s.remoteEndpoint,
+    remoteToken: s.remoteToken,
+    setOpening: s.setOpening,
+    setBanner: s.setBanner,
+    setRunningBackgroundCount: s.setRunningBackgroundCount,
+    setRunningSubagents: s.setRunningSubagents,
+    setTelemetry: s.setTelemetry,
+    setStream: s.setStream,
+    setThread: s.setThread,
+    setUnreadThreads: s.setUnreadThreads,
+    setRecentWorkspaces: s.setRecentWorkspaces,
+    setHiddenWorkspaces: s.setHiddenWorkspaces,
+    setView: s.setView,
+    setDiffRefresh: s.setDiffRefresh,
+    setTasksRefreshToken: s.setTasksRefreshToken,
+    setNewConvFocusSeq: s.setNewConvFocusSeq,
+    setSettingsProjectKey: s.setSettingsProjectKey,
+    setSettingsScope: s.setSettingsScope,
+    setSettingsInitialCategory: s.setSettingsInitialCategory,
+    setRemoteBusy: s.setRemoteBusy,
+    setRemoteError: s.setRemoteError,
+    setRemoteModalOpen: s.setRemoteModalOpen,
+    setEnv: s.setEnv,
+    refreshRecentThreads: bootstrap.refreshRecentThreads,
+    refreshProjects: bootstrap.refreshProjects,
+  });
+
+  const { restartBackend } = useAppEffects({
+    client: s.client,
+    streamStore: s.streamStore,
+    activeThreadIdRef: s.activeThreadIdRef,
+    openThreadRef: s.openThreadRef,
+    thread: s.thread,
+    transportStatus: s.transportStatus,
+    serverReloadSeq: s.serverReloadSeq,
+    applySettingsValues: bootstrap.applySettingsValues,
+    setTheme: s.setTheme,
+    setTelemetry: s.setTelemetry,
+    setThread: s.setThread,
+    setPlanMode: s.setPlanMode,
+    setDiffRefresh: s.setDiffRefresh,
+    setTasksRefreshToken: s.setTasksRefreshToken,
+    setTransportStatus: s.setTransportStatus,
+    setBanner: s.setBanner,
+    setConnectionError: s.setConnectionError,
+    setConnecting: s.setConnecting,
+    setServerReloadSeq: s.setServerReloadSeq,
+    setRestartingServer: s.setRestartingServer,
+    setServerCommands: s.setServerCommands,
+    markThreadUnread: (tid) => {
+      s.setUnreadThreads((prev) => {
+        if (prev.includes(tid)) return prev;
+        const next = [...prev, tid];
+        persistStringList(UNREAD_THREADS_KEY, next);
+        return next;
+      });
+    },
+    onOpenThread: (tid) => {
+      void s.openThreadRef.current(tid, 0);
+    },
+    onOpenAutomations: () => s.setView('automations'),
+    refreshRecentThreads: bootstrap.refreshRecentThreads,
+    refreshProjects: bootstrap.refreshProjects,
+    refreshProviders: bootstrap.refreshProviders,
+    refreshExtensions: bootstrap.refreshExtensions,
+    refreshBackgroundCount: workspace.refreshBackgroundCount,
+  });
+
+  const actions = useAppActions({
+    client: s.client,
+    streamRef: s.streamRef,
+    activeThreadIdRef: s.activeThreadIdRef,
+    resolvedWorkspaceRootRef: s.resolvedWorkspaceRootRef,
+    thread: s.thread,
+    setThread: s.setThread,
+    view: s.view,
+    setView: s.setView,
+    prompt: s.prompt,
+    setPrompt: s.setPrompt,
+    tier: s.tier,
+    setTier: s.setTier,
+    serverCommands: s.serverCommands,
+    setTheme: s.setTheme,
+    setVimMode: s.setVimMode,
+    setBanner: s.setBanner,
+    setComposerError: s.setComposerError,
+    pickFolder: workspace.pickFolder,
+    openWorkspace: workspace.openWorkspace,
+    openThread: workspace.openThread,
+    goNewConversation: workspace.goNewConversation,
+    refreshExtensions: bootstrap.refreshExtensions,
+    refreshRecentThreads: bootstrap.refreshRecentThreads,
+    setServerReloadSeq: s.setServerReloadSeq,
+    setInspectorOpen: s.setInspectorOpen,
+    setInspectorTabRequest: s.setInspectorTabRequest,
+    setStream: s.setStream,
+    setPluginsFocus: s.setPluginsFocus,
+    setSettingsScope: s.setSettingsScope,
+    setSettingsProjectKey: s.setSettingsProjectKey,
+    setSettingsInitialCategory: s.setSettingsInitialCategory,
+    setTelemetry: s.setTelemetry,
+    setTelemetryOpen: s.setTelemetryOpen,
+    setRemoteError: s.setRemoteError,
+    setRemoteModalOpen: s.setRemoteModalOpen,
+    openPalette: s.openPalette,
+    setDiffRefresh: s.setDiffRefresh,
+    setCommandOutputModal: s.setCommandOutputModal,
+    setPendingQuote: s.setPendingQuote,
+    setThreadComposerFocusSeq: s.setThreadComposerFocusSeq,
+    setSelectedProvider: s.setSelectedProvider,
+    setSelectedModel: s.setSelectedModel,
+    reasoningEffort: s.reasoningEffort,
+    setReasoningEffort: s.setReasoningEffort,
+    planMode: s.planMode,
+    setPlanMode: s.setPlanMode,
+    setRecentThreads: s.setRecentThreads,
+    setPinnedThreads: s.setPinnedThreads,
+    setPinnedProjects: s.setPinnedProjects,
+    setUnreadThreads: s.setUnreadThreads,
+    setArchivedThreads: s.setArchivedThreads,
+    setDeletedThreads: s.setDeletedThreads,
+  });
+
+  useEffect(() => {
+    s.setComposerError(null);
+    s.setPlanDoc(null);
+    s.lastAutoOpenedPlanIdRef.current = null;
+  }, [s.thread?.thread_id]);
+
+  // Query active thread sandbox enforcement status (or doctor fallback) without blocking thread attach.
+  useEffect(() => {
+    const tid = s.thread?.thread_id;
+    if (!s.transportStatus.connected) return;
+    let active = true;
+    const req = tid
+      ? s.client
+          .call('sandbox.session.status', { thread_id: tid })
+          .then((res) => res.sandbox_enforcement ?? null)
+          .catch(() => null)
+      : s.client
+          .call('doctor.check', {})
+          .then((res) => res.sandbox_enforcement ?? null)
+          .catch(() => null);
+    void req.then((info) => {
+      if (active) s.setSandboxEnforcement(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, [s.client, s.thread?.thread_id, s.transportStatus.connected]);
+
+  useEffect(() => {
+    const approval = s.shell.pendingPlanApproval;
+    if (!approval) return;
+    s.setPlanDoc({
+      title: approval.title || t('plan.reviewTitle'),
+      path: approval.plan_file || 'plan.md',
+      content: approval.plan,
+      approvalId: approval.approval_id,
+    });
+    if (s.lastAutoOpenedPlanIdRef.current !== approval.approval_id) {
+      s.lastAutoOpenedPlanIdRef.current = approval.approval_id;
+      actions.openInspectorTab('plan');
+    }
+  }, [actions, s.shell.pendingPlanApproval, t]);
+
+  const openPlanDoc = useCallback(
+    (doc: PlanDocument) => {
+      s.setPlanDoc(doc);
+      actions.openInspectorTab('plan');
+    },
+    [actions, s.setPlanDoc],
+  );
+
+  const running =
+    s.shell.activeTurn !== null
+      ? s.shell.activeTurn.status === 'running'
+      : Boolean(s.thread?.active_turn && s.thread.active_turn.status === 'running');
+
+  const queue = useAppQueue({
+    thread: s.thread,
+    running,
+    activeTurn: s.shell.activeTurn,
+    pendingPlanApproval: s.shell.pendingPlanApproval,
+    pendingApprovals: s.pending,
+    sendTurn: actions.sendTurn,
+    cancelTurn: actions.cancelTurn,
+    setThreadComposerFocusSeq: s.setThreadComposerFocusSeq,
+  });
+
+  const agents = useAppAgents({
+    client: s.client,
+    thread: s.thread,
+    recentThreads: s.recentThreads,
+    running,
+    activeTurnId: s.shell.activeTurn?.turn_id,
+    cancelTurn: actions.cancelTurn,
+    resumeThread: workspace.resumeThread,
+    openInspectorTab: actions.openInspectorTab,
+    refreshRecentThreads: bootstrap.refreshRecentThreads,
+    refreshBackgroundCount: workspace.refreshBackgroundCount,
+    setTasksRefreshToken: s.setTasksRefreshToken,
+  });
+
+  const derived = useAppDerived({
+    client: s.client,
+    shell: s.shell,
+    pending: s.pending,
+    running,
+    telemetry: s.telemetry,
+    hiddenWorkspaces: s.hiddenWorkspaces,
+    archivedThreads: s.archivedThreads,
+    deletedThreads: s.deletedThreads,
+    recentWorkspaces: s.recentWorkspaces,
+    recentThreads: s.recentThreads,
+    managedProjects: s.managedProjects,
+    activeProjectId: s.activeProjectId,
+    activeWorkspaceRoot: s.activeWorkspaceRoot,
+    resolvedWorkspaceRootRef: s.resolvedWorkspaceRootRef,
+    thread: s.thread,
+    view: s.view,
+    transportStatus: s.transportStatus,
+    resumeThread: workspace.resumeThread,
+    setView: s.setView,
+    setThreadComposerFocusSeq: s.setThreadComposerFocusSeq,
+    setNewConvFocusSeq: s.setNewConvFocusSeq,
+    setBanner: s.setBanner,
+  });
+
+  const desktopCommands = useMemo(
+    () =>
+      buildDesktopCommands({
+        t,
+        thread: s.thread,
+        view: s.view,
+        pinnedThreads: s.pinnedThreads,
+        keybindings: s.keybindings,
+        transportStatus: s.transportStatus,
+        setFolderCollapseCmd: s.setFolderCollapseCmd,
+        selectRelativeThread: derived.selectRelativeThread,
+        goBack: workspace.goBack,
+        goForward: workspace.goForward,
+        goNewConversation: workspace.goNewConversation,
+        focusActiveComposer: derived.focusActiveComposer,
+        setRailCollapsed: s.setRailCollapsed,
+        setView: s.setView,
+        setInspectorOpen: s.setInspectorOpen,
+        setSettingsScope: s.setSettingsScope,
+        setSettingsProjectKey: s.setSettingsProjectKey,
+        setSettingsInitialCategory: s.setSettingsInitialCategory,
+        setTheme: s.setTheme,
+        setRemoteError: s.setRemoteError,
+        setRemoteModalOpen: s.setRemoteModalOpen,
+        restartBackend,
+        downloadDiagnostics: derived.downloadDiagnostics,
+        openInspectorTab: actions.openInspectorTab,
+        togglePinThread: actions.togglePinThread,
+        toggleUnreadThread: actions.toggleUnreadThread,
+        archiveThread: actions.archiveThread,
+        cliPathStatus,
+        toggleCliPath,
+      }),
+    [
+      actions.archiveThread,
+      actions.openInspectorTab,
+      actions.togglePinThread,
+      actions.toggleUnreadThread,
+      cliPathStatus,
+      derived.downloadDiagnostics,
+      derived.focusActiveComposer,
+      derived.selectRelativeThread,
+      restartBackend,
+      s.keybindings,
+      s.pinnedThreads,
+      s.thread,
+      s.transportStatus,
+      s.view,
+      t,
+      toggleCliPath,
+      workspace.goBack,
+      workspace.goForward,
+      workspace.goNewConversation,
+    ],
+  );
+
+  useAppKeybindings({
+    keybindings: s.keybindings,
+    openPalette: s.openPalette,
+    setRailCollapsed: s.setRailCollapsed,
+    setInspectorOpen: s.setInspectorOpen,
+    view: s.view,
+    setView: s.setView,
+    setSettingsScope: s.setSettingsScope,
+    setSettingsProjectKey: s.setSettingsProjectKey,
+    setSettingsInitialCategory: s.setSettingsInitialCategory,
+    goNewConversation: workspace.goNewConversation,
+    goBack: workspace.goBack,
+    goForward: workspace.goForward,
+    selectRelativeThread: derived.selectRelativeThread,
+    thread: s.thread,
+    paletteOpen: s.paletteOpen,
+    openInspectorTab: actions.openInspectorTab,
+    togglePinThread: actions.togglePinThread,
+    archiveThread: actions.archiveThread,
+    handleZoom: bootstrap.handleZoom,
+  });
+
+  return {
+    s,
+    bootstrap,
+    workspace,
+    actions,
+    queue,
+    agents,
+    derived,
+    pluginRailViews,
+    statusText,
+    restartBackend,
+    openPlanDoc,
+    running,
+    desktopCommands,
+  };
+}

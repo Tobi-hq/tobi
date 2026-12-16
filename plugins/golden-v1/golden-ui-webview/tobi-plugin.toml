@@ -1,0 +1,32 @@
+[plugin]
+id = "tobi-golden/golden-ui-webview"
+name = "Golden WebView UI v1"
+version = "1.0.0"
+description = "Frozen v1 golden conformance plugin exercising pre-built static ui_dist/ and window.postMessage Tobi UI Bridge v1."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.backend]
+entry = "golden_ui_webview.plugin:app"
+rpc_namespace = "ext.tobi-golden.golden-ui-webview"
+
+[[capabilities.frontend.webview_slots]]
+id = "topology-canvas"
+slot = "inspector_tab"
+title = "Golden Topology"
+icon = "hub"
+assets_dir = "ui_dist"
+entry_html = "index.html"
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = false
+rpc_read_thread = true
+rpc_write_thread = false
+kernel_in_process = false

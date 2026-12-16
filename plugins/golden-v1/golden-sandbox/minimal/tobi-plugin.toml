@@ -1,0 +1,31 @@
+[plugin]
+id = "tobi-golden/golden-sandbox-minimal"
+name = "Golden Sandbox Minimal v1"
+version = "1.0.0"
+description = "Minimal proxied SandboxBackend omitting fs_grep, fs_glob, and fs_apply_patch to verify automatic fallback."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.sandbox]
+entry = "golden_sandbox_minimal.plugin:GoldenMinimalSandboxBackend"
+backend_id = "golden-sandbox-minimal"
+kind = "remote_cloud"
+fs_mode = "proxied"
+supported_policies = ["read-only", "workspace-write"]
+supports_network_isolation = false
+supports_ro_git = false
+supports_native_checkpoint = false
+supports_suspend_resume = false
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = true
+rpc_read_thread = false
+rpc_write_thread = false
+kernel_in_process = false

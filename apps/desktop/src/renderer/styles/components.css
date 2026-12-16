@@ -1,0 +1,265 @@
+/* Tactile buttons, scrollbars, frameless window drag regions, inline chips, and stage recession. */
+
+/* Tactile neutral-gray buttons with overhead lighting (#001) */
+.tobi-btn-primary {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--primary) 94%, #ffffff),
+    var(--primary)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
+    0 1px 2px var(--btn-contact-shadow),
+    0 2px 4px var(--btn-lift-shadow);
+}
+
+@media (hover: hover) {
+  .tobi-btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--primary) 88%, #ffffff),
+      color-mix(in srgb, var(--primary) 95%, #ffffff)
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.24),
+      0 2px 4px var(--btn-contact-shadow),
+      0 4px 8px var(--btn-lift-shadow);
+  }
+}
+
+.tobi-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--primary) 92%, #000000),
+    var(--primary)
+  );
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.tobi-btn-secondary {
+  background-image: linear-gradient(
+    to bottom,
+    var(--surface-bright),
+    color-mix(in srgb, var(--surface-container-low) 92%, var(--surface-container))
+  );
+  box-shadow:
+    inset 0 1px 0 var(--btn-top-highlight),
+    inset 0 -1px 0 var(--btn-bottom-shade),
+    0 1px 2px var(--btn-contact-shadow),
+    0 2px 4px var(--btn-lift-shadow);
+}
+
+@media (hover: hover) {
+  .tobi-btn-secondary:hover:not(:disabled) {
+    background-image: linear-gradient(
+      to bottom,
+      var(--surface-bright),
+      var(--surface-container-low)
+    );
+    box-shadow:
+      inset 0 1px 0 var(--btn-top-highlight),
+      inset 0 -1px 0 var(--btn-bottom-shade),
+      0 1.5px 3px var(--btn-contact-shadow),
+      0 3px 6px var(--btn-lift-shadow);
+  }
+}
+
+.tobi-btn-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+  background-image: linear-gradient(
+    to bottom,
+    var(--surface-container),
+    var(--surface-container-low)
+  );
+  box-shadow:
+    inset 0 1px 2px var(--btn-contact-shadow),
+    0 1px 0 var(--btn-top-highlight);
+}
+
+.tobi-btn-ghost:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 2px var(--btn-contact-shadow);
+}
+
+.tobi-btn-danger {
+  background-image: linear-gradient(
+    to bottom,
+    var(--surface-container-lowest),
+    color-mix(in srgb, var(--error-container) 14%, var(--surface-container-lowest))
+  );
+  box-shadow:
+    inset 0 1px 0 var(--btn-top-highlight),
+    inset 0 -1px 0 var(--btn-bottom-shade),
+    0 1px 2px var(--btn-contact-shadow);
+}
+
+.tobi-btn-danger:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 2px var(--btn-contact-shadow);
+}
+
+/* Text inside content areas must stay selectable. */
+.selectable,
+input,
+textarea,
+pre,
+code {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Off-screen paint skipping for long virtualized or scrollable blocks. */
+.tobi-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+
+/* Quiet scrollbars matching the neutral palette. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--outline-variant);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-full);
+}
+@media (hover: hover) {
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--outline);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Frameless window: the drag region is opt-in so buttons stay clickable. */
+.app-drag {
+  -webkit-app-region: drag;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+.app-drag button,
+.app-drag a,
+.app-drag input,
+.app-drag select,
+.app-drag textarea,
+.app-drag [role='button'],
+.app-drag [role='tab'],
+.app-drag [role='tablist'],
+.app-drag [role='menuitem'],
+.app-drag [contenteditable='true'] {
+  -webkit-app-region: no-drag;
+}
+
+/* Antigravity-style inline mention & quote chips inside composer and PromptBubble. */
+.tobi-inline-editor {
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  caret-color: var(--on-surface);
+}
+
+.tobi-inline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-rel-tight);
+  max-width: 100%;
+  vertical-align: baseline;
+  padding: 0 var(--space-inset-micro);
+  margin: 0 var(--space-inset-micro);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  font-size: 0.92em;
+  line-height: 1.45;
+  user-select: all;
+}
+
+.tobi-inline-chip--prompt {
+  background: var(--surface-container-lowest);
+}
+
+.tobi-inline-chip--quote {
+  background: color-mix(in srgb, var(--tertiary-container) 55%, var(--surface-container-low));
+  border-color: color-mix(in srgb, var(--tertiary) 28%, var(--hairline));
+  color: var(--on-tertiary-container);
+}
+
+.tobi-inline-chip__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  color: var(--on-surface-variant);
+  flex-shrink: 0;
+}
+
+.tobi-inline-chip--quote .tobi-inline-chip__icon {
+  color: var(--on-tertiary-container);
+}
+
+.tobi-inline-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.tobi-inline-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 0;
+  border-radius: var(--radius-sm);
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .tobi-inline-chip__remove:hover {
+    background: var(--surface-dim);
+    color: var(--on-surface);
+  }
+}
+
+/* Background stage recession behind modals/previews (Principle 1d). */
+.tobi-app-stage {
+  height: 100%;
+  width: 100%;
+  background: var(--surface);
+  transform-origin: center center;
+  transition: transform 360ms var(--ease-recede), filter 360ms var(--ease-recede);
+}
+
+.tobi-app-stage[data-receded='true'] {
+  transform: scale(0.95);
+  filter: blur(4px);
+  pointer-events: none;
+}

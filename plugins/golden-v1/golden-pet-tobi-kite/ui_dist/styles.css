@@ -1,0 +1,202 @@
+:root {
+  --surface: transparent;
+  --surface-container: #f0edef;
+  --surface-container-high: #eae7ea;
+  --on-surface: #1c1b1c;
+  --on-surface-variant: #605e61;
+  --primary: #1a1b23;
+  --on-primary: #ffffff;
+  --hairline: #e5e1e5;
+  --status-running: #2563eb;
+  --diff-add: #116b30;
+  --diff-del: #b91c1c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+}
+
+.runway {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-container);
+}
+
+.kite-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.kite-svg {
+  overflow: visible;
+  transition: transform 220ms ease;
+}
+
+.kite-tail,
+.kite-body,
+.kite-head {
+  fill: #4a3426;
+}
+
+.kite-wing-back {
+  fill: #352419;
+}
+
+.kite-wing-front {
+  fill: #5c4030;
+  transform-origin: 48px 34px;
+}
+
+.kite-breast {
+  fill: #7b5842;
+}
+
+.kite-ear-patch {
+  fill: #171210;
+}
+
+.kite-eye {
+  fill: #f59e0b;
+}
+
+.kite-pupil {
+  fill: #111111;
+}
+
+.kite-beak,
+.kite-talons {
+  fill: #d97706;
+  stroke: #d97706;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.fold-plane {
+  display: none;
+  fill: var(--primary);
+  opacity: 0.9;
+}
+
+.state-glyph {
+  margin-left: 2px;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+/* Activity state animations */
+.runway[data-kite-state="working"] .kite-svg {
+  animation: kite-soar 1.6s ease-in-out infinite;
+}
+
+.runway[data-kite-state="working"] .kite-wing-front {
+  animation: kite-flap 0.75s ease-in-out infinite;
+}
+
+.runway[data-kite-state="alert"] .kite-svg {
+  transform: translateY(-2px);
+}
+
+.runway[data-kite-state="alert"] .state-glyph {
+  color: #f59e0b;
+}
+
+.runway[data-kite-state="folding"] .fold-plane {
+  display: block;
+  animation: plane-glide 1.4s ease-in-out infinite;
+}
+
+.runway[data-kite-state="napping"] .kite-svg {
+  opacity: 0.85;
+  transform: translateY(2px);
+}
+
+.runway[data-kite-state="error"] .state-glyph {
+  color: var(--diff-del);
+}
+
+.status-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.kite-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--on-surface);
+  font-weight: 500;
+}
+
+.kv-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-container-high);
+  color: var(--diff-add);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.treat-btn {
+  cursor: pointer;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+}
+
+@keyframes kite-soar {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(2deg);
+  }
+}
+
+@keyframes kite-flap {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-11deg);
+  }
+}
+
+@keyframes plane-glide {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  50% {
+    transform: translate(5px, -3px);
+  }
+}

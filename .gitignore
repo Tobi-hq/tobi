@@ -1,0 +1,51 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.pytest_cache_tobi/
+.ruff_cache/
+.piptmp/
+.pylibs/
+
+# Node / Electron
+node_modules/
+dist-electron/
+out/
+.vite/
+apps/desktop/release/
+apps/desktop/resources/backend/
+apps/desktop/public/version.json
+release-artifacts/
+
+# Tobi runtime state
+.tobi/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Test / scratch debris (pytest temp dirs, debug dirs)
+pytest-cache-files-*/
+tobi_cli_test_*/
+tobi_dbg*/
+tobi_ex_*/
+tobi_mk_*/
+tobi_t_*/
+.bt_*/
+.pt/
+.pytest_tmp*/
+.pytest_work/
+.zz_tmp/
+.workbuddy/
+scratch/
+tobi-prov-*/
+HowWeDesignTobi.md
+
+# OS
+.DS_Store
+Thumbs.db

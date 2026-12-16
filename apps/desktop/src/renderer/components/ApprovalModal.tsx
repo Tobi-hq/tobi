@@ -1,0 +1,166 @@
+/**
+ * ApprovalModal — PendingApproval UI (PROTOCOL.md §4).
+ *
+ * Broadcast-safe: rendered for every pending approval in thread state (first-
+ * writer-wins is resolved server-side). Buttons map to approval.resolve
+ * decisions: allow_once / allow_thread / deny.
+ */
+import { memo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { ApprovalDecision, PendingApproval } from '../../rpc/protocol';
+import type { TobiRpcClient } from '../../rpc/client';
+import { useI18n } from '../i18n';
+import { Button, Icon, useBackgroundRecede, useRegisterModalHost } from './ui';
+
+interface Props {
+  approvals: PendingApproval[];
+  client: TobiRpcClient;
+  threadId: string;
+  clientId: string;
+}
+
+/** Broadcast-safe security approval modal wired to `approval.resolve`. */
+export const ApprovalModal = memo(function ApprovalModal({ approvals, client, threadId, clientId }: Props) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const portalHostRef = useRef<HTMLDivElement>(null);
+  useBackgroundRecede(approvals.length > 0);
+  useRegisterModalHost(approvals.length > 0, portalHostRef);
+
+  if (approvals.length === 0 || typeof document === 'undefined') return null;
+
+  async function resolve(
+    approval: PendingApproval,
+    decision: ApprovalDecision,
+    prefix?: string,
+  ) {
+    setBusy(approval.approval_id);
+    setErrors((e) => ({ ...e, [approval.approval_id]: '' }));
+    try {
+      const res = await client.call('approval.resolve', {
+        thread_id: threadId,
+        approval_id: approval.approval_id,
+        decision,
+        prefix: prefix || undefined,
+        client_id: clientId,
+      });
+      // If another client already resolved it, the server returns
+      // { accepted: false, already_resolved: true }. The broadcast
+      // approval.resolved event dismisses this modal regardless.
+      if (!res.accepted && res.already_resolved) {
+        // no-op; dismissal arrives via broadcast
+      }
+    } catch (e) {
+      setErrors((prev) => ({
+        ...prev,
+        [approval.approval_id]: e instanceof Error ? e.message : String(e),
+      }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return createPortal(
+    <div
+      ref={portalHostRef}
+      className="tobi-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-inverse-surface/40 backdrop-blur-[2px] p-4 app-no-drag"
+    >
+      <div className="flex w-full max-w-lg flex-col gap-gutter-sm">
+        {approvals.map((a) => (
+          <div
+            key={a.approval_id}
+            className="tobi-dialog-in rounded-2xl border border-hairline bg-surface-container-lowest p-gutter-md shadow-popover flex flex-col gap-gutter-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('approval.title')}
+          >
+            <div className="flex items-center gap-gutter-xs">
+              <Icon name="shield" size={16} className="text-on-surface-variant" />
+              <span className="font-title text-title-md text-on-surface">{t('approval.title')}</span>
+              <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
+                {a.tool_name}
+              </code>
+            </div>
+
+            <p className="font-body text-body-md text-on-surface">{a.reason}</p>
+
+            {a.command_preview && (
+              <pre className="overflow-x-auto rounded border border-hairline bg-surface-container-low p-gutter-sm font-code text-code-sm text-on-surface">
+                {a.command_preview}
+              </pre>
+            )}
+
+            {a.affected_paths.length > 0 && (
+              <div className="flex flex-col gap-gutter-2xs">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  {t('approval.affectedPaths')}
+                </span>
+                <div className="flex flex-wrap gap-gutter-2xs">
+                  {a.affected_paths.map((p) => (
+                    <code
+                      key={p}
+                      className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface"
+                    >
+                      {p}
+                    </code>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <span className="font-code text-code-sm text-on-surface-variant">
+              turn {a.turn_id} · step {a.step} · {a.approval_id}
+            </span>
+
+            {errors[a.approval_id] && (
+              <span className="font-body text-body-sm text-error">{errors[a.approval_id]}</span>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-gutter-xs border-t border-hairline pt-gutter-sm">
+              <Button
+                variant="danger"
+                size="md"
+                loading={busy === a.approval_id}
+                disabled={busy !== null && busy !== a.approval_id}
+                onClick={() => void resolve(a, 'deny')}
+              >
+                {t('approval.deny')}
+              </Button>
+              {a.suggested_prefix && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  loading={busy === a.approval_id}
+                  disabled={busy !== null && busy !== a.approval_id}
+                  onClick={() => void resolve(a, 'allow_prefix', a.suggested_prefix ?? undefined)}
+                >
+                  {t('approval.allowPrefix', { prefix: a.suggested_prefix })}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="md"
+                loading={busy === a.approval_id}
+                disabled={busy !== null && busy !== a.approval_id}
+                onClick={() => void resolve(a, 'allow_thread')}
+              >
+                {t('approval.allowThread')}
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                loading={busy === a.approval_id}
+                disabled={busy !== null && busy !== a.approval_id}
+                onClick={() => void resolve(a, 'allow_once')}
+              >
+                {t('approval.allowOnce')}
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>,
+    document.body,
+  );
+});

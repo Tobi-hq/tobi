@@ -1,0 +1,177 @@
+# ---- stream (19) ----
+stream.copyResponse: 复制回复
+stream.quote: 引用
+stream.sideQuestion: 旁路提问
+stream.copy: 复制
+stream.quoteFollowUp: 引用追问
+stream.sideFollowUp: 侧边追问
+stream.viewTurnChanges: 查看本轮变更
+stream.shareMenu: 生成分享长图
+stream.generateShareImage: 生成分享长图
+stream.exportMarkdown: 导出 Markdown
+stream.sideQuestionPrefix: |+
+  关于这段内容：
+  > {excerpt}
+
+stream.fork: 分叉
+stream.forkCurrentDesc: 在当前工作区从此处分叉会话
+stream.forkWorktreeDesc: 新建独立 Git Worktree 目录与分支
+stream.threadReloaded: 会话已使用最新工具集与静态前缀重载（已保留对话历史）。
+stream.turnCancelled: 已停止当前回复。
+stream.turnFailed: 当前回合执行失败。
+stream.reloadApplyHint: 执行 {hint} 可应用到当前会话。
+stream.details: 详情
+stream.thinking: 思考中
+stream.jumpToLatest: 跳到最新
+stream.responseComplete: 回复已完成
+stream.retryResponse: 重新生成
+stream.workLogTitle: 执行过程
+stream.workLogRunning: 正在执行
+stream.workLogNotes: "{count} 条过程说明"
+stream.finalAnswer: 最终回复
+stream.undoToHere: 撤销到此节点
+stream.toolCancelled: 已取消
+stream.toolFailed: 失败
+stream.toolStreaming: 输出中
+
+# ---- undo (7) ----
+undo.title: 确认撤销
+undo.checking: 正在检查工作区变更…
+undo.noCodeChanges: 此次撤销不会更改任何代码。
+undo.willRevertFiles: "将还原 {count} 个文件的更改："
+undo.restoreFiles: 还原文件更改
+undo.confirmEnter: 确认 ↵
+undo.completed: 已撤销至所选节点。
+
+# ---- plan (20) ----
+plan.checklistTitle: 实施计划
+plan.reviewTitle: 实施计划
+plan.awaitingApproval: 等待审批
+plan.approveAndExecute: 批准并开始执行
+plan.requestChanges: 提出修改意见
+plan.sendRevisions: 发送修改意见
+plan.revisePlaceholder: 请填写希望模型调整或补充的计划细节…
+plan.reject: 取消规划
+plan.viewInSidebar: 在侧边栏查看 plan.md
+plan.currentPlanTag: 当前计划
+plan.toolEnter: 进入规划模式
+plan.toolUpdate: 更新实施计划
+plan.toolExit: 提交实施计划
+plan.decisionApproved: 已批准
+plan.decisionRevise: 请求修改
+plan.decisionRejected: 已取消
+plan.decisionPending: 等待审批
+plan.modeEnabled: 已进入只读规划模式
+plan.modeDisabled: 已退出规划模式
+plan.feedbackLabel: 修改意见
+plan.stepCount: "已完成 {done}/{total}"
+
+# ---- commandOutput (59) ----
+commandOutput.title: 命令输出
+commandOutput.copy: 复制
+commandOutput.copied: 已复制
+commandOutput.dismiss: 关闭
+commandOutput.exportSaved: 已导出会话 JSON（{file}）。
+commandOutput.exportCopied: 已将导出的会话 JSON 复制到剪贴板。
+commandOutput.raw: 原始文本
+commandOutput.visual: 视图
+commandOutput.title.context: 上下文与压缩
+commandOutput.title.cost: 费用与 Token 用量
+commandOutput.title.doctor: 环境诊断
+commandOutput.title.status: 会话状态
+commandOutput.title.skills: 已发现技能
+commandOutput.title.agents: 子代理配置
+commandOutput.title.tasks: 后台任务
+commandOutput.title.hooks: 中间件钩子
+commandOutput.title.sandbox: 沙箱与执行后端
+commandOutput.title.worktree: Git 工作树
+commandOutput.title.archive: 已归档步骤
+commandOutput.title.pin: 固定上下文段落
+commandOutput.title.unpin: 取消固定段落
+commandOutput.title.mcp: MCP 服务
+commandOutput.title.plugins: 已安装插件
+commandOutput.title.memory: 规则与记忆文件
+commandOutput.title.diff: 工作区变更
+commandOutput.segmentsPinned: 段落（已固定）
+commandOutput.archivedSteps: 已归档步骤
+commandOutput.noSegments: 当前会话暂无上下文段落。
+commandOutput.pinSegment: 固定段落
+commandOutput.unpinSegment: 取消固定
+commandOutput.pinnedBadge: 已固定
+commandOutput.healthy: 健康
+commandOutput.issuesFound: 发现异常
+commandOutput.hintLabel: 建议：{hint}
+commandOutput.threadId: 会话 ID
+commandOutput.headSeq: 事件序号
+commandOutput.providerModel: 提供方 / 模型
+commandOutput.profile: 配置档
+commandOutput.sandboxPolicy: 沙箱策略
+commandOutput.toolsetDigest: 工具集摘要
+commandOutput.noSkills: 工作区及全局目录下暂未发现 SKILL.md 技能。
+commandOutput.activeRuns: "{count} 个运行中"
+commandOutput.noHooks: 暂未注册任何中间件钩子。
+commandOutput.activeSandbox: 当前沙箱
+commandOutput.availableBackends: 可用执行后端
+commandOutput.sandboxFrozenTip: 沙箱后端在会话创建时即冻结，需新建会话才能切换。
+commandOutput.noWorktrees: 暂无 Git 工作树。
+commandOutput.noArchive: 当前会话暂无已归档步骤。
+commandOutput.archiveClickHint: 点击步骤即可查看归档内容：
+commandOutput.exitCode: 退出码 {code}
+commandOutput.rulesGroup: 规则文件
+commandOutput.memoryGroup: 记忆文件
+commandOutput.noMemoryFiles: 未找到规则或记忆文件。
+commandOutput.staged: 已暂存
+commandOutput.unstaged: 未暂存
+commandOutput.untracked: 未跟踪
+commandOutput.notGitRepo: 当前工作区不是 Git 仓库。
+commandOutput.cleanWorkingTree: 工作区干净，暂无未提交修改。
+commandOutput.detached: 游离 HEAD
+
+# ---- telemetry (31) ----
+telemetry.pluginStatus: 插件状态
+telemetry.contextWindow: 上下文窗口大小
+telemetry.usedPct: 已使用 {pct}%
+telemetry.ofTokens: "{used} / {total} tokens"
+telemetry.prefixCached: 指令与前缀缓存
+telemetry.conversation: 会话
+telemetry.free: 剩余可用
+telemetry.emptyHint: 发送消息后将显示实时上下文占用与 KV 缓存命中率。
+telemetry.kvHit: KV 命中
+telemetry.horizon: 折叠步数
+telemetry.ttl: 缓存剩余
+telemetry.expired: 已过期
+telemetry.costSection: 本次会话开销
+telemetry.turnCost: 本轮
+telemetry.sessionCost: 累计
+telemetry.savedCost: 缓存节省
+telemetry.usageSection: 用量
+telemetry.subscriptionQuota: 订阅配额
+telemetry.subscriptionHint: 接入订阅制配额上报后将在此展示剩余额度。
+telemetry.details: 详细指标
+telemetry.promptTokens: 输入
+telemetry.cachedTokens: 缓存
+telemetry.outputTokens: 输出
+telemetry.compaction: 上下文压缩
+telemetry.compactionCalls: 压缩次数
+telemetry.compactionTokens: 摘要 Tokens
+telemetry.callsCount: "{count} 次"
+telemetry.cliffLabel: 长上下文悬崖 (×{mult})
+telemetry.cliffRemaining: 剩余 {tokens}
+telemetry.cliffExceeded: 已触发
+telemetry.estimatedBadge: 估算模式（暂无美元计费）
+telemetry.tpsLabel: 输出速度
+telemetry.tpsLiveTooltip: "实时输出速度 · ~{tps} tok/s"
+telemetry.tpsTooltip: "输出速度 · {tps} tok/s"
+telemetry.tpsTooltipWithTtft: "输出速度 · {tps} tok/s · 首字 {ttft}"
+telemetry.ttft: 首字延迟
+
+# ---- timeline (7) ----
+timeline.ariaLabel: 对话时间线导航
+timeline.turnsCount: "{count} 轮"
+timeline.turnSingle: 1 轮
+timeline.untitledSegment: 当前对话
+timeline.attachmentOnly: "[附件消息]"
+timeline.pinned: 已固定
+timeline.jumpToTurn: 跳转到此轮对话
+timeline.today: 今天
+timeline.yesterday: 昨天

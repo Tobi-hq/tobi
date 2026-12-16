@@ -1,0 +1,28 @@
+[plugin]
+id = "tobi-golden/golden-theme-kite-night"
+name = "Golden Theme: Kite Night"
+version = "1.0.0"
+description = "Pure-data dark theme inspired by the Black-Eared Kite (黑耳鸢) — zero Python host required."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[[capabilities.themes]]
+id = "kite-night"
+name = "Kite Night (黑耳鸢夜色)"
+appearance = "dark"
+file = "themes/kite-night.json"
+description = "Deep twilight obsidian surfaces with warm amber kite-feather accents."
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = false
+rpc_read_thread = false
+rpc_write_thread = false
+kernel_in_process = false
+theme_override = false

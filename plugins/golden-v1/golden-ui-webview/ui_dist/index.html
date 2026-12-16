@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Golden Topology WebView (v1)</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div>
+          <h1 class="title">Golden Topology WebView</h1>
+          <p id="context-line" class="muted">Waiting for tobi:context…</p>
+        </div>
+        <span id="theme-badge" class="badge">theme: unknown</span>
+      </header>
+
+      <section class="actions">
+        <button id="btn-load-graph" type="button">Fetch Topology (tobi:rpc)</button>
+        <button id="btn-notify" type="button">Send Toast (tobi:notify)</button>
+        <button id="btn-external" type="button">Open Docs (tobi:open_external)</button>
+      </section>
+
+      <section class="panel">
+        <h2 class="section-title">RPC Topology Result</h2>
+        <pre id="graph-output" class="code">{ "status": "idle" }</pre>
+      </section>
+    </main>
+    <script src="bridge.js"></script>
+  </body>
+</html>

@@ -1,0 +1,374 @@
+/**
+ * Tobi Desktop renderer root (`App` shell).
+ *
+ * Delegates state and hook wiring to `useAppController`, rendering only the
+ * active shell surface (`LeftRail`, `AppMainContent`, `AppOverlays`, and
+ * lazy `UndoTurnModal`). Zero re-renders per streaming token.
+ */
+import { Suspense, lazy } from 'react';
+import { isLocalRestartableTransport } from '../../rpc/client';
+import { APP_VERSION } from '../appVersion';
+import { CollapsedRailBar, LeftRail } from './LeftRail';
+import { useDelayedFlag } from './ui';
+import { AppMainContent } from './app/AppMainContent';
+import { AppOverlays } from './app/AppOverlays';
+import { AppOnboardingScreen, AppSettingsScreen, BridgeMissingView } from './app/AppSecondaryViews';
+import { useAppController } from './app/useAppController';
+
+const LazyUndoTurnModal = lazy(() =>
+  import('./stream/UndoTurnModal').then((m) => ({ default: m.UndoTurnModal })),
+);
+
+/** Root React application component for Tobi Desktop. */
+export function App() {
+  const {
+    s,
+    bootstrap,
+    workspace,
+    actions,
+    queue,
+    agents,
+    derived,
+    pluginRailViews,
+    statusText,
+    restartBackend,
+    openPlanDoc,
+    running,
+    desktopCommands,
+  } = useAppController();
+
+  const showBootLoading = useDelayedFlag(s.onboarded === null, 300, 500);
+
+  if (typeof window === 'undefined' || !window.tobi) return <BridgeMissingView />;
+
+  if (s.onboarded === null) {
+    return (
+      <div className="flex h-full items-center justify-center bg-surface-container-lowest">
+        {showBootLoading && (
+          <span className="tobi-text-morph-in font-body text-body-sm text-on-surface-variant">
+            Loading workspace…
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (!s.onboarded) {
+    return (
+      <AppOnboardingScreen
+        client={s.client}
+        theme={s.theme}
+        setTheme={s.setTheme}
+        recentWorkspaces={s.recentWorkspaces}
+        pickFolder={workspace.pickFolder}
+        setOnboarded={s.setOnboarded}
+        refreshProviders={bootstrap.refreshProviders}
+        openWorkspace={workspace.openWorkspace}
+      />
+    );
+  }
+
+  if (s.view === 'settings') {
+    return (
+      <AppSettingsScreen
+        client={s.client}
+        resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
+        projects={derived.projects}
+        workspaceOptions={derived.workspaceOptions}
+        managedProjects={s.managedProjects}
+        visibleWorkspaces={derived.visibleWorkspaces}
+        settingsProjectKey={s.settingsProjectKey}
+        settingsScope={s.settingsScope}
+        settingsInitialCategory={s.settingsInitialCategory}
+        transportStatus={s.transportStatus}
+        restartingServer={s.restartingServer}
+        slotEntries={s.slotEntries}
+        slotConflicts={s.slotConflicts}
+        archivedThreads={derived.archivedThreadItems}
+        onOpenArchivedThread={(id) => {
+          s.setSettingsInitialCategory(null);
+          s.setView('conversation');
+          void workspace.resumeThread(id);
+        }}
+        onUnarchiveThread={actions.unarchiveThread}
+        onDeleteThread={actions.deleteThread}
+        onRestoreAllArchived={actions.unarchiveAllThreads}
+        onDeleteAllArchived={actions.deleteAllArchivedThreads}
+        setSettingsInitialCategory={s.setSettingsInitialCategory}
+        setView={s.setView}
+        setActiveWorkspaceRoot={s.setActiveWorkspaceRoot}
+        setActiveProjectId={s.setActiveProjectId}
+        setTheme={s.setTheme}
+        applySettingsValues={bootstrap.applySettingsValues}
+        refreshProjects={bootstrap.refreshProjects}
+        refreshRecentThreads={bootstrap.refreshRecentThreads}
+        refreshProviders={bootstrap.refreshProviders}
+        refreshExtensions={bootstrap.refreshExtensions}
+        restartBackend={restartBackend}
+      />
+    );
+  }
+
+  const canGoBack = s.navHistory.index > 0;
+  const canGoForward = s.navHistory.index < s.navHistory.items.length - 1;
+  const railControls = s.railCollapsed ? (
+    <CollapsedRailBar
+      onToggleCollapse={() => s.setRailCollapsed(false)}
+      canGoBack={canGoBack}
+      canGoForward={canGoForward}
+      onBack={workspace.goBack}
+      onForward={workspace.goForward}
+      onSearch={() => s.openPalette('threads')}
+    />
+  ) : undefined;
+
+  return (
+    <div className="flex h-full min-h-0">
+      <LeftRail
+        activeView={s.view}
+        onNavigate={(v) => {
+          if (v === 'settings') {
+            s.setSettingsScope('user');
+            s.setSettingsProjectKey(null);
+            s.setSettingsInitialCategory(null);
+          }
+          s.setView(v);
+        }}
+        onNewConversation={() => workspace.goNewConversation()}
+        threads={derived.visibleThreads}
+        workspaces={derived.visibleWorkspaces}
+        managedProjects={s.managedProjects}
+        activeThreadId={
+          (!(
+            s.thread?.parent_thread_id &&
+            !s.thread?.subagent_meta &&
+            s.archivedThreads.includes(s.thread.parent_thread_id)
+          ) &&
+            s.thread?.parent_thread_id) ||
+          s.thread?.thread_id ||
+          null
+        }
+        appVersion={APP_VERSION}
+        onZoom={bootstrap.handleZoom}
+        onCheckUpdates={bootstrap.handleCheckUpdates}
+        pinnedThreadIds={s.pinnedThreads}
+        pinnedProjects={s.pinnedProjects}
+        unreadThreadIds={s.unreadThreads}
+        archivedThreads={derived.archivedThreadItems}
+        onSelectThread={(id) => void workspace.resumeThread(id)}
+        onNewConversationInProject={(wsRoot, projId) => workspace.goNewConversation(true, wsRoot, projId)}
+        onOpenProjectSettings={workspace.openProjectSettings}
+        onRemoveProject={workspace.removeProjectFromSidebar}
+        onRenameThread={(id, nextTitle) => void actions.renameThreadById(id, nextTitle)}
+        onTogglePinThread={actions.togglePinThread}
+        onTogglePinProject={actions.togglePinProject}
+        onToggleUnreadThread={actions.toggleUnreadThread}
+        onForkThread={(id, mode) => void actions.forkThreadById(id, mode)}
+        onArchiveThread={actions.archiveThread}
+        onUnarchiveThread={actions.unarchiveThread}
+        onDeleteThread={actions.deleteThread}
+        onOpenArchivedSettings={() => {
+          s.setSettingsScope('user');
+          s.setSettingsProjectKey(null);
+          s.setSettingsInitialCategory('archived');
+          s.setView('settings');
+        }}
+        threadMeta={derived.threadMeta}
+        onAddProject={() => void workspace.addProjectFolder()}
+        onSearch={() => s.openPalette('threads')}
+        onOpenCommandPalette={() => s.openPalette('commands')}
+        folderCollapseCmd={s.folderCollapseCmd}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onBack={workspace.goBack}
+        onForward={workspace.goForward}
+        collapsed={s.railCollapsed}
+        onToggleCollapse={() => s.setRailCollapsed((v) => !v)}
+        pluginRailViews={pluginRailViews}
+        activePluginViewKey={
+          s.activePluginView ? `${s.activePluginView.plugin_id}:${s.activePluginView.view_id}` : null
+        }
+        onSelectPluginView={(pv) => {
+          s.setActivePluginView(pv);
+          s.setView('plugin_view');
+        }}
+        canRestartServer={isLocalRestartableTransport(s.transportStatus)}
+        restartingServer={s.restartingServer}
+        onRestartServer={() => void restartBackend()}
+      />
+
+      <AppMainContent
+        view={s.view}
+        showThread={Boolean(s.view === 'conversation' && s.thread)}
+        client={s.client}
+        thread={s.thread}
+        streamStore={s.streamStore}
+        shell={s.shell}
+        recentThreads={s.recentThreads}
+        visibleWorkspaces={derived.visibleWorkspaces}
+        resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
+        activeWorkspaceRoot={s.activeWorkspaceRoot}
+        activeManagedProject={derived.activeManagedProject}
+        workspaceOptions={derived.workspaceOptions}
+        pluginsFocus={s.pluginsFocus}
+        telemetry={s.telemetry}
+        telemetryOpen={s.telemetryOpen}
+        setTelemetryOpen={s.setTelemetryOpen}
+        railControls={railControls}
+        setServerReloadSeq={s.setServerReloadSeq}
+        refreshExtensions={bootstrap.refreshExtensions}
+        handleSwitchThread={actions.handleSwitchThread}
+        archivedThreadIds={s.archivedThreads}
+        activePluginView={s.activePluginView}
+        setBanner={s.setBanner}
+        banner={s.banner}
+        connectionError={s.connectionError}
+        composerError={s.composerError}
+        onDismissComposerError={() => s.setComposerError(null)}
+        resumeThread={workspace.resumeThread}
+        running={running}
+        runningBackgroundCount={s.runningBackgroundCount}
+        runningAgentThreads={agents.runningAgentThreads}
+        runningSubagents={s.runningSubagents}
+        threadTitlesById={agents.threadTitlesById}
+        stopAgentThread={agents.stopAgentThread}
+        stopSubagentRun={agents.stopSubagentRun}
+        openSubagentThread={agents.openSubagentThread}
+        refreshRunningAgents={agents.refreshRunningAgents}
+        planDoc={s.planDoc}
+        onOpenPlanDoc={openPlanDoc}
+        openInspectorTab={actions.openInspectorTab}
+        prompt={s.prompt}
+        setPrompt={s.setPrompt}
+        queuedMessages={queue.activeQueuedMessages}
+        pendingDraft={queue.pendingComposerDraft}
+        onQueueMessage={queue.enqueueMessage}
+        onSendQueuedNow={queue.sendQueuedMessageNow}
+        onEditQueued={queue.editQueuedMessage}
+        onRemoveQueued={queue.removeQueuedMessage}
+        onRecallLastQueued={queue.recallLastQueuedMessage}
+        sendTurn={actions.sendTurn}
+        cancelTurn={actions.cancelTurn}
+        tier={s.tier}
+        changeTier={actions.changeTier}
+        env={s.env}
+        setEnv={s.setEnv}
+        setRemoteModalOpen={s.setRemoteModalOpen}
+        setRemoteError={s.setRemoteError}
+        remoteEndpoint={s.remoteEndpoint}
+        selectedModel={s.selectedModel}
+        selectedProvider={s.selectedProvider}
+        providers={s.providers}
+        selectModel={actions.selectModel}
+        reasoningEffort={s.reasoningEffort}
+        selectReasoningEffort={actions.selectReasoningEffort}
+        planMode={s.planMode}
+        togglePlanMode={actions.togglePlanMode}
+        onRequestUndo={(turnId) => void actions.requestUndo(turnId)}
+        onPin={actions.onPin}
+        forkThreadById={actions.forkThreadById}
+        renameThreadById={actions.renameThreadById}
+        openPalette={s.openPalette}
+        inspectorOpen={s.inspectorOpen}
+        setInspectorOpen={s.setInspectorOpen}
+        addProjectFolder={workspace.addProjectFolder}
+        setView={s.setView}
+        quoteIntoPrompt={actions.quoteIntoPrompt}
+        askSideQuestion={actions.askSideQuestion}
+        dismissCommandOutput={actions.dismissCommandOutput}
+        runSlashCommand={actions.runSlashCommand}
+        threadComposerFocusSeq={s.threadComposerFocusSeq}
+        newConvFocusSeq={s.newConvFocusSeq}
+        setNewConvFocusSeq={s.setNewConvFocusSeq}
+        pendingQuote={s.pendingQuote}
+        vimMode={s.vimMode}
+        sendShortcut={s.sendShortcut}
+        allCommands={actions.allCommands}
+        slotEntries={s.slotEntries}
+        slotConflicts={s.slotConflicts}
+        activity={derived.activity}
+        diffRefresh={s.diffRefresh}
+        tasksRefreshToken={s.tasksRefreshToken}
+        inspectorTabRequest={s.inspectorTabRequest}
+        transportStatus={s.transportStatus}
+        statusText={statusText}
+        connecting={s.connecting}
+        opening={s.opening}
+        restartingServer={s.restartingServer}
+        ensureConnected={bootstrap.ensureConnected}
+        restartBackend={restartBackend}
+        setActiveWorkspaceRoot={s.setActiveWorkspaceRoot}
+        setActiveProjectId={s.setActiveProjectId}
+        openWorkspace={workspace.openWorkspace}
+        pickFolder={workspace.pickFolder}
+        sandboxBackends={s.sandboxBackends}
+        selectedSandboxBackend={s.selectedSandboxBackend}
+        setSelectedSandboxBackend={s.setSelectedSandboxBackend}
+        sandboxEnforcement={s.sandboxEnforcement}
+        onOpenAutomationSettings={() => {
+          s.setSettingsScope('user');
+          s.setSettingsProjectKey(null);
+          s.setSettingsInitialCategory('automations');
+          s.setView('settings');
+        }}
+      />
+
+      <AppOverlays
+        client={s.client}
+        slotEntries={s.slotEntries}
+        slotConflicts={s.slotConflicts}
+        thread={s.thread}
+        activity={derived.activity}
+        pending={s.pending}
+        paletteOpen={s.paletteOpen}
+        paletteScope={s.paletteScope}
+        setPaletteOpen={s.setPaletteOpen}
+        desktopCommands={desktopCommands}
+        visibleThreads={derived.visibleThreads}
+        archivedThreads={derived.archivedThreadItems}
+        resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
+        workspaceOptions={derived.workspaceOptions}
+        resumeThread={workspace.resumeThread}
+        openInspectorTab={actions.openInspectorTab}
+        setView={s.setView}
+        setPrompt={s.setPrompt}
+        setNewConvFocusSeq={s.setNewConvFocusSeq}
+        goNewConversation={workspace.goNewConversation}
+        setSettingsScope={s.setSettingsScope}
+        setSettingsProjectKey={s.setSettingsProjectKey}
+        setSettingsInitialCategory={s.setSettingsInitialCategory}
+        commandOutputModal={s.commandOutputModal}
+        setCommandOutputModal={s.setCommandOutputModal}
+        onPin={actions.onPin}
+        runSlashCommand={actions.runSlashCommand}
+        remoteModalOpen={s.remoteModalOpen}
+        setRemoteModalOpen={s.setRemoteModalOpen}
+        remoteEndpoint={s.remoteEndpoint}
+        setRemoteEndpoint={s.setRemoteEndpoint}
+        remoteToken={s.remoteToken}
+        setRemoteToken={s.setRemoteToken}
+        remoteError={s.remoteError}
+        remoteBusy={s.remoteBusy}
+        transportStatus={s.transportStatus}
+        setEnv={s.setEnv}
+        ensureConnected={bootstrap.ensureConnected}
+        connectRemoteServer={workspace.connectRemoteServer}
+        setBanner={s.setBanner}
+      />
+
+      {actions.undoModal.open && (
+        <Suspense fallback={null}>
+          <LazyUndoTurnModal
+            open={actions.undoModal.open}
+            loading={actions.undoModal.loading}
+            busy={actions.undoModal.busy}
+            preview={actions.undoModal.preview}
+            error={actions.undoModal.error}
+            onCancel={actions.cancelUndo}
+            onConfirm={(restore) => void actions.confirmUndo(restore)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}

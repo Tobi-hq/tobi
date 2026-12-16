@@ -1,0 +1,65 @@
+{
+  "name": "@tobi-hq/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tobi Desktop — a pure JSON-RPC 2.0 Electron + React client for tobi-app-server.",
+  "homepage": "https://github.com/Tobi-hq/tobi",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Tobi-hq/tobi.git"
+  },
+  "type": "module",
+  "main": "dist-electron/main/main.js",
+  "license": "Apache-2.0",
+  "author": "Tobi contributors",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:renderer": "vite",
+    "dev:main": "tsc -p tsconfig.node.json --watch --preserveWatchOutput",
+    "build": "tsc -p tsconfig.node.json && vite build",
+    "dist:dir": "npm run build && npx --yes electron-builder@25.1.8 --config electron-builder.yml --dir --publish never",
+    "dist": "npm run build && npx --yes electron-builder@25.1.8 --config electron-builder.yml --publish never",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "lint": "eslint . --ext .ts,.tsx",
+    "start": "node scripts/start.mjs",
+    "verify:invariant": "node scripts/check-invariant.mjs",
+    "verify:schema": "node scripts/check-schema.mjs",
+    "verify:i18n": "node scripts/check-i18n.mjs",
+    "verify:markdown": "node scripts/check-markdown.mjs",
+    "verify:spacing": "node scripts/check-spacing.mjs",
+    "i18n:gen": "node scripts/check-i18n.mjs --write",
+    "verify": "node scripts/check-invariant.mjs && node scripts/check-schema.mjs && node scripts/check-i18n.mjs && node scripts/check-markdown.mjs && node scripts/check-spacing.mjs",
+    "test": "node scripts/check-invariant.mjs && node scripts/check-schema.mjs && node scripts/check-i18n.mjs && node scripts/check-markdown.mjs && node scripts/check-spacing.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
+    "@fontsource/geist-mono": "^5.3.1",
+    "@fontsource/geist-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "kubai-icons-react": "^0.24.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^33.2.0",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.15",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "yaml": "^2.9.1"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "esbuild@0.21.5": true
+  }
+}

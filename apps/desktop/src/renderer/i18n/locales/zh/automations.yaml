@@ -1,0 +1,224 @@
+# ---- automations (210) ----
+automations.title: 自动化
+automations.subtitle: 通过真实 Tobi 会话线程调度、事件驱动并审查隔离的后台运行任务。
+automations.tabSchedule: 自动化列表
+automations.tabRuns: 审查收件箱与运行记录
+automations.newAutomation: 新建自动化
+automations.editAutomation: 编辑自动化
+automations.refresh: 刷新
+automations.search: 搜索自动化
+automations.searchPlaceholder: 按名称、提示词、标签或工作区搜索…
+automations.allProjects: 全部项目
+automations.allSources: 全部来源
+automations.sourceUser: 个人配置 (SQLite)
+automations.sourceRepo: 仓库共享 (.tobi/automations)
+automations.daemonLabel: 后台守护进程
+automations.daemonRunning: 运行中 ({platform}{pid})
+automations.daemonInstalledRunning: 已安装 · 运行中 ({platform}{pid})
+automations.daemonEmbeddedRunning: 随当前应用运行 ({platform}{pid}) · 未安装系统自启
+automations.daemonStopped: 已安装 · 已停止 ({platform})
+automations.daemonNotInstalled: 未安装 ({platform})
+automations.daemonLeader: 调度主节点
+automations.daemonInstall: 安装并启动
+automations.daemonInstallAutoStart: 安装自启守护进程
+automations.daemonStart: 启动
+automations.daemonStop: 停止
+automations.daemonUninstall: 卸载
+automations.daemonDescInstalledRunning: 用户级系统后台守护进程运行中，关闭桌面窗口后仍会持续执行已启用的定时与事件自动化。
+automations.daemonDescStopped: 已注册用户级系统后台服务，但当前未启动。启动后可在后台持续调度自动化。
+automations.daemonDescEmbeddedRunning: 当前由桌面端内嵌的 tobi-app-server 调度，关闭应用后定时任务将暂停；安装系统守护进程可在后台常驻并随登录自启。
+automations.daemonDescNotInstalled: 安装用户级系统后台守护进程后，无需保持 Tobi Desktop 打开即可持续执行自动化任务。
+automations.daemonMetaService: 系统服务
+automations.daemonMetaEndpoint: 服务地址
+automations.daemonMetaLog: 日志文件
+automations.daemonActionSuccess: 守护进程状态已更新（{state}）。
+automations.daemonActionFailed: 守护进程操作失败：{error}
+automations.openSettings: 自动化设置
+automations.openSettingsWithState: 自动化设置（{state}）
+automations.configuredTitle: 已配置的自动化
+automations.loading: 正在从 tobi-app-server 加载自动化配置…
+automations.emptyTitle: 暂无自动化任务
+automations.emptyDesc: 创建一个个人自动化任务，或审核仓库共享的 .tobi/automations/*.toml 文件以开始调度隔离运行。
+automations.starterTemplates: 起始模板
+automations.useTemplate: 使用模板
+automations.runNow: 立即运行
+automations.edit: 编辑
+automations.delete: 删除
+automations.deleteTitle: 删除自动化
+automations.deleteConfirm: 确定删除“{name}”吗？历史运行会话线程和记录仍会保留。
+automations.optionsLabel: "{name} 的更多操作"
+automations.toggleLabel: 启用或停用 {name}
+automations.needsReviewTag: 待审查
+automations.awaitingApprovalTag: 等待审批
+automations.runningTag: 运行中
+automations.nextRunAt: 下次：{when}
+automations.lastRunAt: 上次：{when}
+automations.dailyCost: 今日：${usd}
+automations.repoSourceBadge: 仓库 TOML
+automations.userSourceBadge: 个人
+automations.trustTrusted: 已信任
+automations.trustUntrusted: 未信任
+automations.trustStale: 已变更（待重审）
+automations.reviewTrustBtn: 审查并信任
+automations.trigger.schedule: 定时调度
+automations.trigger.manual: 手动触发
+automations.trigger.file_watch: 文件监听
+automations.trigger.git_event: Git 事件
+automations.trigger.webhook: Webhook
+automations.trigger.plugin_event: 插件事件
+automations.runsAriaLabel: 自动化运行列表
+automations.inspectorAriaLabel: 运行详情检查器
+automations.filterAll: 全部
+automations.filterReview: 待审查
+automations.filterAwaiting: 待审批
+automations.filterRunning: 进行中
+automations.filterFailed: 异常
+automations.noRunsTitle: 暂无运行记录
+automations.noRunsDesc: 手动触发一次自动化，或等待下次定时/事件触发。
+automations.selectRunTitle: 选择一条运行记录
+automations.selectRunDesc: 从左侧选择一条运行记录以查看工作树 Diff、费用凭据，或打开完整对话线程。
+automations.runNumber: 运行 {id}
+automations.openInConversation: 在会话中打开
+automations.applyChanges: 应用改动
+automations.applying: 应用中…
+automations.discardChanges: 丢弃
+automations.discarding: 丢弃中…
+automations.cancelRun: 取消运行
+automations.cancelling: 取消中…
+automations.diffPreviewTitle: 隔离工作树 Diff
+automations.loadingDiff: 正在加载工作树 Diff…
+automations.noDiffText: 本次运行未产生文件修改。
+automations.diffTruncated: Diff 内容过长，已被服务端截断显示。
+automations.summaryTitle: 执行摘要
+automations.worktreeBranch: 工作树：{branch}
+automations.costLabel: 花费：{cost}
+automations.tokensLabel: Token：{tokens}
+automations.estimatedCostHint: 估算比例模式（不显示 USD）
+automations.errorLabel: 错误
+automations.status.queued: 排队中
+automations.status.running: 运行中
+automations.status.awaiting_approval: 等待审批
+automations.status.needs_review: 待审查
+automations.status.clean: 无改动
+automations.status.applied: 已应用
+automations.status.discarded: 已丢弃
+automations.status.budget_exceeded: 超出预算
+automations.status.timed_out: 已超时
+automations.status.failed: 失败
+automations.status.cancelled: 已取消
+automations.trustModal.title: 审查并信任仓库自动化定义
+automations.trustModal.subtitle: 仓库共享的 .tobi/automations/*.toml 文件必须经过用户审查并固定 SHA-256 摘要后方可执行。
+automations.trustModal.shaLabel: 当前 SHA-256
+automations.trustModal.relPathLabel: 定义文件
+automations.trustModal.policyLabel: 请求的沙箱策略
+automations.trustModal.diffLabel: 相对上次信任版本的变更
+automations.trustModal.promptLabel: 提示词指令
+automations.trustModal.noDiff: 首次信任审查（尚无历史信任快照）。
+automations.trustModal.enableAfter: 信任后立即启用调度
+automations.trustModal.confirm: 固定 SHA-256 并信任
+automations.trustModal.trusting: 正在信任…
+automations.trustModal.warningUntrusted: 未受信任的仓库自动化在完成审查并固定摘要前，无法启用或触发运行。
+automations.trustModal.warningStale: 该文件自上次信任后已在磁盘上发生变化，需重新审查变更并固定摘要后方可运行。
+automations.modal.createTitle: 新建自动化
+automations.modal.editTitle: 编辑自动化
+automations.modal.subtitle: 每次运行均以独立隔离的 Tobi 会话线程执行，严格保留冻结工具集与安全护栏。
+automations.modal.name: 名称
+automations.modal.namePlaceholder: 例如：夜间不稳定测试排查
+automations.modal.workspace: 工作区
+automations.modal.description: 描述（可选）
+automations.modal.descriptionPlaceholder: 简要说明该自动化检查或维护的目标
+automations.modal.prompt: 执行指令（首轮提示词）
+automations.modal.promptPlaceholder: 描述具体任务、验证命令与约束条件…
+automations.modal.triggerSection: 触发器
+automations.modal.triggerKind: 触发类型
+automations.modal.cron: Cron（5 字段）
+automations.modal.cronPreset: 周期预设
+automations.modal.cronHourly: 每小时 (0 * * * *)
+automations.modal.cronDaily: 每天 02:00 (0 2 * * *)
+automations.modal.cronWeekdays: 工作日 09:00 (0 9 * * 1-5)
+automations.modal.cronWeekly: 每周五 17:00 (0 17 * * 5)
+automations.modal.cronCustom: 自定义 Cron
+automations.modal.timezone: IANA 时区
+automations.modal.timezoneSearch: 搜索时区…
+automations.modal.jitter: 启动抖动（秒）
+automations.modal.missedRunPolicy: 唤醒漏跑策略
+automations.modal.missedSkip: 跳过已错过的周期
+automations.modal.missedRunOnce: 唤醒后合并补跑一次
+automations.modal.globs: 监听文件 Glob（逗号分隔）
+automations.modal.globsPlaceholder: src/**/*.ts, packages/**/*.py
+automations.modal.debounce: 防抖（秒）
+automations.modal.gitEvents: Git 事件（逗号分隔）
+automations.modal.gitEventsPlaceholder: commit, checkout, merge
+automations.modal.webhookSecretRef: HMAC 密钥凭据键名
+automations.modal.webhookHeader: 签名请求头
+automations.modal.pluginTrigger: 插件触发器来源
+automations.modal.pluginTriggerNone: 自定义 / 手动填写插件事件
+automations.modal.pluginId: 插件 ID
+automations.modal.eventType: 事件类型
+automations.modal.executionSection: 执行与沙箱环境
+automations.modal.sandboxPolicy: 安全级别
+automations.modal.policyReadOnly: 只读 (Read-Only)
+automations.modal.policyWorkspaceWrite: 工作区写入 (Sandbox Auto)
+automations.modal.policyFullAccess: 完全访问 (Full Access)
+automations.modal.sandboxBackend: 沙箱后端
+automations.modal.backendDefault: 默认本地 OS 沙箱
+automations.modal.worktreeIsolation: 工作树隔离
+automations.modal.worktreeRequired: 强制隔离（auto/* 分支）
+automations.modal.worktreeAuto: 自动（变更策略时启用）
+automations.modal.worktreeNone: 无隔离（仅限只读或显式允许）
+automations.modal.onApproval: 无人值守审批策略
+automations.modal.approvalPause: 暂停并通知收件箱
+automations.modal.approvalDeny: 拒绝危险调用并继续
+automations.modal.modelProfile: 模型档位
+automations.modal.profileDefault: 使用服务端默认
+automations.modal.modelOverride: 指定模型（可选）
+automations.modal.modelOverridePlaceholder: 例如：claude-sonnet-4-5 或 deepseek-chat
+automations.modal.modelUseDefault: 使用默认模型
+automations.modal.modelUseDefaultHint: 继承工作区或服务端默认供应商与模型
+automations.modal.modelSearchPlaceholder: 搜索供应商或模型…
+automations.modal.clearModel: 清除指定模型
+automations.modal.refreshModels: 刷新实时模型列表
+automations.modal.guardrailsSection: 护栏与并发控制
+automations.modal.maxCostRun: 单次预算上限 (USD)
+automations.modal.maxCostDay: 每日预算上限 (USD)
+automations.modal.maxTokensRun: 单次 Token 上限
+automations.modal.maxTurns: 最大轮数
+automations.modal.timeoutS: 超时时间（秒）
+automations.modal.cooldownS: 冷却时间（秒）
+automations.modal.concurrency: 重叠并发策略
+automations.modal.concurrencySkip: 运行中则跳过
+automations.modal.concurrencyQueue: 排队等待一次
+automations.modal.concurrencyCancel: 取消前序运行
+automations.modal.deliverySection: 通知与插件投递目标 (Sinks)
+automations.modal.desktopNotify: 桌面通知时机
+automations.modal.notifyReviewOrError: 待审查或出错时
+automations.modal.notifyAlways: 始终通知
+automations.modal.notifyNever: 从不通知
+automations.modal.sinks: 插件投递目标
+automations.modal.noSinksAvailable: 当前暂无已注册的插件投递目标 (Sink)。
+automations.modal.enableImmediately: 创建后立即启用调度 / 触发器
+automations.modal.saveChanges: 保存修改
+automations.modal.createBtn: 创建自动化
+automations.modal.saving: 保存中…
+automations.modal.testRunBtn: 创建并试跑
+automations.notice.created: 已创建自动化“{name}”。
+automations.notice.updated: 已更新自动化“{name}”。
+automations.notice.deleted: 已删除自动化“{name}”。
+automations.notice.trusted: 已固定“{name}”的 SHA-256 信任摘要。
+automations.notice.triggered: 已触发“{name}”运行（{runId}）。
+automations.notice.applied: 已应用运行 {runId} 的工作树改动。
+automations.notice.discarded: 已丢弃运行 {runId} 的隔离工作树。
+automations.notice.cancelled: 已取消运行 {runId}。
+automations.error.untrusted: 自动化“{name}”尚未信任或文件已变更，请先审查并固定 SHA-256。
+automations.error.alreadyRunning: 触发被跳过：“{name}”正在运行或处于冷却时间内。
+automations.error.budgetExceeded: 触发受阻：已达到费用或 Token 安全预算上限。
+automations.tpl.nightly-flake-hunter.name: 夜间不稳定测试排查
+automations.tpl.nightly-flake-hunter.desc: 夜间在隔离工作树中运行测试并提出最小修复补丁。
+automations.tpl.daily-security-audit.name: 每日依赖与安全审计
+automations.tpl.daily-security-audit.desc: 以只读模式审计项目依赖、密钥规范及近期变更文件。
+automations.tpl.daily-dep-audit.name: 每日依赖与安全审计
+automations.tpl.daily-dep-audit.desc: 审计项目依赖库并报告已知安全漏洞或高风险更新。
+automations.tpl.pr-first-pass-review.name: PR 初轮代码审查
+automations.tpl.pr-first-pass-review.desc: 检查近期 Git 变更，标出潜在回归或遗漏的边界条件。
+automations.tpl.schema-docs-sync.name: Schema 文档同步检查
+automations.tpl.schema-docs-sync.desc: 比对 OpenAPI、RPC 或 SQL 定义与文档，发现未记录字段。

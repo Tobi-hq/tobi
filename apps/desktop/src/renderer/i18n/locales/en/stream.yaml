@@ -1,0 +1,177 @@
+# ---- stream (19) ----
+stream.copyResponse: Copy response
+stream.quote: Quote
+stream.sideQuestion: Side question
+stream.copy: Copy
+stream.quoteFollowUp: Quote & follow up
+stream.sideFollowUp: Side follow-up
+stream.viewTurnChanges: View turn changes
+stream.shareMenu: Share card
+stream.generateShareImage: Generate share image
+stream.exportMarkdown: Export Markdown
+stream.sideQuestionPrefix: |+
+  Regarding this excerpt:
+  > {excerpt}
+
+stream.fork: Fork
+stream.forkCurrentDesc: Branch this conversation in place
+stream.forkWorktreeDesc: Create isolated worktree directory & branch
+stream.threadReloaded: Thread reloaded with fresh tools and static prefix (history preserved).
+stream.turnCancelled: Turn cancelled.
+stream.turnFailed: Turn failed.
+stream.reloadApplyHint: Run {hint} to apply to current thread.
+stream.details: Details
+stream.thinking: Thinking
+stream.jumpToLatest: Jump to latest
+stream.responseComplete: Response complete
+stream.retryResponse: Retry response
+stream.workLogTitle: Execution process
+stream.workLogRunning: Working
+stream.workLogNotes: "{count} notes"
+stream.finalAnswer: Final response
+stream.undoToHere: Undo to this point
+stream.toolCancelled: Cancelled
+stream.toolFailed: Failed
+stream.toolStreaming: Streaming
+
+# ---- undo (7) ----
+undo.title: Confirm undo
+undo.checking: Checking workspace changes…
+undo.noCodeChanges: This undo action will not make any code changes.
+undo.willRevertFiles: "This will revert changes in {count} file(s):"
+undo.restoreFiles: Restore file changes
+undo.confirmEnter: Confirm ↵
+undo.completed: Undone to selected turn.
+
+# ---- plan (20) ----
+plan.checklistTitle: Implementation plan
+plan.reviewTitle: Implementation plan
+plan.awaitingApproval: Awaiting approval
+plan.approveAndExecute: Approve & Execute
+plan.requestChanges: Request changes
+plan.sendRevisions: Send revisions
+plan.revisePlaceholder: Describe what you would like changed in the plan…
+plan.reject: Cancel plan
+plan.viewInSidebar: View plan.md
+plan.currentPlanTag: Plan
+plan.toolEnter: Enter plan mode
+plan.toolUpdate: Update plan
+plan.toolExit: Submit plan
+plan.decisionApproved: Approved
+plan.decisionRevise: Revisions requested
+plan.decisionRejected: Cancelled
+plan.decisionPending: Awaiting approval
+plan.modeEnabled: Read-only plan mode enabled
+plan.modeDisabled: Plan mode off
+plan.feedbackLabel: Feedback
+plan.stepCount: "{done}/{total} done"
+
+# ---- commandOutput (59) ----
+commandOutput.title: Command output
+commandOutput.copy: Copy
+commandOutput.copied: Copied
+commandOutput.dismiss: Dismiss
+commandOutput.exportSaved: Exported conversation JSON ({file}).
+commandOutput.exportCopied: Copied exported conversation JSON to clipboard.
+commandOutput.raw: Raw
+commandOutput.visual: Visual
+commandOutput.title.context: Context & Compaction
+commandOutput.title.cost: Cost & Token Usage
+commandOutput.title.doctor: Doctor Check
+commandOutput.title.status: Thread Status
+commandOutput.title.skills: Discovered Skills
+commandOutput.title.agents: Subagent Profiles
+commandOutput.title.tasks: Background Tasks
+commandOutput.title.hooks: Middleware Hooks
+commandOutput.title.sandbox: Sandbox & Backends
+commandOutput.title.worktree: Git Worktrees
+commandOutput.title.archive: Archived Steps
+commandOutput.title.pin: Context Pinning
+commandOutput.title.unpin: Context Unpin
+commandOutput.title.mcp: MCP Servers
+commandOutput.title.plugins: Installed Plugins
+commandOutput.title.memory: Rules & Memory
+commandOutput.title.diff: Workspace Diff
+commandOutput.segmentsPinned: Segments (Pinned)
+commandOutput.archivedSteps: Archived Steps
+commandOutput.noSegments: No context segments yet.
+commandOutput.pinSegment: Pin segment
+commandOutput.unpinSegment: Unpin segment
+commandOutput.pinnedBadge: Pinned
+commandOutput.healthy: Healthy
+commandOutput.issuesFound: Issues found
+commandOutput.hintLabel: "Hint: {hint}"
+commandOutput.threadId: Thread ID
+commandOutput.headSeq: Head Seq
+commandOutput.providerModel: Provider / Model
+commandOutput.profile: Profile
+commandOutput.sandboxPolicy: Sandbox Policy
+commandOutput.toolsetDigest: Toolset Digest
+commandOutput.noSkills: No SKILL.md skills discovered in workspace or global roots.
+commandOutput.activeRuns: "{count} active runs"
+commandOutput.noHooks: No middleware hooks registered.
+commandOutput.activeSandbox: Active sandbox
+commandOutput.availableBackends: Available backends
+commandOutput.sandboxFrozenTip: Sandbox backend is frozen at thread start; start a new thread to switch.
+commandOutput.noWorktrees: No Git worktrees found.
+commandOutput.noArchive: No archived steps in this thread.
+commandOutput.archiveClickHint: "Select a step to inspect its archived transcript:"
+commandOutput.exitCode: Exit {code}
+commandOutput.rulesGroup: Rules
+commandOutput.memoryGroup: Memory files
+commandOutput.noMemoryFiles: No rules or memory files found.
+commandOutput.staged: Staged
+commandOutput.unstaged: Unstaged
+commandOutput.untracked: Untracked
+commandOutput.notGitRepo: Workspace is not a Git repository.
+commandOutput.cleanWorkingTree: Working tree is clean.
+commandOutput.detached: detached
+
+# ---- telemetry (31) ----
+telemetry.pluginStatus: Plugin Status
+telemetry.contextWindow: Context window
+telemetry.usedPct: "{pct}% used"
+telemetry.ofTokens: "{used} of {total} tokens"
+telemetry.prefixCached: Instructions & cached prefix
+telemetry.conversation: Conversation
+telemetry.free: Free
+telemetry.emptyHint: Send a prompt to see live context occupancy and KV cache metrics.
+telemetry.kvHit: KV hit
+telemetry.horizon: Horizon
+telemetry.ttl: Cache TTL
+telemetry.expired: expired
+telemetry.costSection: Session cost
+telemetry.turnCost: Turn
+telemetry.sessionCost: Session
+telemetry.savedCost: Cache saved
+telemetry.usageSection: Usage
+telemetry.subscriptionQuota: Subscription quota
+telemetry.subscriptionHint: Quota telemetry will appear here once reported by the subscription provider.
+telemetry.details: Details
+telemetry.promptTokens: Prompt
+telemetry.cachedTokens: Cached
+telemetry.outputTokens: Output
+telemetry.compaction: Context compaction
+telemetry.compactionCalls: Compaction
+telemetry.compactionTokens: Summary tokens
+telemetry.callsCount: "{count} calls"
+telemetry.cliffLabel: Long-context cliff (×{mult})
+telemetry.cliffRemaining: "{tokens} left"
+telemetry.cliffExceeded: Exceeded
+telemetry.estimatedBadge: Estimated (USD n/a)
+telemetry.tpsLabel: Output speed
+telemetry.tpsLiveTooltip: "Live output speed · ~{tps} tok/s"
+telemetry.tpsTooltip: "Output speed · {tps} tok/s"
+telemetry.tpsTooltipWithTtft: "Output speed · {tps} tok/s · TTFT {ttft}"
+telemetry.ttft: TTFT
+
+# ---- timeline (7) ----
+timeline.ariaLabel: Conversation timeline
+timeline.turnsCount: "{count} turns"
+timeline.turnSingle: 1 turn
+timeline.untitledSegment: Conversation
+timeline.attachmentOnly: "[Attachment]"
+timeline.pinned: Pinned
+timeline.jumpToTurn: Jump to turn
+timeline.today: Today
+timeline.yesterday: Yesterday

@@ -1,0 +1,283 @@
+/* Keyframe animations for stream effects, panels, menus, toolbars, cards, and skeletons. */
+
+@keyframes tobi-wait-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tobi-wait-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes tobi-shimmer {
+  0% {
+    background-position: 150% 0;
+  }
+  100% {
+    background-position: -50% 0;
+  }
+}
+
+@keyframes tobi-actions-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+
+@keyframes tobi-panel-tf {
+  0% {
+    will-change: transform, opacity;
+    transform: translateY(8px) scale(0.94);
+  }
+  99% {
+    will-change: transform, opacity;
+  }
+  100% {
+    will-change: auto;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tobi-preview-tf {
+  0% {
+    will-change: transform, opacity;
+    transform: scale(0.78);
+  }
+  99% {
+    will-change: transform, opacity;
+  }
+  100% {
+    will-change: auto;
+    transform: scale(1);
+  }
+}
+
+@keyframes tobi-preview-btn-tf {
+  0% {
+    will-change: transform, opacity;
+    transform: scale(0.7);
+  }
+  99% {
+    will-change: transform, opacity;
+  }
+  100% {
+    will-change: auto;
+    transform: scale(1);
+  }
+}
+
+@keyframes tobi-menu-tf {
+  0% {
+    will-change: transform, opacity;
+    transform: translateY(var(--tobi-enter-y, -6px)) scale(0.96, 0.86);
+  }
+  99% {
+    will-change: transform, opacity;
+  }
+  100% {
+    will-change: auto;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes tobi-submenu-tf {
+  0% {
+    will-change: transform, opacity;
+    transform: translateX(var(--tobi-enter-x, -8px)) scale(0.88, 0.98);
+  }
+  99% {
+    will-change: transform, opacity;
+  }
+  100% {
+    will-change: auto;
+    transform: translateX(0) scale(1, 1);
+  }
+}
+
+@keyframes tobi-menu-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--tobi-content-y, -4px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tobi-toolbar-surface-tf {
+  from {
+    transform: translateY(-3px) scale(0.96);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tobi-toolbar-widen {
+  from {
+    clip-path: inset(0 45% 0 45% round 9999px);
+  }
+  to {
+    clip-path: inset(0 0% 0 0% round 9999px);
+  }
+}
+
+@keyframes tobi-toolbar-btn-slide {
+  from {
+    opacity: 0.72;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tobi-label-tf {
+  from {
+    transform: translateY(var(--tobi-tip-y, 4px)) scale(0.97);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tobi-card-tf {
+  from {
+    transform: translateX(var(--tobi-card-x, -4px)) translateY(var(--tobi-card-y, 0px)) scale(0.97);
+  }
+  to {
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes tobi-stagger-tf {
+  from {
+    transform: translateY(8px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes tobi-view-tf {
+  from {
+    transform: translateX(var(--tobi-dir-x, 8px)) translateY(var(--tobi-dir-y, 0px));
+  }
+  to {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes tobi-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tobi-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tobi-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tobi-skeleton-band {
+  0% {
+    background-position: -320px 0;
+  }
+  100% {
+    background-position: calc(100% + 320px) 0;
+  }
+}
+
+@keyframes tobi-spinner-ring {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tobi-text-morph-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+@keyframes tobi-shake-error {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes tobi-progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@keyframes tobi-soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}

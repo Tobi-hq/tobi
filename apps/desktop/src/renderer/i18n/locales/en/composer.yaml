@@ -1,0 +1,132 @@
+# ---- composer (54) ----
+composer.placeholderEnter: Ask Tobi anything… (Enter to send, Shift+Enter for newline, / for commands)
+composer.placeholderCtrlEnter: Ask Tobi anything… (Ctrl+Enter to send, / for commands)
+composer.placeholderRunningEnter: Agent is working… type a follow-up to queue (Enter to queue)
+composer.placeholderRunningCtrlEnter: Agent is working… type a follow-up to queue (Ctrl+Enter to queue)
+composer.autoModel: Auto model
+composer.modelAndProvider: Model & Provider
+composer.providersLabel: Providers
+composer.modelsLabel: Models
+composer.noModelsForProvider: No synced models for this provider yet. Sync in Settings or enter a model ID below.
+composer.noProvidersHint: No configured providers yet. Configure one in Settings › Models.
+composer.customModelPlaceholder: Custom model ID…
+composer.use: Use
+composer.execEnv: Execution Environment
+composer.securityTier: Security Tier
+composer.tierReadonly: Read-Only / Ask
+composer.tierReadonlyShort: Read-only
+composer.tierReadonlyHint: Approve every tool & file change
+composer.tierSandbox: Sandbox Auto
+composer.tierSandboxShort: Sandbox Auto
+composer.tierSandboxHint: Auto-run inside isolated sandbox
+composer.tierFull: Full Access
+composer.tierFullShort: Full
+composer.tierFullHint: Unrestricted host & network access
+composer.isolationOsEnforced: OS Sandbox
+composer.isolationProcessApproval: Process Constrained + Approval Gate
+composer.isolationProcessApprovalHint: OS sandbox kernel enforcement unavailable; commands run with process-job constraint and approval gate
+composer.context: Context
+composer.send: Send
+composer.queueMessage: Add to queue
+composer.queuedTitle: Queued Messages
+composer.queuedHintRunning: Sends after agent finishes working
+composer.queuedHintPaused: Paused · click arrow to send
+composer.queuedRecallLast: Recall last queued message to input
+composer.queuedSendNow: Send now
+composer.queuedEdit: Edit message
+composer.queuedRemove: Remove from queue
+composer.queuedAttachmentsOnly: Attachments only
+composer.stop: Stop turn
+composer.slashHeader: Slash commands
+composer.slashHint: ↑↓ navigate · Tab complete · Enter run · Esc close
+composer.slashNoMatch: No matching commands
+composer.slashInThread: in thread
+composer.slashNeedsThread: This command requires an active conversation. Send a message first to start one.
+composer.addToContext: Add to context
+composer.ctxFiles: Files
+composer.ctxFolders: Folders
+composer.ctxMention: Mention
+composer.ctxActions: Actions
+composer.ctxBrowser: Browser
+composer.ctxSearchFiles: Filter files…
+composer.ctxSearchFolders: Filter folders…
+composer.ctxLoading: Loading workspace files…
+composer.ctxNoFiles: No matching files or folders.
+composer.ctxAddExternalFolder: Add external folder…
+composer.ctxBack: Back
+composer.mentionHeader: Mention context
+composer.mentionNoMatch: No matching mentions found
+composer.reasoningEffort: Reasoning effort
+composer.effortDefault: Default
+composer.effortLow: Low
+composer.effortMedium: Medium
+composer.effortHigh: High
+composer.effortMax: Max
+composer.planMode: Plan
+composer.planModeOnHint: Plan Mode ON (read-only planning until approved)
+composer.planModeOffHint: Enable Plan Mode (read-only planning before editing)
+
+# ---- mention (32) ----
+mention.hint: ↑↓ navigate · Enter select · Backspace back · Esc close
+mention.sectionBrowse: Browse
+mention.sectionPlugins: Plugins
+mention.sectionResults: Results
+mention.cat.files: Files & Folders
+mention.cat.filesDesc: Attach workspace files or directories
+mention.cat.rules: Rules
+mention.cat.rulesDesc: AGENTS.md and .tobi/rules/*.md instructions
+mention.cat.conversations: Conversations
+mention.cat.conversationsDesc: Reference past thread summaries & context
+mention.cat.skills: Skills
+mention.cat.skillsDesc: Attach discovered SKILL.md workflows
+mention.cat.archive: Archived Steps
+mention.cat.archiveDesc: Inspect archived step transcripts
+mention.kind.file: File
+mention.kind.rule: Rule
+mention.kind.conversation: Thread
+mention.kind.skill: Skill
+mention.kind.archive_step: Step
+mention.kind.plugin: Plugin
+mention.kind.plugin_item: Plugin
+mention.kind.quote: Quote
+mention.quotePrefix: Quote
+mention.quoteChipTitle: "Quoted excerpt: {preview}"
+mention.loading: Searching mentions…
+mention.emptyScope: No items available in this category.
+mention.noPlugins: No enabled plugins or mention providers.
+mention.drillInto: "Search @{prefix}:"
+mention.marketplaceHint: "Install or enable {name} in Plugins to search with @{prefix}:"
+mention.openPlugins: Open Plugins
+mention.removeAttachment: Remove attachment {label}
+mention.attachmentsLabel: Attached context
+
+# ---- palette (28) ----
+palette.placeholder: Search conversations or type / for commands… (/help, /compact, /diff)
+palette.noMatch: No matching conversations or commands.
+palette.local: local
+palette.server: server
+palette.scopeCommands: Commands
+palette.scopeFiles: Files
+palette.scopeThreads: Conversations
+palette.scopeProjects: Projects
+palette.scopeSettings: Settings
+palette.placeholderCommands: Search commands...
+palette.placeholderFiles: Search files...
+palette.placeholderThreads: Search conversations...
+palette.placeholderProjects: Search projects...
+palette.placeholderSettings: Search settings...
+palette.emptyCommands: No matching commands
+palette.emptyFiles: No matching files
+palette.emptyFilesNoWorkspace: Open a project or conversation to search files
+palette.emptyThreads: No matching conversations
+palette.emptyProjects: No matching projects
+palette.emptySettings: No matching settings
+palette.loadingFiles: Loading workspace files...
+palette.scopeSelector: Search scope
+palette.hintNavigate: ↑↓ navigate · ↵ open · Esc close
+palette.hintSwitchCommands: Type > for commands
+palette.currentBadge: Current
+palette.archivedBadge: Archived
+palette.categoryBadge: Section
+palette.diagnosticsExported: Diagnostics log downloaded.
+palette.diagnosticsFailed: "Failed to export diagnostics: {error}"

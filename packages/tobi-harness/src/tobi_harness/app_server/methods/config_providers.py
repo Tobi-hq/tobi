@@ -1,0 +1,628 @@
+"""Config, provider, pricing, and MCP server RPC handlers."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from ...errors import (
+    invalid_params,
+)
+from ...paths import config_path
+
+
+class ConfigProviderMethodsMixin:
+    """RPC handlers for ``config.*``, ``provider.*``, and ``pricing.*`` operations."""
+
+    # ------------------------------------------------------------------
+    # §7.4 config.*
+    # ------------------------------------------------------------------
+    async def _rpc_config_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        key = params.get("key")
+        scope = params.get("scope", "effective")
+        cfg = self._read_config(scope)
+        if key:
+            return {"key": key, "value": cfg.get(key), "scope": scope}
+        return {"config": _redact(cfg), "scope": scope}
+
+    async def _rpc_config_set(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers.store import dumps_toml
+
+        key = params["key"]
+        value = params.get("value")
+        scope = params.get("scope", "user")
+        path = config_path(scope, self.default_workspace)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cfg = self._read_toml(path)
+        cfg[key] = value
+        path.write_text(dumps_toml(cfg), encoding="utf-8")
+        if key == "pricing":
+            self._reload_pricing_state()
+        # Static-prefix / toolset-affecting keys require a new thread.
+        requires_new_thread = key in {
+            "model",
+            "profile",
+            "mcp",
+            "plugins",
+            "append_system_prompt",
+        }
+        return {"key": key, "value": value, "requires_new_thread": requires_new_thread}
+
+    async def _rpc_provider_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers import list_configured_providers
+
+        ws = params.get("workspace_root") or self.default_workspace
+        return list_configured_providers(workspace_root=ws)
+
+    async def _rpc_provider_set(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers import (
+            PROVIDER_PRESETS,
+            list_configured_providers,
+            save_provider_config,
+        )
+
+        name = params.get("name")
+        if not name or not isinstance(name, str):
+            raise invalid_params("provider name is required")
+        preset = PROVIDER_PRESETS.get(name)
+        protocol = params.get("protocol") or (preset.protocol if preset else "openai_chat")
+        api_base = params.get("api_base") or (preset.api_base if preset else "")
+        if not api_base:
+            raise invalid_params("api_base is required for custom provider")
+        try:
+            saved = save_provider_config(
+                name,
+                protocol=protocol,
+                api_base=api_base,
+                default_model=params.get("default_model")
+                or params.get("model")
+                or (preset.default_model if preset else ""),
+                profile=params.get("profile") or (preset.profile if preset else None),
+                billing_mode=params.get("billing_mode")
+                or (preset.billing_mode if preset else None),
+                api_key_env=params.get("api_key_env"),
+                api_key=params.get("api_key"),
+                set_default=bool(params.get("set_default", False)),
+                scope=params.get("scope", "user"),
+                workspace_root=params.get("workspace_root") or self.default_workspace,
+            )
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        ws = params.get("workspace_root") or self.default_workspace
+        return {"saved": saved, "status": list_configured_providers(workspace_root=ws)}
+
+    async def _rpc_provider_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers import list_configured_providers, remove_provider_config
+
+        name = params.get("name")
+        if not name or not isinstance(name, str):
+            raise invalid_params("provider name is required")
+        try:
+            removed = remove_provider_config(
+                name,
+                remove_credential=bool(params.get("remove_credential", True)),
+                scope=params.get("scope", "user"),
+                workspace_root=params.get("workspace_root") or self.default_workspace,
+            )
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        ws = params.get("workspace_root") or self.default_workspace
+        return {"removed": removed, "status": list_configured_providers(workspace_root=ws)}
+
+    async def _fetch_and_cache_provider_models(
+        self,
+        params: dict[str, Any],
+        *,
+        timeout_s: float = 8.0,
+    ) -> tuple[str | None, str, str, list[Any], str | None, int]:
+
+        from ...providers import (
+            PROVIDER_PRESETS,
+            cache_discovered_models,
+            fetch_provider_models,
+            load_config,
+            load_credentials,
+        )
+
+        ws = params.get("workspace_root") or self.default_workspace
+        cfg = load_config(workspace_root=ws, scope="effective")
+        creds = load_credentials()
+        prov_name = params.get("provider") or cfg.get("default_provider")
+        provs = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+        entry = provs.get(prov_name) if prov_name and isinstance(provs.get(prov_name), dict) else {}
+        preset = PROVIDER_PRESETS.get(prov_name) if prov_name else None
+
+        protocol = (
+            params.get("protocol")
+            or entry.get("protocol")
+            or (preset.protocol if preset else "openai_chat")
+        )
+        api_base = (
+            params.get("api_base") or entry.get("api_base") or (preset.api_base if preset else "")
+        )
+        api_key = (
+            params.get("api_key")
+            or (creds.get(prov_name, "") if prov_name else "")
+            or str(entry.get("api_key") or "")
+        )
+
+        if not api_base:
+            return prov_name, protocol, api_base, [], "missing api_base", 0
+
+        models, err = await asyncio.to_thread(
+            fetch_provider_models,
+            protocol=protocol,
+            api_base=api_base,
+            api_key=api_key,
+            timeout_s=timeout_s,
+        )
+        cached = 0
+        if models:
+            cached = cache_discovered_models(models, provider=prov_name)
+            if cached > 0:
+                self._reload_pricing_state()
+        return prov_name, protocol, api_base, models, err, cached
+
+    async def _rpc_provider_models(self, params: dict[str, Any]) -> dict[str, Any]:
+        from dataclasses import asdict
+
+        from ...providers import load_pricing_cache, resolve_model_capabilities
+
+        (
+            prov_name,
+            protocol,
+            api_base,
+            models,
+            err,
+            _cached,
+        ) = await self._fetch_and_cache_provider_models(params)
+        cache = load_pricing_cache()
+        out_models: list[dict[str, Any]] = []
+        for m in models:
+            row = asdict(m)
+            inline_cap = row.get("capabilities")
+            if isinstance(inline_cap, dict):
+                row["capabilities_spec"] = inline_cap
+                row["capabilities_source"] = "provider_models"
+            else:
+                resolved_cap = resolve_model_capabilities(
+                    m.id,
+                    provider=prov_name,
+                    cache=cache,
+                )
+                row["capabilities_spec"] = resolved_cap["capabilities_spec"]
+                row["capabilities_source"] = resolved_cap["capabilities_source"]
+            out_models.append(row)
+        return {
+            "provider": prov_name,
+            "protocol": protocol,
+            "api_base": api_base,
+            "models": out_models,
+            "error": err,
+        }
+
+    def _reload_pricing_state(self) -> None:
+        from ...providers import load_pricing_overrides
+
+        if hasattr(self.pricing_resolver, "_user"):
+            self.pricing_resolver._user = load_pricing_overrides(self.default_workspace)
+        if hasattr(self.pricing_resolver, "reload_remote"):
+            self.pricing_resolver.reload_remote()
+        for st in getattr(self, "threads", {}).values():
+            st.cost_model.set_model(st.model)
+            st.engine.config.context_budget = self._config_for(
+                st.profile_name,
+                model=st.model,
+                provider=st.provider,
+                workspace_root=st.workspace_root,
+            ).context_budget
+
+    def _resolve_model_pricing_payload(
+        self,
+        model: str,
+        workspace_root: str | None,
+        billing_mode: str = "pay_as_you_go",
+        *,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        from tobi_core.cost import PricingResolver, normalize_model_name
+
+        from ...paths import pricing_cache_path
+        from ...providers import (
+            load_pricing_overrides,
+            resolve_model_capabilities,
+            resolve_model_limits,
+        )
+
+        user_overrides = load_pricing_overrides(workspace_root=workspace_root)
+        cache_path = pricing_cache_path()
+        gateway_live = getattr(self.pricing_resolver, "_gateway", None)
+        eff_rates, eff_source = PricingResolver(
+            user_overrides=user_overrides,
+            remote_cache_path=cache_path,
+            gateway_live=gateway_live,
+        ).resolve(model, billing_mode)  # type: ignore[arg-type]
+        synced_rates, synced_source = PricingResolver(
+            user_overrides={},
+            remote_cache_path=cache_path,
+            gateway_live=gateway_live,
+        ).resolve(model, billing_mode)  # type: ignore[arg-type]
+        norm = normalize_model_name(model)
+        override_key = (
+            model if model in user_overrides else (norm if norm in user_overrides else None)
+        )
+        limits = resolve_model_limits(
+            model,
+            provider=provider,
+            workspace_root=workspace_root,
+        )
+        caps = resolve_model_capabilities(
+            model,
+            provider=provider,
+        )
+        return {
+            "model": model,
+            "pricing_source": eff_source,
+            "rates": eff_rates.model_dump(),
+            "has_user_override": eff_source == "user_override",
+            "user_override_key": override_key,
+            "user_override_rates": (
+                eff_rates.model_dump() if eff_source == "user_override" else None
+            ),
+            "synced_source": synced_source,
+            "synced_rates": (
+                None if synced_source == "estimated_ratio" else synced_rates.model_dump()
+            ),
+            "context_window": limits["context_window"],
+            "max_input_tokens": limits["max_input_tokens"],
+            "max_output_tokens": limits["max_output_tokens"],
+            "limits_source": limits["limits_source"],
+            "has_user_limits_override": limits["has_user_override"],
+            "user_limits_override_key": limits["user_override_key"],
+            "user_override_limits": limits["user_override_limits"],
+            "synced_limits_source": limits["synced_source"],
+            "synced_limits": limits["synced_limits"],
+            "synced_capabilities": caps["capabilities_spec"],
+            "capabilities_source": caps["capabilities_source"],
+        }
+
+    async def _rpc_pricing_get(self, params: dict[str, Any]) -> dict[str, Any]:
+
+        from ...paths import pricing_cache_path
+        from ...providers import refresh_pricing_cache
+
+        model = str(params.get("model") or "").strip()
+        if not model:
+            raise invalid_params("model is required")
+        ws = params.get("workspace_root") or self.default_workspace
+        billing_mode = str(params.get("billing_mode") or "pay_as_you_go")
+        provider = str(params.get("provider") or "").strip() or None
+        auto_fetch = bool(params.get("auto_fetch", False))
+
+        if auto_fetch:
+            cache_missing = not pricing_cache_path().exists()
+            tasks: list[Any] = []
+            if cache_missing:
+                tasks.append(asyncio.to_thread(refresh_pricing_cache, timeout_s=5.0))
+            if provider and (
+                cache_missing
+                or self._resolve_model_pricing_payload(
+                    model, ws, billing_mode, provider=provider
+                ).get("synced_limits_source")
+                is None
+            ):
+                tasks.append(
+                    self._fetch_and_cache_provider_models(
+                        {"provider": provider, "workspace_root": ws},
+                        timeout_s=4.0,
+                    )
+                )
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+                self._reload_pricing_state()
+
+        return self._resolve_model_pricing_payload(model, ws, billing_mode, provider=provider)
+
+    async def _rpc_pricing_refresh(self, params: dict[str, Any]) -> dict[str, Any]:
+
+        from ...providers import refresh_pricing_cache
+
+        ws = params.get("workspace_root") or self.default_workspace
+        model = params.get("model")
+        provider = str(params.get("provider") or "").strip() or None
+
+        tasks: list[Any] = [asyncio.to_thread(refresh_pricing_cache)]
+        if provider:
+            tasks.append(
+                self._fetch_and_cache_provider_models(
+                    {"provider": provider, "workspace_root": ws},
+                    timeout_s=6.0,
+                )
+            )
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        count = 0
+        info: str | None = None
+        remote_res = results[0]
+        if isinstance(remote_res, tuple) and len(remote_res) == 2:
+            count, info = int(remote_res[0] or 0), remote_res[1]
+        elif isinstance(remote_res, Exception):
+            info = str(remote_res)
+
+        if provider and len(results) > 1 and isinstance(results[1], tuple):
+            _, _, _, prov_models, _, prov_cached = results[1]
+            if prov_models:
+                if count <= 0:
+                    count = len(prov_models)
+                prov_note = f"provider:{prov_cached}"
+                info = f"{info}+{prov_note}" if info else prov_note
+
+        self._reload_pricing_state()
+        out: dict[str, Any] = {"entries": count, "info": info}
+        if model:
+            out.update(self._resolve_model_pricing_payload(str(model), ws, provider=provider))
+        return out
+
+    async def _rpc_pricing_capabilities(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...paths import pricing_cache_path
+        from ...providers import (
+            load_pricing_cache,
+            refresh_pricing_cache,
+            resolve_model_capabilities,
+        )
+
+        provider = str(params.get("provider") or "").strip() or None
+        raw_models = params.get("models")
+        if not isinstance(raw_models, list):
+            raise invalid_params("models list is required")
+        auto_fetch = bool(params.get("auto_fetch", False))
+        if auto_fetch and not pricing_cache_path().exists():
+            try:
+                await asyncio.to_thread(refresh_pricing_cache, timeout_s=5.0)
+                self._reload_pricing_state()
+            except Exception:  # noqa: BLE001
+                pass
+
+        cache = load_pricing_cache()
+        out: dict[str, dict[str, Any]] = {}
+        seen: set[str] = set()
+        for item in raw_models[:500]:
+            mid = str(item or "").strip()
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            resolved = resolve_model_capabilities(mid, provider=provider, cache=cache)
+            out[mid] = {
+                "spec": resolved["capabilities_spec"],
+                "source": resolved["capabilities_source"],
+            }
+        return {"capabilities": out}
+
+    def _read_config(self, scope: str) -> dict[str, Any]:
+        from ...providers.store import load_config
+
+        return load_config(workspace_root=self.default_workspace, scope=scope)
+
+    def _read_toml(self, path: Path) -> dict[str, Any]:
+        if not path.exists():
+            return {}
+        try:
+            import tomllib
+
+            return tomllib.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    # ------------------------------------------------------------------
+    # §7.4 extensions / remote / worktree / doctor
+    # ------------------------------------------------------------------
+    def _mcp_merged_servers(self, ws_root: str | None = None) -> list[dict[str, Any]]:
+        ws = str(ws_root or self.default_workspace or "").strip()
+        by_name: dict[str, dict[str, Any]] = {}
+        scope_paths: list[tuple[str, Path]] = [("user", config_path("user"))]
+        if ws:
+            scope_paths.append(("project", config_path("workspace", ws)))
+        for scope_label, cfg_p in scope_paths:
+            cfg = self._read_toml(cfg_p)
+            mcp_tbl = cfg.get("mcp")
+            if not isinstance(mcp_tbl, dict):
+                continue
+            for raw_name, entry in mcp_tbl.items():
+                if not isinstance(entry, dict):
+                    continue
+                sname = str(raw_name)
+                enabled = bool(entry.get("enabled", True))
+                transport = str(entry.get("transport") or ("http" if entry.get("url") else "stdio"))
+                env_dict = entry.get("env") if isinstance(entry.get("env"), dict) else {}
+                rec: dict[str, Any] = {
+                    "name": sname,
+                    "transport": transport,
+                    "env_keys": sorted(str(k) for k in env_dict.keys()),
+                    "enabled": enabled,
+                    "scope": scope_label,
+                    "source": "config",
+                    "status": "configured" if enabled else "disabled",
+                }
+                if entry.get("command"):
+                    rec["command"] = str(entry["command"])
+                if isinstance(entry.get("args"), list):
+                    rec["args"] = [str(a) for a in entry["args"]]
+                if entry.get("url"):
+                    rec["url"] = str(entry["url"])
+                by_name[sname] = rec
+
+        for rt in self.mcp_servers:
+            if not isinstance(rt, dict):
+                continue
+            sname = str(rt.get("name") or "")
+            if not sname:
+                continue
+            connected = bool(rt.get("connected", True))
+            if sname in by_name:
+                by_name[sname]["connected"] = connected
+                if by_name[sname]["enabled"] and connected:
+                    by_name[sname]["status"] = "connected"
+            else:
+                env_dict = rt.get("env") if isinstance(rt.get("env"), dict) else {}
+                rec = {
+                    "name": sname,
+                    "transport": str(rt.get("transport") or ("http" if rt.get("url") else "stdio")),
+                    "env_keys": list(rt.get("env_keys") or sorted(str(k) for k in env_dict.keys())),
+                    "enabled": bool(rt.get("enabled", True)),
+                    "scope": str(rt.get("scope") or "user"),
+                    "source": "runtime",
+                    "connected": connected,
+                    "status": "connected" if connected else "disconnected",
+                }
+                if rt.get("command"):
+                    rec["command"] = str(rt["command"])
+                if isinstance(rt.get("args"), list):
+                    rec["args"] = [str(a) for a in rt["args"]]
+                if rt.get("url"):
+                    rec["url"] = str(rt["url"])
+                by_name[sname] = rec
+        return [by_name[k] for k in sorted(by_name)]
+
+    def _validate_mcp_name(self, name: str) -> str:
+        import re
+
+        clean = name.strip()
+        if not clean or not re.match(r"^[a-zA-Z0-9._-]+$", clean):
+            raise invalid_params(f"Invalid MCP server name {name!r}; must match ^[a-zA-Z0-9._-]+$")
+        return clean
+
+    async def _rpc_mcp_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        tid = params.get("thread_id")
+        ws = params.get("workspace_root") or (
+            self._require_thread(str(tid)).workspace_root if tid else self.default_workspace
+        )
+        return {"servers": self._mcp_merged_servers(ws)}
+
+    async def _rpc_mcp_add(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers.store import dumps_toml
+
+        name = self._validate_mcp_name(str(params.get("name") or ""))
+        transport = str(params.get("transport") or "stdio").strip().lower()
+        if transport not in ("stdio", "http", "sse"):
+            raise invalid_params(f"invalid MCP transport: {transport!r}")
+        raw_scope = str(params.get("scope") or "user").strip().lower()
+        norm_scope = "workspace" if raw_scope in ("project", "workspace") else "user"
+        ws = str(params.get("workspace_root") or self.default_workspace)
+        entry: dict[str, Any] = {
+            "transport": transport,
+            "enabled": bool(params.get("enabled", True)),
+        }
+        if transport == "stdio":
+            cmd = str(params.get("command") or "").strip()
+            if not cmd:
+                raise invalid_params("command is required for stdio MCP server")
+            entry["command"] = cmd
+            raw_args = params.get("args")
+            if isinstance(raw_args, list):
+                entry["args"] = [str(a) for a in raw_args]
+        else:
+            url = str(params.get("url") or "").strip()
+            if not url:
+                raise invalid_params(f"url is required for {transport} MCP server")
+            entry["url"] = url
+        raw_env = params.get("env")
+        if isinstance(raw_env, dict) and raw_env:
+            entry["env"] = {str(k): str(v) for k, v in raw_env.items()}
+
+        cfg_p = config_path(norm_scope, ws)
+        cfg_p.parent.mkdir(parents=True, exist_ok=True)
+        cfg = self._read_toml(cfg_p)
+        mcp_tbl = dict(cfg.get("mcp") or {}) if isinstance(cfg.get("mcp"), dict) else {}
+        mcp_tbl[name] = entry
+        cfg["mcp"] = mcp_tbl
+        cfg_p.write_text(dumps_toml(cfg), encoding="utf-8")
+        return {
+            "name": name,
+            "scope": "project" if norm_scope == "workspace" else "user",
+            "requires_new_thread": True,
+            "apply_hint": "/reload --apply",
+            "servers": self._mcp_merged_servers(ws),
+        }
+
+    async def _rpc_mcp_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers.store import dumps_toml
+
+        name = self._validate_mcp_name(str(params.get("name") or ""))
+        ws = str(params.get("workspace_root") or self.default_workspace)
+        raw_scope = params.get("scope")
+        candidates: list[Path]
+        if raw_scope:
+            norm = "workspace" if str(raw_scope).lower() in ("project", "workspace") else "user"
+            candidates = [config_path(norm, ws)]
+        else:
+            candidates = [config_path("workspace", ws), config_path("user")]
+        removed = False
+        for cfg_p in candidates:
+            cfg = self._read_toml(cfg_p)
+            mcp_tbl = cfg.get("mcp")
+            if isinstance(mcp_tbl, dict) and name in mcp_tbl:
+                del mcp_tbl[name]
+                cfg["mcp"] = mcp_tbl
+                cfg_p.write_text(dumps_toml(cfg), encoding="utf-8")
+                removed = True
+                break
+        if not removed:
+            raise invalid_params(f"MCP server {name!r} not found")
+        return {
+            "name": name,
+            "removed": True,
+            "requires_new_thread": True,
+            "apply_hint": "/reload --apply",
+            "servers": self._mcp_merged_servers(ws),
+        }
+
+    async def _rpc_mcp_toggle(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers.store import dumps_toml
+
+        name = self._validate_mcp_name(str(params.get("name") or ""))
+        if "enabled" not in params:
+            raise invalid_params("enabled is required")
+        enabled = bool(params["enabled"])
+        ws = str(params.get("workspace_root") or self.default_workspace)
+        raw_scope = params.get("scope")
+        if raw_scope:
+            norm = "workspace" if str(raw_scope).lower() in ("project", "workspace") else "user"
+            candidates = [config_path(norm, ws)]
+        else:
+            candidates = [config_path("workspace", ws), config_path("user")]
+        found = False
+        for cfg_p in candidates:
+            cfg = self._read_toml(cfg_p)
+            mcp_tbl = cfg.get("mcp")
+            if isinstance(mcp_tbl, dict) and isinstance(mcp_tbl.get(name), dict):
+                mcp_tbl[name]["enabled"] = enabled
+                cfg["mcp"] = mcp_tbl
+                cfg_p.write_text(dumps_toml(cfg), encoding="utf-8")
+                found = True
+                break
+        if not found:
+            raise invalid_params(f"MCP server {name!r} not found")
+        return {
+            "name": name,
+            "enabled": enabled,
+            "requires_new_thread": True,
+            "apply_hint": "/reload --apply",
+            "servers": self._mcp_merged_servers(ws),
+        }
+
+
+def _redact(cfg: dict[str, Any]) -> dict[str, Any]:
+    redacted: dict[str, Any] = {}
+    for k, v in cfg.items():
+        if isinstance(v, dict):
+            redacted[k] = _redact(v)
+        elif isinstance(v, list):
+            redacted[k] = [_redact(x) if isinstance(x, dict) else x for x in v]
+        elif any(
+            s in k.lower() for s in ("token", "key", "secret", "password")
+        ) and not k.lower().endswith("_env"):
+            redacted[k] = "***redacted***"
+        else:
+            redacted[k] = v
+    return redacted

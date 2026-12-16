@@ -1,0 +1,906 @@
+"""Proxied container/remote Sandbox session and backend via PluginHostSupervisor."""
+
+from __future__ import annotations
+
+import base64
+import difflib
+import fnmatch
+import hashlib
+import inspect
+import re
+from pathlib import PurePosixPath
+from typing import Any
+
+from tobi_core.seams import SandboxBackend as SandboxBackendProto
+from tobi_core.seams import SandboxSession as SandboxSessionProto
+from tobi_core.types import (
+    SandboxBackendInfo,
+    SandboxFsMode,
+    SandboxPolicy,
+    SandboxSessionState,
+    SandboxSessionStatus,
+)
+
+from .. import errors as _errors
+from ..errors import CHECKPOINT_NOT_FOUND, INVALID_PARAMS, METHOD_NOT_FOUND, RpcError
+from ..tools.core import (
+    MAX_GREP_MATCHES,
+    MAX_READ_BYTES,
+    _parse_simple_patch,
+)
+from .local_session import _glob_match, _uid
+
+PLUGIN_PERMISSION_DENIED = getattr(_errors, "PLUGIN_PERMISSION_DENIED", -32012)
+PLUGIN_HOST_UNAVAILABLE = getattr(_errors, "PLUGIN_HOST_UNAVAILABLE", -32013)
+SANDBOX_BACKEND_NOT_FOUND = getattr(_errors, "SANDBOX_BACKEND_NOT_FOUND", -32014)
+
+
+def _is_method_unsupported(exc: Exception) -> bool:
+    if isinstance(exc, RpcError) and exc.code == METHOD_NOT_FOUND:
+        return True
+    code = getattr(exc, "code", None)
+    if code == METHOD_NOT_FOUND:
+        return True
+    msg = str(exc).lower()
+    return "method not found" in msg or "not implemented" in msg or "unsupported" in msg
+
+
+class ProxiedSandboxSession(SandboxSessionProto):
+    """Bridges a ``proxied`` Sandbox Plugin inside ``PluginHostSupervisor``."""
+
+    def __init__(
+        self,
+        *,
+        supervisor: Any,
+        info: SandboxBackendInfo,
+        session_id: str,
+        thread_id: str,
+        workspace_root: str,
+        policy: SandboxPolicy,
+        workspace_handle: str | None = None,
+        state: SandboxSessionState = "ready",
+        supports_apply_patch: bool | None = None,
+        supports_grep: bool | None = None,
+        supports_glob: bool | None = None,
+    ) -> None:
+        self._supervisor = supervisor
+        self.info = info
+        self.session_id = session_id
+        self.backend_id = info.backend_id
+        self.plugin_id = info.plugin_id or ""
+        self.thread_id = thread_id
+        self.workspace_root = workspace_root
+        self.workspace_handle = workspace_handle
+        self.policy: SandboxPolicy = policy
+        self.fs_mode: SandboxFsMode = info.fs_mode
+        self.kind = info.kind
+        self._state: SandboxSessionState = state
+
+        caps = info.capabilities
+        self._supports_apply_patch = (
+            caps.supports_apply_patch if supports_apply_patch is None else supports_apply_patch
+        )
+        self._supports_grep = caps.supports_grep if supports_grep is None else supports_grep
+        self._supports_glob = caps.supports_glob if supports_glob is None else supports_glob
+        self._supports_native_checkpoint = info.supports_native_checkpoint
+
+    async def _call(self, method: str, params: dict[str, Any]) -> Any:
+        payload = {"session_id": self.session_id, "backend_id": self.backend_id, **params}
+        if hasattr(self._supervisor, "call") and callable(self._supervisor.call):
+            res = self._supervisor.call(method, payload)
+        elif hasattr(self._supervisor, "request") and callable(self._supervisor.request):
+            res = self._supervisor.request(method, payload, plugin_id=self.plugin_id)
+        else:
+            raise RpcError(
+                PLUGIN_HOST_UNAVAILABLE,
+                "PluginHostSupervisor does not expose call/request",
+            )
+        if inspect.isawaitable(res):
+            return await res
+        return res
+
+    def command_allowed(self, command: str) -> tuple[bool, str]:
+        if self.policy == "read-only":
+            # Read-only enforcement is handled by the proxied backend and approval gate.
+            return True, ""
+        return True, ""
+
+    async def run(
+        self,
+        argv: list[str] | str,
+        *,
+        cwd: str | None = None,
+        timeout: float | None = None,
+        command: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        cmd: str | list[str] = command if command is not None else argv
+        return await self.exec(cmd, cwd=cwd, env=env, timeout_s=timeout)
+
+    # -- lifecycle --------------------------------------------------------
+    async def status(self) -> SandboxSessionStatus:
+        if hasattr(self._supervisor, "sandbox_session_status"):
+            raw = await self._supervisor.sandbox_session_status(self.session_id)
+        else:
+            raw = await self._call("sandbox.session.status", {})
+        if isinstance(raw, SandboxSessionStatus):
+            self._state = raw.state
+            return raw
+        data = dict(raw or {})
+        data.setdefault("session_id", self.session_id)
+        data.setdefault("backend_id", self.backend_id)
+        data.setdefault("thread_id", self.thread_id)
+        data.setdefault("kind", self.kind)
+        data.setdefault("fs_mode", self.fs_mode)
+        data.setdefault("workspace_root", self.workspace_root)
+        data.setdefault("workspace_handle", self.workspace_handle)
+        data.setdefault("policy", self.policy)
+        st = SandboxSessionStatus.model_validate(data)
+        self._state = st.state
+        return st
+
+    async def suspend(self) -> SandboxSessionStatus:
+        if not self.info.supports_suspend_resume:
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Sandbox backend {self.backend_id!r} does not support suspend/resume",
+                {"backend_id": self.backend_id},
+            )
+        if hasattr(self._supervisor, "sandbox_session_suspend"):
+            raw = await self._supervisor.sandbox_session_suspend(self.session_id)
+        else:
+            raw = await self._call("sandbox.session.suspend", {})
+        data = dict(raw or {})
+        data.setdefault("session_id", self.session_id)
+        data.setdefault("backend_id", self.backend_id)
+        data.setdefault("thread_id", self.thread_id)
+        data.setdefault("state", "suspended")
+        data.setdefault("kind", self.kind)
+        data.setdefault("fs_mode", self.fs_mode)
+        data.setdefault("policy", self.policy)
+        st = SandboxSessionStatus.model_validate(data)
+        self._state = st.state
+        return st
+
+    async def resume(self) -> SandboxSessionStatus:
+        if not self.info.supports_suspend_resume:
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Sandbox backend {self.backend_id!r} does not support suspend/resume",
+                {"backend_id": self.backend_id},
+            )
+        if hasattr(self._supervisor, "sandbox_session_resume"):
+            raw = await self._supervisor.sandbox_session_resume(self.session_id)
+        else:
+            raw = await self._call("sandbox.session.resume", {})
+        data = dict(raw or {})
+        data.setdefault("session_id", self.session_id)
+        data.setdefault("backend_id", self.backend_id)
+        data.setdefault("thread_id", self.thread_id)
+        data.setdefault("state", "ready")
+        data.setdefault("kind", self.kind)
+        data.setdefault("fs_mode", self.fs_mode)
+        data.setdefault("policy", self.policy)
+        st = SandboxSessionStatus.model_validate(data)
+        self._state = st.state
+        return st
+
+    async def destroy(self) -> None:
+        try:
+            if hasattr(self._supervisor, "sandbox_session_destroy"):
+                await self._supervisor.sandbox_session_destroy(self.session_id)
+            else:
+                await self._call("sandbox.session.destroy", {})
+        finally:
+            self._state = "destroyed"
+
+    async def health(self) -> dict[str, Any]:
+        st = await self.status()
+        return {"ok": st.state == "ready", "state": st.state, **st.health}
+
+    # -- execution --------------------------------------------------------
+    async def exec(
+        self,
+        command: str | list[str],
+        *,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_s: float | None = None,
+        stream: bool = False,
+        on_chunk: Any = None,
+        exec_id: str | None = None,
+    ) -> dict[str, Any]:
+        eid = exec_id or _uid("exec")
+        params: dict[str, Any] = {
+            "exec_id": eid,
+            "cwd": cwd,
+            "env": env or {},
+            "timeout_s": timeout_s,
+            "stream": stream,
+        }
+        if isinstance(command, str):
+            params["command"] = command
+        else:
+            params["argv"] = list(command)
+        if hasattr(self._supervisor, "sandbox_exec_start"):
+            res = dict(await self._supervisor.sandbox_exec_start(self.session_id, params) or {})
+        else:
+            res = dict(await self._call("sandbox.exec.start", params) or {})
+        if stream and on_chunk is not None:
+            for stream_name in ("stdout", "stderr"):
+                chunk = res.get(stream_name) or ""
+                if chunk:
+                    out = on_chunk({"exec_id": eid, "stream": stream_name, "chunk": chunk})
+                    if inspect.isawaitable(out):
+                        await out
+        return res
+
+    async def cancel(self, exec_id: str | None = None) -> bool:
+        if hasattr(self._supervisor, "sandbox_exec_cancel"):
+            res = await self._supervisor.sandbox_exec_cancel(self.session_id, exec_id or "")
+        else:
+            res = await self._call("sandbox.exec.cancel", {"exec_id": exec_id or ""})
+        if isinstance(res, dict):
+            return bool(res.get("cancelled", True))
+        return bool(res)
+
+    async def cleanup(self) -> None:
+        await self.cancel(None)
+
+    # -- filesystem proxy -------------------------------------------------
+    def _ensure_writable(self) -> None:
+        if self.policy == "read-only":
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                "read-only sandbox policy forbids filesystem writes",
+                {"policy": self.policy},
+            )
+
+    async def fs_list(
+        self, path: str = ".", *, include_hidden: bool = False, max_depth: int = 4
+    ) -> dict[str, Any]:
+        if hasattr(self._supervisor, "sandbox_fs_list"):
+            raw_entries = await self._supervisor.sandbox_fs_list(self.session_id, path)
+        else:
+            res = await self._call(
+                "sandbox.fs.list",
+                {"path": path, "include_hidden": include_hidden, "max_depth": max_depth},
+            )
+            raw_entries = (res or {}).get("entries") or []
+        base_parts = [p for p in PurePosixPath(path.strip("./")).parts if p not in ("", ".")]
+        normalized: list[dict[str, Any]] = []
+        for entry in raw_entries:
+            rel_path = str(
+                entry.get("rel_path") or entry.get("path") or entry.get("name") or ""
+            ).lstrip("./")
+            parts = [p for p in PurePosixPath(rel_path).parts if p not in ("", ".")]
+            if not include_hidden and any(p.startswith(".") for p in parts):
+                continue
+            rel_depth = max(0, len(parts) - len(base_parts) - 1)
+            if max_depth >= 0 and rel_depth > max_depth:
+                continue
+            kind = entry.get("kind") or ("dir" if entry.get("is_dir") else "file")
+            size_bytes = entry.get("size_bytes") if "size_bytes" in entry else entry.get("size", 0)
+            normalized.append(
+                {
+                    "name": entry.get("name") or (PurePosixPath(rel_path).name if rel_path else ""),
+                    "rel_path": rel_path,
+                    "kind": kind,
+                    "size_bytes": int(size_bytes or 0),
+                    "mtime": float(entry.get("mtime") or 0.0),
+                }
+            )
+        return {"path": path, "entries": normalized}
+
+    async def fs_stat(self, path: str) -> dict[str, Any]:
+        if hasattr(self._supervisor, "sandbox_fs_stat"):
+            res = dict(await self._supervisor.sandbox_fs_stat(self.session_id, path) or {})
+        else:
+            res = dict(await self._call("sandbox.fs.stat", {"path": path}) or {})
+        exists = bool(res.get("exists", False))
+        kind = res.get("kind")
+        if kind is None and exists:
+            kind = "dir" if res.get("is_dir") else "file"
+        size_bytes = res.get("size_bytes") if "size_bytes" in res else res.get("size", 0)
+        return {
+            "path": res.get("path") or path,
+            "exists": exists,
+            "kind": kind if exists else None,
+            "size_bytes": int(size_bytes or 0),
+            "mtime": float(res.get("mtime") or 0.0),
+        }
+
+    async def fs_read(
+        self,
+        path: str,
+        *,
+        start_line: int | None = None,
+        end_line: int | None = None,
+        max_bytes: int = MAX_READ_BYTES,
+        encoding: str = "text",
+    ) -> dict[str, Any]:
+        if hasattr(self._supervisor, "sandbox_fs_read"):
+            raw = await self._supervisor.sandbox_fs_read(
+                self.session_id, path, binary=(encoding == "binary")
+            )
+            if isinstance(raw, (bytes, bytearray)):
+                res: dict[str, Any] = {
+                    "path": path,
+                    "encoding": "base64",
+                    "content": base64.b64encode(bytes(raw)).decode("ascii"),
+                }
+            elif isinstance(raw, dict):
+                res = dict(raw)
+            else:
+                res = {"path": path, "encoding": "utf-8", "content": str(raw)}
+        else:
+            res = dict(
+                await self._call(
+                    "sandbox.fs.read",
+                    {
+                        "path": path,
+                        "binary": encoding == "binary",
+                        "start_line": start_line,
+                        "end_line": end_line,
+                        "max_bytes": max_bytes,
+                        "encoding": encoding,
+                    },
+                )
+                or {}
+            )
+        if res.get("ok") is False:
+            return res
+        raw_content = res.get("content", "")
+        wire_enc = str(res.get("encoding") or "utf-8").lower()
+        if wire_enc == "base64":
+            raw_bytes = base64.b64decode(str(raw_content).encode("ascii"))
+        else:
+            raw_bytes = str(raw_content).encode("utf-8", errors="replace")
+        truncated = bool(res.get("truncated")) or len(raw_bytes) > max_bytes
+        raw_bytes = raw_bytes[:max_bytes]
+        if encoding == "binary":
+            content = base64.b64encode(raw_bytes).decode("ascii")
+            total_lines = 0
+        else:
+            text = raw_bytes.decode("utf-8", errors="replace")
+            lines = text.splitlines(keepends=True)
+            total_lines = int(res.get("total_lines") or len(lines))
+            if (start_line is not None or end_line is not None) and "total_lines" not in res:
+                s = max(1, int(start_line or 1))
+                e = int(end_line) if end_line is not None else total_lines
+                text = "".join(lines[s - 1 : e])
+            content = text
+        return {
+            "ok": True,
+            "path": res.get("path") or path,
+            "content": content,
+            "total_lines": total_lines,
+            "truncated": truncated,
+            "sha256": res.get("sha256") or hashlib.sha256(raw_bytes).hexdigest(),
+        }
+
+    async def fs_write(
+        self, path: str, content: str | bytes, *, encoding: str = "text"
+    ) -> dict[str, Any]:
+        self._ensure_writable()
+        if isinstance(content, bytes):
+            raw_bytes = content
+            encoded = base64.b64encode(content).decode("ascii")
+            is_binary = True
+        elif encoding == "binary":
+            encoded = content
+            raw_bytes = base64.b64decode(content.encode("ascii"))
+            is_binary = True
+        else:
+            encoded = content
+            raw_bytes = content.encode("utf-8")
+            is_binary = False
+        if hasattr(self._supervisor, "sandbox_fs_write"):
+            res = dict(
+                await self._supervisor.sandbox_fs_write(
+                    self.session_id, path, content, binary=is_binary
+                )
+                or {}
+            )
+        else:
+            res = dict(
+                await self._call(
+                    "sandbox.fs.write",
+                    {"path": path, "content": encoded, "binary": is_binary},
+                )
+                or {}
+            )
+        return {
+            "ok": res.get("ok", res.get("written", True)),
+            "path": res.get("path") or path,
+            "bytes_written": int(res.get("bytes_written", len(raw_bytes))),
+        }
+
+    async def fs_delete(self, path: str) -> dict[str, Any]:
+        self._ensure_writable()
+        if hasattr(self._supervisor, "sandbox_fs_delete"):
+            deleted = await self._supervisor.sandbox_fs_delete(self.session_id, path)
+            return {"ok": bool(deleted), "path": path, "deleted": bool(deleted)}
+        res = await self._call("sandbox.fs.delete", {"path": path})
+        return dict(res or {"ok": True, "path": path, "deleted": True})
+
+    async def fs_apply_patch(
+        self, path: str, patch: str, *, encoding: str = "text"
+    ) -> dict[str, Any]:
+        self._ensure_writable()
+        if self._supports_apply_patch:
+            try:
+                if hasattr(self._supervisor, "sandbox_fs_apply_patch"):
+                    res = dict(
+                        await self._supervisor.sandbox_fs_apply_patch(self.session_id, patch) or {}
+                    )
+                else:
+                    res = dict(
+                        await self._call(
+                            "sandbox.fs.apply_patch",
+                            {"path": path, "patch": patch, "encoding": encoding},
+                        )
+                        or {}
+                    )
+                file_paths = res.get("file_paths") or res.get("applied_files") or [path]
+                return {
+                    "ok": bool(res.get("ok", True)),
+                    "output": str(res.get("output") or ""),
+                    "error": res.get("error"),
+                    "tool_name": "apply_patch",
+                    "is_edit": True,
+                    "file_paths": list(file_paths),
+                }
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_apply_patch = False
+        return await self._fallback_apply_patch(path, patch)
+
+    async def _fallback_apply_patch(self, path: str, patch: str) -> dict[str, Any]:
+        stat = await self.fs_stat(path)
+        existed = bool(stat.get("exists"))
+        original = ""
+        if existed:
+            rd = await self.fs_read(path)
+            if rd.get("ok") is False:
+                return {
+                    "ok": False,
+                    "error": rd.get("error") or f"unable to read {path}",
+                    "exit_code": 1,
+                    "tool_name": "apply_patch",
+                    "is_edit": True,
+                    "file_paths": [path],
+                }
+            original = str(rd.get("content") or "").replace("\r\n", "\n")
+
+        _fp, hunks, no_trailing_nl = _parse_simple_patch(patch)
+        new_text = original
+        applied = 0
+        for h in hunks:
+            if h.old and h.old in new_text:
+                new_text = new_text.replace(h.old, h.new, 1)
+                applied += 1
+            elif h.old == "" and new_text == "":
+                new_text = h.new + (
+                    "\n" if h.new and not h.new.endswith("\n") and not no_trailing_nl else ""
+                )
+                applied += 1
+
+        if hunks and applied == 0:
+            return {
+                "ok": False,
+                "error": "no patch hunks matched current file content",
+                "exit_code": 1,
+                "tool_name": "apply_patch",
+                "is_edit": True,
+                "file_paths": [path],
+            }
+        if not hunks:
+            if not existed:
+                new_text = patch
+            else:
+                return {
+                    "ok": False,
+                    "error": (
+                        "unrecognized patch format: provide SEARCH/REPLACE blocks "
+                        "or unified diff hunks (@@ ... @@)"
+                    ),
+                    "exit_code": 1,
+                    "tool_name": "apply_patch",
+                    "is_edit": True,
+                    "file_paths": [path],
+                }
+
+        wr = await self.fs_write(path, new_text, encoding="text")
+        if wr.get("ok") is False:
+            return {
+                "ok": False,
+                "error": wr.get("error") or f"failed to write {path}",
+                "exit_code": 1,
+                "tool_name": "apply_patch",
+                "is_edit": True,
+                "file_paths": [path],
+            }
+        diff = "".join(
+            difflib.unified_diff(
+                original.splitlines(keepends=True),
+                new_text.splitlines(keepends=True),
+                fromfile=f"a/{path}",
+                tofile=f"b/{path}",
+            )
+        )
+        return {
+            "ok": True,
+            "output": diff or f"patched {path} ({applied} hunk(s))",
+            "tool_name": "apply_patch",
+            "is_edit": True,
+            "file_paths": [path],
+        }
+
+    async def fs_grep(
+        self,
+        pattern: str,
+        *,
+        path: str = ".",
+        include: str | None = None,
+        ignore_case: bool = False,
+        max_matches: int = MAX_GREP_MATCHES,
+        regex: bool = True,
+    ) -> dict[str, Any]:
+        if self._supports_grep:
+            try:
+                if hasattr(self._supervisor, "sandbox_fs_grep"):
+                    raw_matches = await self._supervisor.sandbox_fs_grep(
+                        self.session_id,
+                        pattern,
+                        path=path,
+                        regex=regex,
+                        max_matches=max_matches,
+                    )
+                    res: dict[str, Any] = {"matches": raw_matches}
+                else:
+                    res = dict(
+                        await self._call(
+                            "sandbox.fs.grep",
+                            {
+                                "pattern": pattern,
+                                "path": path,
+                                "include": include,
+                                "ignore_case": ignore_case,
+                                "max_matches": max_matches,
+                                "regex": regex,
+                            },
+                        )
+                        or {}
+                    )
+                if "matches" in res and "output" not in res:
+                    raw_matches = res.get("matches") or []
+                    filtered = []
+                    for m in raw_matches:
+                        fp = str(m.get("path") or m.get("file") or "")
+                        if include and not fnmatch.fnmatch(PurePosixPath(fp).name, include):
+                            continue
+                        filtered.append((fp, int(m.get("line") or 0), str(m.get("text") or "")))
+                        if len(filtered) >= max_matches:
+                            break
+                    rendered = "\n".join(f"{fp}:{ln}: {txt}" for fp, ln, txt in filtered)
+                    return {
+                        "ok": True,
+                        "output": rendered,
+                        "tool_name": "grep",
+                        "file_paths": sorted({fp for fp, _, _ in filtered}),
+                        "raw_stdout": str(len(filtered)),
+                    }
+                return res
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_grep = False
+        return await self._fallback_grep(
+            pattern,
+            path=path,
+            include=include,
+            ignore_case=ignore_case,
+            max_matches=max_matches,
+            regex=regex,
+        )
+
+    async def _fallback_grep(
+        self,
+        pattern: str,
+        *,
+        path: str = ".",
+        include: str | None = None,
+        ignore_case: bool = False,
+        max_matches: int = MAX_GREP_MATCHES,
+        regex: bool = True,
+    ) -> dict[str, Any]:
+        flags = re.IGNORECASE if ignore_case else 0
+        try:
+            rx = re.compile(pattern if regex else re.escape(pattern), flags)
+        except re.error as exc:
+            return {"ok": False, "error": f"bad regex: {exc}", "exit_code": 2, "tool_name": "grep"}
+
+        listing = await self.fs_list(path, include_hidden=False, max_depth=16)
+        entries = listing.get("entries") or []
+        matches: list[dict[str, Any]] = []
+        for entry in entries:
+            if entry.get("kind") != "file":
+                continue
+            rel_path = str(entry.get("rel_path") or entry.get("name") or "")
+            parts = PurePosixPath(rel_path).parts
+            if any(p in {".git", "node_modules", ".venv"} for p in parts):
+                continue
+            name = PurePosixPath(rel_path).name
+            if include and not fnmatch.fnmatch(name, include):
+                continue
+            rd = await self.fs_read(rel_path, encoding="text")
+            if rd.get("ok") is False:
+                continue
+            content = str(rd.get("content") or "")
+            for lineno, line in enumerate(content.splitlines(), 1):
+                if rx.search(line):
+                    matches.append({"file": rel_path, "line": lineno, "text": line[:400]})
+                    if len(matches) >= max_matches:
+                        break
+            if len(matches) >= max_matches:
+                break
+
+        rendered = "\n".join(f"{m['file']}:{m['line']}: {m['text']}" for m in matches)
+        return {
+            "ok": True,
+            "output": rendered,
+            "tool_name": "grep",
+            "file_paths": sorted({m["file"] for m in matches}),
+            "raw_stdout": str(len(matches)),
+        }
+
+    async def fs_glob(
+        self, pattern: str, *, path: str = ".", max_results: int = 1000
+    ) -> dict[str, Any]:
+        if self._supports_glob:
+            try:
+                if hasattr(self._supervisor, "sandbox_fs_glob"):
+                    raw_paths = await self._supervisor.sandbox_fs_glob(
+                        self.session_id, pattern, path=path
+                    )
+                    res: dict[str, Any] = {"paths": raw_paths}
+                else:
+                    res = dict(
+                        await self._call(
+                            "sandbox.fs.glob",
+                            {"pattern": pattern, "path": path, "max_results": max_results},
+                        )
+                        or {}
+                    )
+                if "paths" in res and "output" not in res:
+                    paths = sorted(str(p) for p in (res.get("paths") or []))[:max_results]
+                    return {
+                        "ok": True,
+                        "output": "\n".join(paths),
+                        "tool_name": "glob",
+                        "file_paths": paths,
+                        "raw_stdout": str(len(paths)),
+                    }
+                return res
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_glob = False
+        return await self._fallback_glob(pattern, path=path, max_results=max_results)
+
+    async def _fallback_glob(
+        self, pattern: str, *, path: str = ".", max_results: int = 1000
+    ) -> dict[str, Any]:
+        listing = await self.fs_list(path, include_hidden=True, max_depth=16)
+        entries = listing.get("entries") or []
+        base_prefix = path.strip("./")
+        out: list[str] = []
+        for entry in entries:
+            rel_path = str(entry.get("rel_path") or entry.get("name") or "")
+            rel_to_base = rel_path
+            if base_prefix and rel_path.startswith(base_prefix + "/"):
+                rel_to_base = rel_path[len(base_prefix) + 1 :]
+            if _glob_match(rel_to_base, pattern):
+                out.append(rel_path)
+                if len(out) >= max_results:
+                    break
+        out.sort()
+        return {
+            "ok": True,
+            "output": "\n".join(out),
+            "tool_name": "glob",
+            "file_paths": out,
+            "raw_stdout": str(len(out)),
+        }
+
+    # -- git & checkpoints ------------------------------------------------
+    async def git_status(self) -> dict[str, Any]:
+        if hasattr(self._supervisor, "sandbox_git_status"):
+            res = dict(await self._supervisor.sandbox_git_status(self.session_id) or {})
+        else:
+            res = dict(await self._call("sandbox.git.status", {}) or {})
+        if not res:
+            return {"git": False}
+        if "git" not in res:
+            res["git"] = True
+        if "unstaged" not in res and "modified" in res:
+            res["unstaged"] = list(res.get("modified") or [])
+        res.setdefault("staged", [])
+        res.setdefault("unstaged", [])
+        res.setdefault("untracked", [])
+        res.setdefault("checkpoints", [])
+        return res
+
+    async def git_diff(
+        self,
+        *,
+        staged: bool = False,
+        base_ref: str | None = None,
+        target_ref: str | None = None,
+        path: str | None = None,
+    ) -> dict[str, Any]:
+        if hasattr(self._supervisor, "sandbox_git_diff"):
+            res = dict(
+                await self._supervisor.sandbox_git_diff(
+                    self.session_id, staged=staged, path=path, base=base_ref
+                )
+                or {}
+            )
+        else:
+            res = dict(
+                await self._call(
+                    "sandbox.git.diff",
+                    {
+                        "staged": staged,
+                        "base": base_ref,
+                        "base_ref": base_ref,
+                        "target_ref": target_ref,
+                        "path": path,
+                    },
+                )
+                or {}
+            )
+        diff = str(res.get("diff") or "")
+        truncated = bool(res.get("truncated")) or len(diff) > 500_000
+        if len(diff) > 500_000:
+            diff = diff[:500_000]
+        return {
+            "diff": diff,
+            "files": list(res.get("files") or []),
+            "stats": res.get("stats") or {"files": list(res.get("files") or [])},
+            "truncated": truncated,
+            "git": res.get("git", True),
+        }
+
+    async def checkpoint_create(self, turn_id: str) -> str:
+        if self._supports_native_checkpoint:
+            try:
+                if hasattr(self._supervisor, "sandbox_checkpoint_create"):
+                    res = await self._supervisor.sandbox_checkpoint_create(self.session_id, turn_id)
+                else:
+                    res = await self._call("sandbox.checkpoint.create", {"turn_id": turn_id})
+                if isinstance(res, dict):
+                    return str(res.get("checkpoint_id") or res.get("ref") or "")
+                return str(res or "")
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_native_checkpoint = False
+        # Fallback: git write-tree checkpoint inside sandbox
+        gst = await self.git_status()
+        if not gst.get("git"):
+            return ""
+        idx = f".git/tobi-ckpt-{turn_id}.index"
+        env = {"GIT_INDEX_FILE": idx}
+        add = await self.exec(["git", "add", "-A"], env=env, timeout_s=30.0)
+        if add.get("exit_code", 1) != 0:
+            return ""
+        wt = await self.exec(["git", "write-tree"], env=env, timeout_s=10.0)
+        await self.exec(["git", "rm", "-rf", "--ignore-unmatch", idx])
+        if wt.get("exit_code", 1) != 0:
+            return ""
+        tree = str(wt.get("stdout") or "").strip()
+        if not tree:
+            return ""
+        ref = f"refs/tobi/checkpoints/{self.thread_id}/{turn_id}"
+        upd = await self.exec(["git", "update-ref", ref, tree], timeout_s=10.0)
+        if upd.get("exit_code", 1) != 0:
+            return ""
+        return ref
+
+    async def checkpoint_restore(self, checkpoint_id: str) -> bool:
+        if self._supports_native_checkpoint:
+            try:
+                if hasattr(self._supervisor, "sandbox_checkpoint_restore"):
+                    res = await self._supervisor.sandbox_checkpoint_restore(
+                        self.session_id, checkpoint_id
+                    )
+                else:
+                    res = await self._call(
+                        "sandbox.checkpoint.restore", {"checkpoint_id": checkpoint_id}
+                    )
+                if isinstance(res, dict):
+                    return bool(res.get("restored", True))
+                return bool(res)
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_native_checkpoint = False
+        rev = await self.exec(
+            ["git", "rev-parse", "--verify", f"{checkpoint_id}^{{tree}}"], timeout_s=10.0
+        )
+        if rev.get("exit_code", 1) != 0:
+            raise RpcError(CHECKPOINT_NOT_FOUND, f"checkpoint ref not found: {checkpoint_id}")
+        tree = str(rev.get("stdout") or "").strip()
+        rc = await self.exec(["git", "read-tree", "--reset", "-u", tree], timeout_s=20.0)
+        if rc.get("exit_code", 1) != 0:
+            raise RpcError(
+                CHECKPOINT_NOT_FOUND, f"git read-tree failed: {rc.get('stderr', '')[:200]}"
+            )
+        return True
+
+
+class ProxiedSandboxBackend(SandboxBackendProto):
+    """``SandboxBackend`` bridging a Stable Tier sandbox plugin in ``PluginHostSupervisor``."""
+
+    def __init__(self, *, supervisor: Any, info: SandboxBackendInfo) -> None:
+        self._supervisor = supervisor
+        self.backend_id = info.backend_id
+        self.info = info
+
+    async def create_session(
+        self,
+        thread_id: str,
+        workspace_root: str,
+        policy: SandboxPolicy,
+        config: dict[str, Any] | None = None,
+    ) -> ProxiedSandboxSession:
+        if hasattr(self._supervisor, "sandbox_session_create"):
+            raw = await self._supervisor.sandbox_session_create(
+                self.backend_id,
+                thread_id=thread_id,
+                workspace_root=workspace_root,
+                policy=policy,
+                config=config or {},
+            )
+        else:
+            payload = {
+                "backend_id": self.backend_id,
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "policy": policy,
+                "config": config or {},
+            }
+            plugin_id = self.info.plugin_id or ""
+            if hasattr(self._supervisor, "call") and callable(self._supervisor.call):
+                raw = self._supervisor.call("sandbox.session.create", payload)
+            elif hasattr(self._supervisor, "request") and callable(self._supervisor.request):
+                raw = self._supervisor.request(
+                    "sandbox.session.create", payload, plugin_id=plugin_id
+                )
+            else:
+                raise RpcError(
+                    PLUGIN_HOST_UNAVAILABLE,
+                    "PluginHostSupervisor does not expose sandbox_session_create/call/request",
+                )
+            if inspect.isawaitable(raw):
+                raw = await raw
+        data = dict(raw or {})
+        session_id = str(data.get("session_id") or _uid("sbx"))
+        state = data.get("state") or "ready"
+        workspace_handle = data.get("workspace_handle")
+        return ProxiedSandboxSession(
+            supervisor=self._supervisor,
+            info=self.info,
+            session_id=session_id,
+            thread_id=thread_id,
+            workspace_root=workspace_root,
+            policy=policy,
+            workspace_handle=workspace_handle,
+            state=state,
+            supports_apply_patch=data.get("supports_apply_patch"),
+            supports_grep=data.get("supports_grep"),
+            supports_glob=data.get("supports_glob"),
+        )

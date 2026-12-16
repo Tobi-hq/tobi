@@ -1,0 +1,319 @@
+/**
+ * JSON-RPC method map for config, providers, pricing, MCP, plugins,
+ * marketplace, themes, sandboxes, projects, worktrees, and diagnostics.
+ */
+import type { BillingMode } from './core';
+import type { ProjectContextBudgetResult, ProjectFolder, ProjectSummary } from './threads';
+import type {
+  DoctorResult,
+  McpServerRecord,
+  PluginReloadResult,
+  PricingCapabilitiesResult,
+  PricingGetResult,
+  PricingRefreshResult,
+  ProviderListResult,
+  ProviderModelsResult,
+  ProviderSetParams,
+} from './commands_providers';
+import type {
+  InstalledPluginInfo,
+  MarketplacePluginDetail,
+  MarketplacePluginSummary,
+  MarketplaceSource,
+  PluginCapability,
+  PluginInspectResult,
+  PluginSecretStatusEntry,
+  PluginThemeDefinition,
+  PluginTrustTier,
+  PluginUiActionResult,
+  PluginUiEntry,
+  PluginUiSlot,
+  PluginUiTokenResult,
+  PluginUiTree,
+  PluginUiViewDescriptor,
+  SandboxBackendInfo,
+  SandboxSessionStatus,
+  SlotConflict,
+} from './plugins';
+
+export interface PlatformRpcMethodMap {
+  'config.get': {
+    params: { key?: string; scope?: 'effective' | 'user' | 'workspace' };
+    result: Record<string, unknown>;
+  };
+  'config.set': {
+    params: { key: string; value: unknown; scope?: 'user' | 'workspace' };
+    result: { key: string; value: unknown; requires_new_thread: boolean };
+  };
+  'provider.list': { params: { workspace_root?: string }; result: ProviderListResult };
+  'provider.set': {
+    params: ProviderSetParams;
+    result: { saved: Record<string, unknown>; status: ProviderListResult };
+  };
+  'provider.remove': {
+    params: { name: string; remove_credential?: boolean; scope?: 'user' | 'workspace' | 'all'; workspace_root?: string };
+    result: { removed: boolean; status: ProviderListResult };
+  };
+  'provider.models': {
+    params: {
+      provider?: string;
+      protocol?: string;
+      api_base?: string;
+      api_key?: string;
+      workspace_root?: string;
+    };
+    result: ProviderModelsResult;
+  };
+  'pricing.get': {
+    params: {
+      model: string;
+      provider?: string;
+      auto_fetch?: boolean;
+      workspace_root?: string;
+      billing_mode?: BillingMode;
+    };
+    result: PricingGetResult;
+  };
+  'pricing.refresh': {
+    params: { model?: string; provider?: string; workspace_root?: string };
+    result: PricingRefreshResult;
+  };
+  'pricing.capabilities': {
+    params: { provider?: string; models: string[]; auto_fetch?: boolean };
+    result: PricingCapabilitiesResult;
+  };
+  'mcp.list': {
+    params: { thread_id?: string };
+    result: McpServerRecord[] | { servers: McpServerRecord[] };
+  };
+  'mcp.add': {
+    params: {
+      name: string;
+      transport: 'stdio' | 'http' | 'sse';
+      command?: string;
+      args?: string[];
+      url?: string;
+      env?: Record<string, string>;
+      scope?: 'user' | 'project';
+      workspace_root?: string;
+      enabled?: boolean;
+    };
+    result: {
+      name: string;
+      scope?: string;
+      requires_new_thread: boolean;
+      apply_hint?: string;
+      servers: McpServerRecord[];
+    };
+  };
+  'mcp.remove': {
+    params: { name: string; scope?: 'user' | 'project'; workspace_root?: string };
+    result: {
+      name: string;
+      removed: boolean;
+      requires_new_thread: boolean;
+      apply_hint?: string;
+      servers: McpServerRecord[];
+    };
+  };
+  'mcp.toggle': {
+    params: { name: string; enabled: boolean; scope?: 'user' | 'project'; workspace_root?: string };
+    result: {
+      name: string;
+      enabled: boolean;
+      requires_new_thread: boolean;
+      apply_hint?: string;
+      servers: McpServerRecord[];
+    };
+  };
+  'plugin.list': {
+    params: { thread_id?: string };
+    result: InstalledPluginInfo[] | { plugins: InstalledPluginInfo[]; requires_new_thread?: boolean };
+  };
+  'plugin.inspect': {
+    params: { local_path?: string; url?: string; commit?: string };
+    result: PluginInspectResult;
+  };
+  'plugin.install': {
+    params: {
+      plugin_id?: string;
+      source?: string;
+      version?: string;
+      url?: string;
+      local_path?: string;
+      accepted_permissions: boolean;
+    };
+    result: {
+      plugin_id: string;
+      version: string;
+      requires_new_thread: boolean;
+      plugin?: InstalledPluginInfo;
+    };
+  };
+  'plugin.uninstall': {
+    params: { plugin_id: string };
+    result: { uninstalled: boolean; plugin_id: string; requires_new_thread?: boolean };
+  };
+  'plugin.enable': {
+    params: { plugin_id: string };
+    result: { enabled: boolean; plugin_id: string; requires_new_thread: boolean };
+  };
+  'plugin.disable': {
+    params: { plugin_id: string };
+    result: { enabled: boolean; plugin_id: string; requires_new_thread: boolean };
+  };
+  'plugin.configure': {
+    params: { plugin_id: string; settings: Record<string, unknown> };
+    result: { plugin_id: string; settings: Record<string, unknown>; requires_new_thread?: boolean };
+  };
+  'plugin.secrets.set': {
+    params: { plugin_id: string; secrets: Record<string, string> };
+    result: { plugin_id: string; keys: string[]; ok?: boolean };
+  };
+  'plugin.secrets.delete': {
+    params: { plugin_id: string; keys: string[] };
+    result: { plugin_id: string; deleted: string[]; ok?: boolean };
+  };
+  'plugin.secrets.status': {
+    params: { plugin_id: string };
+    result: { plugin_id?: string; keys: PluginSecretStatusEntry[] };
+  };
+  'plugin.reload': { params: { plugins_dir?: string }; result: PluginReloadResult };
+  'marketplace.source.list': {
+    params: Record<string, never>;
+    result: { sources: MarketplaceSource[] };
+  };
+  'marketplace.source.add': {
+    params: { alias: string; url: string; branch?: string; enabled?: boolean };
+    result: { source: MarketplaceSource };
+  };
+  'marketplace.source.remove': {
+    params: { alias: string };
+    result: { removed: boolean; alias: string };
+  };
+  'marketplace.sync': {
+    params: { alias?: string };
+    result: { synced: MarketplaceSource[]; errors?: { alias: string; error: string }[] };
+  };
+  'marketplace.search': {
+    params: {
+      query?: string;
+      capability?: PluginCapability;
+      trust_tier?: PluginTrustTier;
+      source?: string;
+      limit?: number;
+      cursor?: string | null;
+    };
+    result: { plugins: MarketplacePluginSummary[]; next_cursor?: string | null; sources_count?: number };
+  };
+  'marketplace.detail': {
+    params: { plugin_id: string; source?: string; version?: string };
+    result: MarketplacePluginDetail;
+  };
+  'plugin.ui.list': {
+    params: { slot?: PluginUiSlot | string; slot_key?: string; thread_id?: string };
+    result: {
+      views: PluginUiViewDescriptor[];
+      entries?: PluginUiEntry[];
+      conflicts?: SlotConflict[];
+    };
+  };
+  'plugin.ui.render': {
+    params: { plugin_id: string; view_id: string; thread_id?: string; params?: Record<string, unknown> };
+    result: { tree: PluginUiTree; plugin_id?: string; view_id?: string };
+  };
+  'plugin.ui.action': {
+    params: {
+      plugin_id: string;
+      view_id: string;
+      action_id: string;
+      values?: Record<string, unknown>;
+      thread_id?: string;
+    };
+    result: PluginUiActionResult;
+  };
+  'plugin.ui.token': {
+    params: { plugin_id: string; view_id: string; thread_id?: string };
+    result: PluginUiTokenResult;
+  };
+  'theme.list': {
+    params: Record<string, never>;
+    result: { themes: PluginThemeDefinition[]; overrides?: Record<string, string> };
+  };
+  'theme.get': {
+    params: { theme_id: string };
+    result: { theme: PluginThemeDefinition; overrides?: Record<string, string> };
+  };
+  'theme.override': {
+    params: { tokens: Record<string, string>; plugin_id?: string; replace?: boolean };
+    result: { overrides: Record<string, string> };
+  };
+  'theme.clear_override': {
+    params: Record<string, never>;
+    result: { overrides: Record<string, string> };
+  };
+  'sandbox.backend.list': {
+    params: Record<string, never>;
+    result: { backends: SandboxBackendInfo[] };
+  };
+  'sandbox.session.status': {
+    params: { thread_id: string };
+    result: SandboxSessionStatus;
+  };
+  'sandbox.session.suspend': {
+    params: { thread_id: string };
+    result: SandboxSessionStatus & { suspended?: boolean };
+  };
+  'sandbox.session.resume': {
+    params: { thread_id: string };
+    result: SandboxSessionStatus & { resumed?: boolean };
+  };
+  'remote.info': { params: { thread_id?: string }; result: Record<string, unknown> };
+  'worktree.list': { params: { workspace_root?: string }; result: unknown[] | { worktrees: unknown[] } };
+  'worktree.create': {
+    params: { workspace_root: string; branch?: string; name?: string; thread_id?: string };
+    result: { worktree_id: string; path: string; branch: string };
+  };
+  'worktree.apply': {
+    params: { worktree_id: string; target_branch?: string; mode?: 'merge' | 'patch' };
+    result: { ok: boolean };
+  };
+  'worktree.remove': { params: { worktree_id: string; force?: boolean }; result: { ok: boolean } };
+  'doctor.check': { params: { fix?: boolean }; result: DoctorResult };
+  'project.list': {
+    params: Record<string, never>;
+    result: { projects: ProjectSummary[] };
+  };
+  'project.create': {
+    params: {
+      name?: string;
+      folders?: ProjectFolder[];
+      workspace_root?: string;
+      project_id?: string;
+      adopt_workspace_roots?: string[];
+    };
+    result: { project: ProjectSummary };
+  };
+  'project.update': {
+    params: {
+      project_id: string;
+      name?: string;
+      folders?: ProjectFolder[];
+      primary_path?: string;
+      adopt_workspace_roots?: string[];
+    };
+    result: { project: ProjectSummary };
+  };
+  'project.delete': {
+    params: { project_id: string };
+    result: { deleted: boolean };
+  };
+  'project.context_budget': {
+    params: {
+      project_id?: string;
+      folders?: Array<string | ProjectFolder>;
+      workspace_root?: string;
+    };
+    result: ProjectContextBudgetResult;
+  };
+}

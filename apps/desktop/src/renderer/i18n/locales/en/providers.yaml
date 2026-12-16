@@ -1,0 +1,104 @@
+# ---- providers (18) ----
+providers.sectionTitle: Providers
+providers.searchPlaceholder: Search providers…
+providers.searchEmpty: 'No providers match "{query}"'
+providers.setDefault: Set as default
+providers.remove: Remove
+providers.removeTitle: Remove provider
+providers.removeConfirm: Remove "{name}" from your configuration and delete its stored API key?
+providers.removePresetConfirm: Hide built-in provider "{name}" from your list? You can restore it anytime from "Add provider".
+providers.removePresetConfiguredConfirm: Remove "{name}" from your list, clear its configuration, and delete its stored API key? You can restore it anytime from "Add provider".
+providers.restorePresets: Restore hidden built-in providers
+providers.restored: Restored {name}.
+providers.save: Save
+providers.saved: Saved {name}.
+providers.savedDefault: Saved and set {name} as default.
+providers.removed: Removed {name}.
+providers.connectedModels: Connected — {count} model(s) discovered.
+providers.addModelPlaceholder: Enter model ID (e.g. deepseek-chat)
+providers.defaultModelUpdated: Default model set to {model}.
+
+# ---- modelEdit (76) ----
+modelEdit.title: Edit model
+modelEdit.editAction: Model settings
+modelEdit.modelId: Model ID
+modelEdit.copyId: Copy ID
+modelEdit.copied: Copied
+modelEdit.displayName: Model name
+modelEdit.groupName: Group name
+modelEdit.moreSettings: More settings
+modelEdit.modelType: Model type
+modelEdit.typeText: Text
+modelEdit.typeEmbedding: Embedding
+modelEdit.typeRerank: Rerank
+modelEdit.capabilities: Capabilities
+modelEdit.capReasoning: Reasoning
+modelEdit.capTools: Tools
+modelEdit.inputModalities: Input modalities
+modelEdit.modVision: Vision
+modelEdit.modAudio: Audio
+modelEdit.modVideo: Video
+modelEdit.capabilityHint: Overrides are saved per model. Enable only modalities supported by your provider.
+modelEdit.contextWindow: Context window
+modelEdit.maxInput: Max input tokens
+modelEdit.maxInputPlaceholder: e.g. 128000
+modelEdit.maxOutput: Max output tokens
+modelEdit.maxOutputPlaceholder: e.g. 16384
+modelEdit.reasoningEffort: Default reasoning effort
+modelEdit.effortDefault: Default
+modelEdit.effortOff: Off
+modelEdit.effortLow: Low
+modelEdit.effortMedium: Medium
+modelEdit.effortHigh: High
+modelEdit.effortMax: Max
+modelEdit.streaming: Streaming text output
+modelEdit.streamingHint: Stream tokens incrementally instead of waiting for the full response.
+modelEdit.currency: Currency
+modelEdit.pricingUnit: Pricing unit
+modelEdit.unit1M: 1M tokens
+modelEdit.unit1K: 1K tokens
+modelEdit.pricingHint: Leave cache prices blank to fall back to input price; enter 0 for free. USD per-token rates also sync to Tobi CostModel user overrides.
+modelEdit.tierTitle: Tier {index}
+modelEdit.tierFromZero: From 0 input tokens (inclusive)
+modelEdit.tierFromTokens: From input tokens (inclusive)
+modelEdit.inputPrice: Input price
+modelEdit.outputPrice: Output price
+modelEdit.cacheReadPrice: Cache read price
+modelEdit.cacheWritePrice: Cache write price
+modelEdit.useInputPrice: Use input price
+modelEdit.addTier: Add pricing tier
+modelEdit.removeTier: Remove tier
+modelEdit.resetDefaults: Reset defaults
+modelEdit.saved: Saved model settings for {model}.
+modelEdit.pricingSection: Model pricing
+modelEdit.syncPrice: Sync price
+modelEdit.syncingPrice: Syncing…
+modelEdit.useSyncedPrice: Use synced
+modelEdit.sourceCustom: Custom (priority)
+modelEdit.sourceSynced: Synced ({source})
+modelEdit.sourceUnsynced: Not synced
+modelEdit.syncedRef: "Synced catalog ({source}): In {input} · Out {output} · Cache {cache} / 1M"
+modelEdit.syncSuccess: Synced {count} models — matched price for this model.
+modelEdit.syncSuccessCustomKept: Synced {count} models — your custom price still takes priority.
+modelEdit.syncNoMatch: Synced {count} models, but no catalog entry matched this model.
+modelEdit.syncFailed: "Price sync failed: {error}"
+modelEdit.serverOutdated: Backend tobi-app-server needs restart to load the updated pricing RPC (relaunch Tobi Desktop).
+modelEdit.limitsSection: Context & token limits
+modelEdit.syncLimits: Sync specs
+modelEdit.useSyncedLimits: Use synced
+modelEdit.limitsSourceCustom: Custom (priority)
+modelEdit.limitsSourceAuto: Auto
+modelEdit.sourceLabelProvider: provider API
+modelEdit.sourceLabelCatalog: model catalog
+modelEdit.sourceLabelWellKnown: built-in specs
+modelEdit.syncedLimitsRef: "Synced specs ({source}): Context {context} · Max output {output}"
+modelEdit.syncLimitsMatched: Synced {count} models — matched specs for this model.
+modelEdit.capabilitiesSection: Types, capabilities & modalities
+modelEdit.syncCaps: Sync capabilities
+modelEdit.useSyncedCaps: Use synced
+modelEdit.capsSourceCustom: Custom (priority)
+modelEdit.capsSourceAuto: Heuristic
+modelEdit.sourceLabelModelsDev: models.dev
+modelEdit.sourceLabelOpenRouter: OpenRouter
+modelEdit.sourceLabelLiteLLM: LiteLLM
+modelEdit.syncCapsMatched: Synced {count} models — matched capabilities for this model.

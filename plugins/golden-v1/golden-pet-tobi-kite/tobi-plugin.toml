@@ -1,0 +1,65 @@
+[plugin]
+id = "tobi-golden/golden-pet-tobi-kite"
+name = "Golden Pet: Tobi Kite (黑耳鸢)"
+version = "1.0.0"
+description = "Animated Black-Eared Kite (黑耳鸢) companion pet reacting to sanitized tobi:activity pulses, with a workbench.side_panel control panel and keyed conversation.tool_call card."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.backend]
+entry = "golden_pet_tobi_kite.plugin:app"
+rpc_namespace = "ext.tobi-golden.golden-pet-tobi-kite"
+
+[[capabilities.frontend.webview_slots]]
+id = "kite-runway"
+slot = "conversation.composer.above"
+slot_mode = "list"
+order = 50
+title = "Tobi Kite (黑耳鸢)"
+icon = "flutter_dash"
+assets_dir = "ui_dist"
+entry_html = "index.html"
+
+[[capabilities.frontend.declarative_views]]
+id = "kite-controls"
+slot = "workbench.side_panel"
+slot_mode = "list"
+order = 60
+default_pinned = false
+title = "Tobi Kite Companion"
+icon = "pets"
+
+[[capabilities.frontend.declarative_views]]
+id = "golden-echo-tool-card"
+slot = "conversation.tool_call"
+slot_mode = "keyed"
+slot_key = "golden_echo"
+order = 50
+title = "Golden Echo Tool Card"
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = false
+rpc_read_thread = false
+rpc_write_thread = false
+kernel_in_process = false
+theme_override = false
+
+[settings.perch_mode]
+type = "string"
+title = "Perch Mode"
+description = "Default flight posture for the Black-Eared Kite companion."
+default = "soar"
+enum = ["soar", "perch", "compact"]
+
+[settings.show_telemetry_badge]
+type = "boolean"
+title = "Show KV Hit Rate Badge"
+description = "Display sanitized kv_hit_rate telemetry next to the companion."
+default = true

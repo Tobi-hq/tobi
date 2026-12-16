@@ -1,0 +1,677 @@
+"""Task, subagent, plugin, plugin UI, theme, marketplace, sandbox, and doctor RPC handlers."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from ...errors import (
+    TURN_ALREADY_RUNNING,
+    RpcError,
+    invalid_params,
+    plugin_not_found,
+    plugin_permission_denied,
+)
+
+
+class PluginMethodsMixin:
+    """RPC handlers for ``task.*``, ``subagent.*``, ``plugin.*``, and ``marketplace.*``."""
+
+    # ------------------------------------------------------------------
+    # §7.6 Background Tasks & Async Subagents (task.*, subagent.*)
+    # ------------------------------------------------------------------
+    async def _rpc_task_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        tid = params.get("thread_id")
+        include_finished = bool(params.get("include_finished", True))
+        return {
+            "tasks": self.task_manager.list_tasks(
+                thread_id=str(tid) if tid else None,
+                include_finished=include_finished,
+            )
+        }
+
+    async def _rpc_task_logs(self, params: dict[str, Any]) -> dict[str, Any]:
+        task_id = str(params.get("task_id") or "").strip()
+        if not task_id:
+            raise invalid_params("task_id is required")
+        tail_lines = int(params.get("tail_lines") or 100)
+        offset = (
+            int(params["offset"]) if "offset" in params and params["offset"] is not None else None
+        )
+        try:
+            return self.task_manager.read_logs(task_id, tail_lines=tail_lines, offset=offset)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from None
+
+    async def _rpc_task_send_input(self, params: dict[str, Any]) -> dict[str, Any]:
+        task_id = str(params.get("task_id") or "").strip()
+        if not task_id:
+            raise invalid_params("task_id is required")
+        text = str(params.get("input") or "")
+        try:
+            return await self.task_manager.send_input(task_id, text)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from None
+
+    async def _rpc_task_kill(self, params: dict[str, Any]) -> dict[str, Any]:
+        task_id = str(params.get("task_id") or "").strip()
+        if not task_id:
+            raise invalid_params("task_id is required")
+        try:
+            return await self.task_manager.kill_task(task_id)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from None
+
+    async def _rpc_subagent_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        tid = params.get("thread_id")
+        include_finished = bool(params.get("include_finished", True))
+        return {
+            "runs": self.subagent_manager.list_runs(
+                thread_id=str(tid) if tid else None,
+                include_finished=include_finished,
+            )
+        }
+
+    async def _rpc_subagent_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        run_id = str(params.get("run_id") or "").strip()
+        if not run_id:
+            raise invalid_params("run_id is required")
+        run = self.subagent_manager.get_run(run_id)
+        if run is None:
+            raise invalid_params(f"unknown run_id: {run_id}")
+        return {"run": run.to_dict()}
+
+    async def _rpc_subagent_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Cancel a running subagent run."""
+        run_id = str(params.get("run_id") or "").strip()
+        if not run_id:
+            raise invalid_params("run_id is required")
+        try:
+            return await self.subagent_manager.cancel_run(run_id)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from None
+
+    async def _rpc_subagent_send(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Send a follow-up message to an existing subagent's child thread."""
+        run_id = str(params.get("run_id") or "").strip()
+        if not run_id:
+            child_tid = str(params.get("child_thread_id") or "").strip()
+            if child_tid:
+                found = self.subagent_manager.get_run_by_child_thread(child_tid)
+                if found is not None:
+                    run_id = found.run_id
+        if not run_id:
+            raise invalid_params("run_id or child_thread_id is required")
+        message = str(params.get("message") or "").strip()
+        if not message:
+            raise invalid_params("message is required")
+        background = bool(params.get("background", True))
+        try:
+            return await self.subagent_manager.send_message(run_id, message, background=background)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from None
+
+    async def _rpc_swarm_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return roster members and recent messages for a parent thread's Swarm Board."""
+        thread_id = str(params.get("thread_id") or "").strip()
+        if not thread_id:
+            raise invalid_params("thread_id is required")
+        limit = int(params.get("message_limit") or 50)
+        return self.swarm_board.status(thread_id, message_limit=limit)
+
+    async def _rpc_swarm_post(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Post a message to the Swarm Message Board and optionally wake ``@mentions``."""
+        thread_id = str(params.get("thread_id") or "").strip()
+        if not thread_id:
+            raise invalid_params("thread_id is required")
+        text = str(params.get("text") or "").strip()
+        if not text:
+            raise invalid_params("text is required")
+        sender = str(params.get("sender") or "user").strip() or "user"
+        auto_wake = bool(params.get("auto_wake", True))
+        msg = self.swarm_board.post(
+            thread_id,
+            sender=sender,
+            text=text,
+            sender_thread_id=params.get("sender_thread_id"),
+            auto_wake=auto_wake,
+        )
+        return {"message": msg, "head_seq": msg["seq"]}
+
+    async def _rpc_swarm_messages(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Read Swarm Message Board posts after ``since_seq``."""
+        thread_id = str(params.get("thread_id") or "").strip()
+        if not thread_id:
+            raise invalid_params("thread_id is required")
+        since_seq = int(params.get("since_seq") or 0)
+        limit = int(params.get("limit") or 100)
+        return self.swarm_board.read(thread_id, since_seq=since_seq, limit=limit)
+
+    async def _rpc_plugin_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not self.plugin_scopes and not self.plugin_manager.initialized:
+            await self.plugin_manager.load_all()
+            self.plugin_scopes = list(self.plugin_manager.scopes)
+        await self._ensure_stable_plugins_loaded()
+
+        thread_id = params.get("thread_id")
+        thread_gen: tuple[int, int] | None = None
+        if thread_id:
+            st = self._require_thread(str(thread_id))
+            thread_gen = st.plugin_generation
+        cur_gen = (self.plugin_manager._generation, self._stable_generation)
+        requires_new_thread = thread_gen is not None and thread_gen != cur_gen
+
+        plugins_out: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+
+        for rec in self.marketplace.list_installed():
+            pid = str(rec.get("plugin_id") or "")
+            if not pid:
+                continue
+            seen_ids.add(pid)
+            loaded = pid in self.plugin_host._loaded_meta
+            settings_schema: dict[str, Any] = {}
+            secrets_schema: dict[str, Any] = {}
+            settings_vals: dict[str, Any] = {}
+            description = ""
+            try:
+                man = self.marketplace.get_installed_manifest(pid)
+                description = man.plugin.description
+                settings_schema = {k: v.model_dump() for k, v in man.settings.items()}
+                secrets_schema = {k: v.model_dump() for k, v in man.secrets.items()}
+                settings_vals = self.marketplace.get_plugin_settings(pid, manifest=man)
+            except Exception:  # noqa: BLE001
+                pass
+            plugins_out.append(
+                {
+                    "plugin_id": pid,
+                    "name": rec.get("name") or pid,
+                    "version": rec.get("version") or "0.0.0",
+                    "description": description,
+                    "tier": rec.get("tier") or "stable",
+                    "plugin_api": rec.get("plugin_api") or "1",
+                    "enabled": bool(rec.get("enabled", True)),
+                    "trust_tier": rec.get("trust_tier") or "community",
+                    "source": rec.get("source") or "",
+                    "install_path": str(rec.get("install_path") or ""),
+                    "capabilities": list(rec.get("capabilities") or []),
+                    "permissions": dict(rec.get("permissions") or {}),
+                    "settings": settings_vals,
+                    "settings_schema": settings_schema,
+                    "secrets_schema": secrets_schema,
+                    "loaded": loaded,
+                    "health": {
+                        "ok": loaded or not rec.get("enabled", True),
+                        "host_running": self.plugin_host.is_running,
+                    },
+                    "requires_new_thread": requires_new_thread,
+                }
+            )
+
+        # Include directly loaded Stable Tier plugins (if not in registry.json)
+        for pid, spec in self.plugin_host._loaded_specs.items():
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            plugins_out.append(
+                {
+                    "plugin_id": pid,
+                    "name": pid,
+                    "version": str((spec.manifest.get("plugin") or {}).get("version") or "0.0.0"),
+                    "tier": "stable",
+                    "plugin_api": "1",
+                    "enabled": True,
+                    "capabilities": [],
+                    "permissions": dict(spec.permissions or {}),
+                    "loaded": True,
+                    "health": {"ok": True, "host_running": self.plugin_host.is_running},
+                    "requires_new_thread": requires_new_thread,
+                }
+            )
+
+        # Include Kernel Tier PluginScope entries
+        for s in self.plugin_scopes:
+            h = s.health()
+            plugins_out.append(
+                {
+                    **h,
+                    "plugin_id": h.get("plugin"),
+                    "tier": "kernel",
+                    "plugin_api": "kernel",
+                    "enabled": True,
+                    "requires_new_thread": requires_new_thread,
+                }
+            )
+
+        return {
+            "plugins": plugins_out,
+            "host": self.plugin_host.health(),
+            "requires_new_thread": requires_new_thread,
+        }
+
+    async def _rpc_plugin_inspect(self, params: dict[str, Any]) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self.marketplace.inspect,
+            local_path=params.get("local_path"),
+            url=params.get("url"),
+            commit=params.get("commit"),
+        )
+
+    async def _rpc_plugin_install(self, params: dict[str, Any]) -> dict[str, Any]:
+        res = await asyncio.to_thread(
+            self.marketplace.install,
+            plugin_id=params.get("plugin_id"),
+            source=params.get("source"),
+            version=params.get("version"),
+            url=params.get("url"),
+            local_path=params.get("local_path"),
+            accepted_permissions=bool(params.get("accepted_permissions", False)),
+            commit=params.get("commit"),
+        )
+        if res.get("tier") == "kernel":
+            await self.plugin_manager.reload_all()
+            self.plugin_scopes = list(self.plugin_manager.scopes)
+        else:
+            await self._sync_stable_plugins(force_reload=True)
+        return res
+
+    async def _rpc_plugin_uninstall(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        if self.plugin_host.is_running and plugin_id in self.plugin_host._loaded_specs:
+            try:
+                await self.plugin_host.unload_plugin(plugin_id)
+            except Exception:  # noqa: BLE001
+                pass
+        self.sandbox_registry.unregister_plugin(plugin_id)
+        res = await asyncio.to_thread(self.marketplace.uninstall, plugin_id)
+        if self.plugin_host.is_running:
+            await self._sync_stable_plugins(force_reload=True)
+        else:
+            self._sync_themes()
+            self._sync_slots()
+            self._stable_generation += 1
+        return res
+
+    async def _rpc_plugin_enable(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        res = await asyncio.to_thread(self.marketplace.enable, plugin_id)
+        await self._sync_stable_plugins(force_reload=True)
+        return res
+
+    async def _rpc_plugin_disable(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        self.sandbox_registry.unregister_plugin(plugin_id)
+        res = await asyncio.to_thread(self.marketplace.disable, plugin_id)
+        await self._sync_stable_plugins(force_reload=True)
+        return res
+
+    async def _rpc_plugin_configure(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        settings = params.get("settings")
+        if not isinstance(settings, dict):
+            raise invalid_params("settings must be a JSON object")
+        res = await asyncio.to_thread(self.marketplace.configure, plugin_id, settings)
+        if self.plugin_host.is_running and plugin_id in self.plugin_host._loaded_specs:
+            await self.plugin_host.configure_plugin(plugin_id, res["settings"])
+        return res
+
+    async def _rpc_plugin_secrets_set(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        secrets = params.get("secrets")
+        if not isinstance(secrets, dict):
+            raise invalid_params("secrets must be a JSON object")
+        manifest = self.marketplace.get_installed_manifest(plugin_id)
+        updated = self.secret_store.set_secrets(
+            plugin_id,
+            secrets,
+            declared_keys=list(manifest.secrets.keys()),
+        )
+        if self.plugin_host.is_running or any(
+            r.get("plugin_id") == plugin_id and r.get("enabled", True)
+            for r in self.marketplace.list_installed()
+        ):
+            await self._sync_stable_plugins(force_reload=True)
+        return {"plugin_id": plugin_id, "updated_keys": updated}
+
+    async def _rpc_plugin_secrets_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        keys = params.get("keys")
+        if not isinstance(keys, list):
+            raise invalid_params("keys must be a list of strings")
+        self.marketplace.get_installed_manifest(plugin_id)
+        removed = self.secret_store.delete_secrets(plugin_id, [str(k) for k in keys])
+        if self.plugin_host.is_running:
+            await self._sync_stable_plugins(force_reload=True)
+        return {"plugin_id": plugin_id, "removed_keys": removed}
+
+    async def _rpc_plugin_secrets_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        manifest = self.marketplace.get_installed_manifest(plugin_id)
+        return self.secret_store.status(plugin_id, declared_secrets=manifest.secrets)
+
+    async def _rpc_plugin_reload(self, params: dict[str, Any]) -> dict[str, Any]:
+        kernel_res = await self.plugin_manager.reload_all(extra_dir=params.get("plugins_dir"))
+        self.plugin_scopes = list(self.plugin_manager.scopes)
+        stable_res = await self._sync_stable_plugins(force_reload=True)
+        return {
+            **kernel_res,
+            "stable": stable_res,
+            "requires_new_thread": True,
+        }
+
+    # ------------------------------------------------------------------
+    # §8.3 Frontend UI RPCs (plugin.ui.*)
+    # ------------------------------------------------------------------
+    async def _rpc_plugin_ui_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        await self._ensure_stable_plugins_loaded()
+        self._sync_slots()
+        slot_res = self.slot_registry.list_entries(
+            slot=params.get("slot"),
+            slot_key=params.get("slot_key"),
+            include_suppressed=bool(params.get("include_suppressed", False)),
+        )
+        entries = list(slot_res.get("entries") or [])
+        conflicts = list(slot_res.get("conflicts") or [])
+        views: list[dict[str, Any]] = []
+        for entry in entries:
+            v: dict[str, Any] = {
+                "plugin_id": entry["plugin_id"],
+                "view_id": entry["view_id"],
+                "slot": entry.get("raw_slot") or entry["canonical_slot"],
+                "canonical_slot": entry["canonical_slot"],
+                "raw_slot": entry.get("raw_slot") or entry["canonical_slot"],
+                "slot_mode": entry.get("slot_mode", "list"),
+                "slot_key": entry.get("slot_key"),
+                "order": entry.get("order", 100),
+                "title": entry.get("title") or entry["view_id"],
+                "icon": entry.get("icon"),
+                "kind": entry.get("kind", "declarative"),
+                "default_pinned": bool(entry.get("default_pinned", False)),
+                "settings_group": entry.get("settings_group", "plugins"),
+                "has_action_handler": bool(entry.get("has_action_handler", False)),
+            }
+            if entry.get("entry_html") is not None:
+                v["entry_html"] = entry["entry_html"]
+            views.append(v)
+
+        return {
+            "views": views,
+            "entries": entries,
+            "conflicts": conflicts,
+        }
+
+    async def _rpc_plugin_ui_render(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        view_id = str(params.get("view_id") or "").strip()
+        if not plugin_id or not view_id:
+            raise invalid_params("plugin_id and view_id are required")
+        await self._ensure_stable_plugins_loaded()
+        tid = params.get("thread_id")
+        ws = self._require_thread(str(tid)).workspace_root if tid else self.default_workspace
+        return await self.plugin_host.render_ui(
+            plugin_id, view_id, thread_id=tid, workspace_root=ws
+        )
+
+    async def _rpc_plugin_ui_action(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        view_id = str(params.get("view_id") or "").strip()
+        action_id = str(params.get("action_id") or "").strip()
+        if not plugin_id or not view_id or not action_id:
+            raise invalid_params("plugin_id, view_id, and action_id are required")
+        await self._ensure_stable_plugins_loaded()
+        tid = params.get("thread_id")
+        ws = self._require_thread(str(tid)).workspace_root if tid else self.default_workspace
+        values = params.get("values") if isinstance(params.get("values"), dict) else {}
+        return await self.plugin_host.ui_action(
+            plugin_id,
+            view_id,
+            action_id,
+            values=values,
+            thread_id=tid,
+            workspace_root=ws,
+        )
+
+    async def _rpc_plugin_ui_token(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        view_id = str(params.get("view_id") or "").strip()
+        if not plugin_id or not view_id:
+            raise invalid_params("plugin_id and view_id are required")
+        if "/" not in plugin_id:
+            raise invalid_params(f"invalid plugin_id: {plugin_id!r}")
+
+        manifest = None
+        spec = self.plugin_host._loaded_specs.get(plugin_id)
+        if spec is not None:
+            from ...plugins.manifest import load_manifest
+
+            manifest = load_manifest(spec.plugin_dir)
+        else:
+            rec = next(
+                (r for r in self.marketplace.list_installed() if r.get("plugin_id") == plugin_id),
+                None,
+            )
+            if rec is None:
+                raise plugin_not_found(plugin_id)
+            if not rec.get("enabled", True):
+                raise plugin_permission_denied(f"Plugin {plugin_id!r} is disabled")
+            manifest = self.marketplace.get_installed_manifest(plugin_id)
+
+        fe = manifest.capabilities.frontend if manifest else None
+        slot_spec = (
+            next((wv for wv in fe.webview_slots if wv.id == view_id), None)
+            if fe is not None
+            else None
+        )
+        if slot_spec is None:
+            raise invalid_params(f"Unknown webview slot {view_id!r} for plugin {plugin_id!r}")
+
+        minted = self.plugin_ui_tokens.mint(plugin_id, view_id, thread_id=params.get("thread_id"))
+        pub, short_name = plugin_id.split("/", 1)
+        entry_html = slot_spec.entry_html or "index.html"
+        url = f"/plugin-ui/{pub}/{short_name}/{view_id}/{entry_html}?token={minted['token']}"
+        return {
+            **minted,
+            "url": url,
+            "entry_html": entry_html,
+            "slot": slot_spec.slot,
+            "title": slot_spec.title or slot_spec.id,
+            "default_pinned": bool(getattr(slot_spec, "default_pinned", False)),
+            "settings_group": getattr(slot_spec, "settings_group", "plugins"),
+        }
+
+    # ------------------------------------------------------------------
+    # §8.3b Theme Plugin RPCs (theme.*)
+    # ------------------------------------------------------------------
+    async def _rpc_theme_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._sync_themes()
+        themes = self.theme_registry.list_themes()
+        appearance = params.get("appearance")
+        if appearance in ("light", "dark"):
+            themes = [t for t in themes if t.get("appearance") == appearance]
+        return {
+            "themes": themes,
+            "overrides": self.theme_registry.get_overrides(),
+        }
+
+    async def _rpc_theme_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        theme_id = str(params.get("theme_id") or "").strip()
+        if not theme_id:
+            raise invalid_params("theme_id is required")
+        self._sync_themes()
+        return self.theme_registry.get_theme(theme_id)
+
+    async def _rpc_theme_override(self, params: dict[str, Any]) -> dict[str, Any]:
+        if params.get("clear"):
+            self.theme_registry.clear_overrides()
+            return {"cleared": True, "overrides": {}}
+
+        tokens = params.get("tokens")
+        if not isinstance(tokens, dict):
+            raise invalid_params("tokens must be a JSON object")
+
+        plugin_id = params.get("plugin_id")
+        has_permission = True
+        if plugin_id is not None:
+            pid = str(plugin_id).strip()
+            spec = self.plugin_host._loaded_specs.get(pid)
+            if spec is not None:
+                has_permission = bool((spec.permissions or {}).get("theme_override", False))
+            else:
+                rec = next(
+                    (r for r in self.marketplace.list_installed() if r.get("plugin_id") == pid),
+                    None,
+                )
+                if rec is None:
+                    raise plugin_not_found(pid)
+                if not rec.get("enabled", True):
+                    raise plugin_permission_denied(f"Plugin {pid!r} is disabled")
+                man = self.marketplace.get_installed_manifest(pid)
+                has_permission = bool(man.permissions.theme_override)
+            plugin_id = pid
+
+        overrides = self.theme_registry.set_override(
+            tokens,
+            plugin_id=plugin_id,
+            has_permission=has_permission,
+            replace=bool(params.get("replace", False)),
+        )
+        tid = params.get("thread_id")
+        if tid and str(tid) in self.threads:
+            self._emit(
+                str(tid),
+                "theme.overridden",
+                {"overrides": overrides, "plugin_id": plugin_id},
+            )
+        return {"overrides": overrides, "plugin_id": plugin_id}
+
+    async def _rpc_theme_clear_override(self, params: dict[str, Any]) -> dict[str, Any]:
+        self.theme_registry.clear_overrides()
+        tid = params.get("thread_id")
+        if tid and str(tid) in self.threads:
+            self._emit(
+                str(tid),
+                "theme.overridden",
+                {"overrides": {}, "plugin_id": None, "cleared": True},
+            )
+        return {"cleared": True, "overrides": {}}
+
+    # ------------------------------------------------------------------
+    # §8.1 Marketplace RPCs (marketplace.*)
+    # ------------------------------------------------------------------
+    async def _rpc_marketplace_source_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.marketplace.source_list()
+
+    async def _rpc_marketplace_source_add(self, params: dict[str, Any]) -> dict[str, Any]:
+        alias = str(params.get("alias") or "").strip()
+        url = str(params.get("url") or "").strip()
+        if not alias or not url:
+            raise invalid_params("alias and url are required")
+        return await asyncio.to_thread(
+            self.marketplace.source_add,
+            alias,
+            url,
+            branch=str(params.get("branch") or "main"),
+            enabled=bool(params.get("enabled", True)),
+            sync=bool(params.get("sync", True)),
+        )
+
+    async def _rpc_marketplace_source_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        alias = str(params.get("alias") or "").strip()
+        if not alias:
+            raise invalid_params("alias is required")
+        return self.marketplace.source_remove(alias)
+
+    async def _rpc_marketplace_sync(self, params: dict[str, Any]) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self.marketplace.sync,
+            alias=params.get("alias"),
+        )
+
+    async def _rpc_marketplace_search(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.marketplace.search(
+            query=params.get("query"),
+            capability=params.get("capability"),
+            trust_tier=params.get("trust_tier"),
+            source=params.get("source"),
+            limit=int(params.get("limit", 50)),
+            cursor=params.get("cursor"),
+        )
+
+    async def _rpc_marketplace_detail(self, params: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(params.get("plugin_id") or "").strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id is required")
+        return self.marketplace.detail(
+            plugin_id,
+            source=params.get("source"),
+            version=params.get("version"),
+        )
+
+    # ------------------------------------------------------------------
+    # §8.4 Sandbox Backend & Session RPCs (sandbox.*)
+    # ------------------------------------------------------------------
+    async def _rpc_sandbox_backend_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        await self._ensure_stable_plugins_loaded()
+        return {"backends": [b.model_dump() for b in self.sandbox_registry.list_backends()]}
+
+    async def _rpc_sandbox_session_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        status = await st.sandbox_session.status()
+        return status.model_dump() if hasattr(status, "model_dump") else dict(status)
+
+    async def _rpc_sandbox_session_suspend(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.active_turn_id is not None:
+            raise RpcError(
+                TURN_ALREADY_RUNNING,
+                "Cannot suspend sandbox session while a Turn is actively running",
+            )
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        status = await st.sandbox_session.suspend()
+        return status.model_dump() if hasattr(status, "model_dump") else dict(status)
+
+    async def _rpc_sandbox_session_resume(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        status = await st.sandbox_session.resume()
+        return status.model_dump() if hasattr(status, "model_dump") else dict(status)
+
+    async def _rpc_remote_info(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...transport.http_ws import read_server_info
+
+        info = read_server_info() or {}
+        token = info.get("token")
+        masked = (token[:4] + "…" + token[-4:]) if token else None
+        url = info.get("url") or ""
+        active = bool(url and token)
+        return {
+            "active": active,
+            "url": url,
+            "pairing_token_masked": masked,
+            "has_token": bool(token),
+            "attach_command": f"tobi attach {params.get('thread_id', '<thread_id>')}",
+            "qr_payload": url,
+        }
+
+    async def _rpc_doctor_check(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...doctor import run_doctor
+
+        return run_doctor()

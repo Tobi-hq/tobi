@@ -1,0 +1,1347 @@
+"""First-class child-thread subagent manager with live streaming and Swarm integration.
+
+Every subagent spawns as a real ``ThreadState`` registered in ``ServerKernel.threads``
+and persisted in ``SessionStore`` with ``parent_thread_id`` linkage. It executes
+through the real hardened ``AgentLoop`` (with live ``item.delta``, reasoning,
+tool calls, compaction, and approval bubbling) while preserving strict isolation
+and recursion invariants:
+  * Child registries never expose the ``subagent`` tool (no unbounded recursion).
+  * If parent ``sandbox_policy == "read-only"``, child profiles strip mutating
+    tools (``apply_patch``, ``shell``) cleanly.
+  * Parent ``static_prefix``, ``frozen_toolset_digest``, and ledger remain untouched.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from tobi_core.types import TokenUsage, TurnMeta
+
+from ..paths import tobi_home
+from ..sandbox.subproc import run_sync
+from ..tools.core import ToolResult
+from ..tools.registry import ToolSpec, _obj_schema
+
+SUBAGENT_RESULT_INLINE_CHARS = 6_000
+
+_DEFAULT_PROFILE_TOOLS: dict[str, tuple[str, list[str] | None]] = {
+    "explore": (
+        "Read-only exploration / research subagent.",
+        ["read_file", "grep", "glob", "archive", "read_conversation"],
+    ),
+    "edit": (
+        "Scoped editing subagent with read/patch/search tools.",
+        ["read_file", "apply_patch", "grep", "glob", "archive", "read_conversation"],
+    ),
+    "default": (
+        "General-purpose isolated subagent run.",
+        ["read_file", "apply_patch", "grep", "glob", "archive", "read_conversation", "shell"],
+    ),
+}
+
+DEFAULT_SUBAGENT_MAX_STEPS = 12
+DEFAULT_SUBAGENT_TIMEOUT_S = 90.0
+DEFAULT_SUBAGENT_MAX_TOKENS = 4096
+DEFAULT_SUBAGENT_TEMPERATURE = 0.2
+
+_SLUG_RE = re.compile(r"[^a-z0-9_-]+")
+
+
+def _resolve_subagent_config(workspace_root: str | None = None) -> dict[str, Any]:
+    """Load ``[agent.subagents]`` overrides from ``config.toml`` with safe defaults."""
+    try:
+        from ..providers import load_config
+
+        cfg = load_config(workspace_root=workspace_root, scope="effective")
+    except Exception:  # noqa: BLE001
+        cfg = {}
+    agent_cfg = cfg.get("agent") if isinstance(cfg.get("agent"), dict) else {}
+    sub_cfg = agent_cfg.get("subagents") if isinstance(agent_cfg.get("subagents"), dict) else {}
+
+    raw_steps = sub_cfg.get("max_steps")
+    max_steps = (
+        max(1, int(raw_steps))
+        if isinstance(raw_steps, (int, float))
+        and not isinstance(raw_steps, bool)
+        and int(raw_steps) >= 1
+        else DEFAULT_SUBAGENT_MAX_STEPS
+    )
+
+    raw_timeout = sub_cfg.get("timeout_s")
+    timeout_s = (
+        max(1.0, float(raw_timeout))
+        if isinstance(raw_timeout, (int, float))
+        and not isinstance(raw_timeout, bool)
+        and float(raw_timeout) > 0
+        else DEFAULT_SUBAGENT_TIMEOUT_S
+    )
+
+    raw_max_tokens = sub_cfg.get("max_tokens")
+    max_tokens = (
+        max(1, int(raw_max_tokens))
+        if isinstance(raw_max_tokens, (int, float))
+        and not isinstance(raw_max_tokens, bool)
+        and int(raw_max_tokens) >= 1
+        else DEFAULT_SUBAGENT_MAX_TOKENS
+    )
+
+    raw_temp = sub_cfg.get("temperature")
+    if raw_temp is None:
+        raw_temp = agent_cfg.get("temperature")
+    temperature = (
+        float(raw_temp)
+        if isinstance(raw_temp, (int, float)) and not isinstance(raw_temp, bool)
+        else DEFAULT_SUBAGENT_TEMPERATURE
+    )
+
+    return {
+        "max_steps": max_steps,
+        "timeout_s": timeout_s,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+    }
+
+
+def _subagent_uid() -> str:
+    return f"sub_{uuid.uuid4().hex[:12]}"
+
+
+def _slugify_handle(raw: str) -> str:
+    """Normalize an arbitrary role/name into a clean lowercase ``@handle``."""
+    cleaned = _SLUG_RE.sub("-", (raw or "").strip().lower()).strip("-_")
+    if not cleaned:
+        cleaned = "subagent"
+    return cleaned[:28]
+
+
+def _create_child_worktree(parent_workspace: str, run_id: str) -> tuple[str, str, str | None]:
+    """Create a detached Git worktree capturing uncommitted tracked edits when supported."""
+    probe = run_sync(
+        ["git", "-C", parent_workspace, "rev-parse", "--is-inside-work-tree"],
+        cwd=parent_workspace,
+        timeout=5.0,
+    )
+    if probe.returncode != 0 or probe.stdout.strip().lower() != "true":
+        return parent_workspace, "inherit", None
+    wt_root = tobi_home() / "worktrees" / f"subagent_{run_id}"
+    wt_root.parent.mkdir(parents=True, exist_ok=True)
+    stash_probe = run_sync(
+        ["git", "-C", parent_workspace, "stash", "create"],
+        cwd=parent_workspace,
+        timeout=5.0,
+    )
+    stash_sha = stash_probe.stdout.strip() if stash_probe.returncode == 0 else ""
+    base_ref = stash_sha or "HEAD"
+    res = run_sync(
+        ["git", "-C", parent_workspace, "worktree", "add", "--detach", str(wt_root), base_ref],
+        cwd=parent_workspace,
+        timeout=15.0,
+    )
+    if base_ref != "HEAD" and (res.returncode != 0 or not wt_root.exists()):
+        res = run_sync(
+            ["git", "-C", parent_workspace, "worktree", "add", "--detach", str(wt_root), "HEAD"],
+            cwd=parent_workspace,
+            timeout=15.0,
+        )
+    if res.returncode != 0 or not wt_root.exists():
+        return parent_workspace, "inherit", None
+    return str(wt_root.resolve()), "worktree", str(wt_root.resolve())
+
+
+def _remove_child_worktree(parent_workspace: str, worktree_path: str | None) -> bool:
+    """Safely remove a Tobi-managed child worktree directory and prune Git metadata."""
+    if not worktree_path:
+        return False
+    try:
+        wt_base = (tobi_home() / "worktrees").resolve()
+        cand = Path(worktree_path).resolve()
+        if cand == wt_base:
+            return False
+        cand.relative_to(wt_base)
+    except (OSError, ValueError):
+        return False
+
+    run_sync(
+        ["git", "-C", parent_workspace, "worktree", "remove", "--force", str(cand)],
+        cwd=parent_workspace,
+        timeout=15.0,
+    )
+    run_sync(
+        ["git", "-C", parent_workspace, "worktree", "prune"],
+        cwd=parent_workspace,
+        timeout=10.0,
+    )
+    if cand.exists():
+        shutil.rmtree(cand, ignore_errors=True)
+    return not cand.exists()
+
+
+@dataclass
+class SubagentRunState:
+    """Live runtime and persisted state for a subagent child-thread run."""
+
+    run_id: str
+    thread_id: str
+    profile: str
+    role: str
+    goal: str
+    name: str = ""
+    child_thread_id: str = ""
+    status: str = "running"  # running | completed | failed | cancelled
+    workspace_mode: str = "inherit"  # inherit | worktree
+    worktree_path: str | None = None
+    result_text: str = ""
+    error: str | None = None
+    tool_calls_count: int = 0
+    turns_count: int = 1
+    current_tool: str | None = None
+    pending_approvals_count: int = 0
+    accepts_messages: bool = True
+    model: str = ""
+    started_at: float = field(default_factory=time.time)
+    started_mono: float = field(default_factory=time.monotonic)
+    ended_at: float | None = None
+    ended_mono: float | None = None
+    allowed_tools: list[str] = field(default_factory=list)
+    _task: asyncio.Task[Any] | None = None
+    _unsub: Callable[[], None] | None = None
+    _explicit_turn_finish: bool = False
+    done_event: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def duration_s(self) -> float:
+        """Return elapsed wall-clock seconds for this run."""
+        end = self.ended_mono if self.ended_mono is not None else time.monotonic()
+        return round(max(0.0, end - self.started_mono), 3)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize run state into a JSON-RPC-safe dictionary."""
+        return {
+            "run_id": self.run_id,
+            "thread_id": self.thread_id,
+            "parent_thread_id": self.thread_id,
+            "child_thread_id": self.child_thread_id,
+            "name": self.name or _slugify_handle(self.role or self.profile),
+            "profile": self.profile,
+            "role": self.role,
+            "goal": self.goal,
+            "status": self.status,
+            "workspace_mode": self.workspace_mode,
+            "worktree_path": self.worktree_path,
+            "worktree_exists": bool(self.worktree_path and Path(self.worktree_path).exists()),
+            "result_text": self.result_text,
+            "error": self.error,
+            "tool_calls_count": self.tool_calls_count,
+            "turns_count": self.turns_count,
+            "current_tool": self.current_tool,
+            "pending_approvals_count": self.pending_approvals_count,
+            "accepts_messages": self.accepts_messages,
+            "model": self.model,
+            "allowed_tools": list(self.allowed_tools),
+            "started_at": self.started_at,
+            "ended_at": self.ended_at,
+            "duration_s": self.duration_s(),
+        }
+
+    def to_meta(self) -> dict[str, Any]:
+        """Return compact metadata attached to ``_thread_snapshot``."""
+        return {
+            "run_id": self.run_id,
+            "name": self.name or _slugify_handle(self.role or self.profile),
+            "role": self.role,
+            "profile": self.profile,
+            "status": self.status,
+            "workspace_mode": self.workspace_mode,
+            "worktree_path": self.worktree_path,
+        }
+
+
+class SubagentManager:
+    """Spawns, tracks, and resumes first-class child-thread subagent runs."""
+
+    def __init__(
+        self,
+        *,
+        kernel: Any,
+        on_update: Callable[[str, dict[str, Any]], Any] | None = None,
+    ) -> None:
+        self.kernel = kernel
+        self._runs: dict[str, SubagentRunState] = {}
+        self._on_update = on_update
+
+    def _notify(self, run: SubagentRunState) -> None:
+        if self._on_update is None:
+            return
+        try:
+            res = self._on_update(run.thread_id, run.to_dict())
+            if asyncio.iscoroutine(res):
+                asyncio.create_task(res)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _allocate_name(self, parent_thread_id: str, raw_name: str) -> str:
+        """Allocate a unique lowercase ``@handle`` within ``parent_thread_id``."""
+        base = _slugify_handle(raw_name)
+        if base in {"all", "coordinator", "user"}:
+            base = f"worker-{base}"
+        used: set[str] = set()
+        for r in self._runs.values():
+            if r.thread_id == parent_thread_id and r.name:
+                used.add(r.name.lower())
+        store = getattr(self.kernel, "store", None)
+        if store is not None and hasattr(store, "list_subagent_runs"):
+            try:
+                for row in store.list_subagent_runs(parent_thread_id, include_finished=True):
+                    n = str(row.get("name") or "").strip().lower()
+                    if n:
+                        used.add(n)
+            except Exception:  # noqa: BLE001
+                pass
+        if base not in used:
+            return base
+        idx = 2
+        while f"{base}-{idx}" in used:
+            idx += 1
+        return f"{base}-{idx}"
+
+    def _resolve_profile(self, parent: Any, profile: str) -> tuple[str, list[str]]:
+        prof_name = (profile or "explore").strip().lower()
+        allowed: list[str] | None = None
+
+        # Check loaded SubagentPlugin registry first if available.
+        for scope in getattr(self.kernel, "plugin_scopes", []) or []:
+            reg = getattr(scope, "registry", None) or getattr(scope, "subagent_registry", None)
+            if reg is not None and hasattr(reg, "get"):
+                try:
+                    p = reg.get(prof_name)
+                    tools = list(getattr(p, "allowed_tools", []) or [])
+                    if tools:
+                        allowed = tools
+                        break
+                except KeyError:
+                    pass
+
+        if allowed is None:
+            _, default_tools = _DEFAULT_PROFILE_TOOLS.get(
+                prof_name, _DEFAULT_PROFILE_TOOLS["explore"]
+            )
+            allowed = list(default_tools or [])
+
+        # Enforce read-only sandbox ceiling & prevent subagent recursion.
+        if getattr(parent, "sandbox_policy", "workspace-write") == "read-only":
+            allowed = [t for t in allowed if t not in {"apply_patch", "shell"}]
+        allowed = [t for t in allowed if t != "subagent"]
+        for board_tool in ("board_post", "board_read"):
+            if board_tool not in allowed:
+                allowed.append(board_tool)
+        return prof_name, allowed
+
+    def build_board_tools(
+        self,
+        *,
+        parent_thread_id: str,
+        sender_name: str,
+        child_thread_id: str,
+    ) -> list[ToolSpec]:
+        """Build ``board_post`` and ``board_read`` tools bound to a child subagent."""
+
+        def _h_board_post(text: str) -> ToolResult:
+            board = getattr(self.kernel, "swarm_board", None)
+            if board is None:
+                return ToolResult(
+                    ok=False,
+                    error="swarm board unavailable",
+                    exit_code=1,
+                    tool_name="board_post",
+                )
+            clean = str(text or "").strip()
+            if not clean:
+                return ToolResult(
+                    ok=False,
+                    error="text is required for board_post",
+                    exit_code=2,
+                    tool_name="board_post",
+                )
+            msg = board.post(
+                parent_thread_id,
+                sender=sender_name,
+                text=clean,
+                sender_thread_id=child_thread_id,
+            )
+            return ToolResult(
+                ok=True,
+                output=json.dumps({"ok": True, "message": msg}, ensure_ascii=False),
+                tool_name="board_post",
+            )
+
+        def _h_board_read(since_seq: int = 0, limit: int = 50) -> ToolResult:
+            board = getattr(self.kernel, "swarm_board", None)
+            if board is None:
+                return ToolResult(
+                    ok=False,
+                    error="swarm board unavailable",
+                    exit_code=1,
+                    tool_name="board_read",
+                )
+            data = board.read(
+                parent_thread_id,
+                since_seq=int(since_seq or 0),
+                limit=int(limit or 50),
+            )
+            return ToolResult(
+                ok=True,
+                output=json.dumps(data, ensure_ascii=False),
+                tool_name="board_read",
+            )
+
+        return [
+            ToolSpec(
+                name="board_post",
+                description=(
+                    "Post a message to the shared Swarm Message Board to report findings, "
+                    "coordinate with peers via @name, or notify @coordinator."
+                ),
+                input_schema=_obj_schema({"text": {"type": "string"}}, ["text"]),
+                handler=_h_board_post,
+            ),
+            ToolSpec(
+                name="board_read",
+                description="Read recent messages from the shared Swarm Message Board.",
+                input_schema=_obj_schema(
+                    {
+                        "since_seq": {"type": "integer"},
+                        "limit": {"type": "integer"},
+                    },
+                    [],
+                ),
+                handler=_h_board_read,
+            ),
+        ]
+
+    def _attach_child_listener(self, child_thread_id: str, run: SubagentRunState) -> None:
+        """Subscribe to child thread events so run state mirrors live progress."""
+        if run._unsub is not None:
+            return
+
+        def _on_child_event(envelope: dict[str, Any]) -> None:
+            ev = envelope.get("event")
+            payload = envelope.get("payload") or {}
+            if ev == "item.delta":
+                return
+            changed = False
+            if ev == "item.started" and payload.get("kind") == "tool_call":
+                tname = str(payload.get("tool_name") or "").strip() or None
+                if run.current_tool != tname:
+                    run.current_tool = tname
+                    changed = True
+            elif ev == "item.completed":
+                kind = payload.get("kind")
+                if kind == "tool_call":
+                    run.current_tool = None
+                    run.tool_calls_count += 1
+                    changed = True
+                elif kind == "assistant_message":
+                    txt = str(payload.get("text") or "").strip()
+                    if txt and getattr(self.kernel, "agent_runner", None) is None:
+                        run.result_text = txt
+                        changed = True
+            elif ev in ("approval.requested", "approval.resolved"):
+                self._refresh_pending_approvals_locked(child_thread_id, run)
+                changed = True
+
+            if changed:
+                self._notify(run)
+
+        try:
+            run._unsub = self.kernel.subscribe(child_thread_id, _on_child_event)
+        except Exception:  # noqa: BLE001
+            run._unsub = None
+
+    def _refresh_pending_approvals_locked(self, child_thread_id: str, run: SubagentRunState) -> int:
+        store = getattr(self.kernel, "store", None)
+        cnt = 0
+        if store is not None and hasattr(store, "list_pending_approvals"):
+            try:
+                cnt = len(store.list_pending_approvals(child_thread_id))
+            except Exception:  # noqa: BLE001
+                cnt = 0
+        run.pending_approvals_count = cnt
+        return cnt
+
+    def sync_pending_approvals(self, child_thread_id: str) -> None:
+        """Synchronize ``pending_approvals_count`` for a child thread and notify parent."""
+        run = self._find_live_run_by_child_thread(child_thread_id)
+        if run is None:
+            return
+        self._refresh_pending_approvals_locked(child_thread_id, run)
+        self._notify(run)
+
+    def _find_live_run_by_child_thread(self, child_thread_id: str) -> SubagentRunState | None:
+        for r in self._runs.values():
+            if r.child_thread_id == child_thread_id:
+                return r
+        return None
+
+    def _ensure_child_thread(self, parent: Any, run: SubagentRunState) -> Any:
+        """Create (or retrieve) the first-class ``ThreadState`` for ``run``."""
+        child_tid = run.child_thread_id
+        existing = self.kernel.threads.get(child_tid)
+        if existing is not None:
+            self._attach_child_listener(child_tid, run)
+            return existing
+
+        eff_ws = run.worktree_path or parent.workspace_root
+        handle = run.name or _slugify_handle(run.role or run.profile)
+        worktree_note = (
+            f"\nWorkspace isolation: detached Git worktree at {run.worktree_path}"
+            if run.workspace_mode == "worktree" and run.worktree_path
+            else ""
+        )
+        child_prefix = (
+            f"{parent.static_prefix}\n\n"
+            f"# Isolated Subagent Context\n"
+            f"Roster handle: @{handle}\n"
+            f"Role: {run.role}\n"
+            f"Profile: {run.profile}\n"
+            f"Allowed tools: {', '.join(run.allowed_tools) or '(none)'}"
+            f"{worktree_note}\n"
+            "Use `board_post` to coordinate with `@coordinator` or peer `@handle`s "
+            "on the shared Swarm Message Board when relevant."
+        )
+        board_tools = self.build_board_tools(
+            parent_thread_id=parent.thread_id,
+            sender_name=handle,
+            child_thread_id=child_tid,
+        )
+        title = f"{run.role} ({run.profile})"
+        child_st = self.kernel._new_thread_state(
+            thread_id=child_tid,
+            workspace_root=eff_ws,
+            title=title,
+            model=parent.model,
+            provider=getattr(parent, "provider", None),
+            provider_protocol=parent.provider_protocol,
+            profile_name=parent.profile_name,
+            billing_mode=parent.billing_mode,
+            sandbox_policy=parent.sandbox_policy,
+            approval_policy=parent.approval_policy,
+            frozen_toolset_digest="",
+            static_prefix=child_prefix,
+            project_id=getattr(parent, "project_id", None),
+            additional_roots=list(getattr(parent, "additional_roots", []) or ()),
+            readonly_roots=list(getattr(parent, "readonly_roots", []) or ()),
+            parent_thread_id=parent.thread_id,
+            subagent_run_id=run.run_id,
+            extra_core_tools=board_tools,
+            allow_subagent_tool=False,
+            allowed_tools=list(run.allowed_tools),
+            write_schemas=False,
+            reasoning_effort=getattr(parent, "reasoning_effort", None),
+        )
+        self.kernel.threads[child_tid] = child_st
+
+        store = getattr(self.kernel, "store", None)
+        if store is not None and hasattr(store, "create_thread"):
+            if store.get_thread(child_tid) is None:
+                try:
+                    store.create_thread(
+                        {
+                            "thread_id": child_tid,
+                            "workspace_root": eff_ws,
+                            "title": title,
+                            "provider": getattr(parent, "provider", None),
+                            "model": parent.model,
+                            "provider_protocol": parent.provider_protocol,
+                            "profile": parent.profile_name,
+                            "billing_mode": parent.billing_mode,
+                            "sandbox_policy": parent.sandbox_policy,
+                            "approval_policy": parent.approval_policy,
+                            "frozen_toolset_digest": child_st.frozen_toolset_digest,
+                            "static_prefix": child_prefix,
+                            "parent_thread_id": parent.thread_id,
+                            "project_id": getattr(parent, "project_id", None),
+                            "additional_roots": list(getattr(parent, "additional_roots", []) or ()),
+                            "reasoning_effort": getattr(parent, "reasoning_effort", None),
+                        }
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+        self._attach_child_listener(child_tid, run)
+        return child_st
+
+    async def spawn(
+        self,
+        parent: Any,
+        *,
+        goal: str,
+        profile: str = "explore",
+        role: str | None = None,
+        name: str | None = None,
+        workspace: str = "inherit",
+        background: bool = True,
+        board_announce: bool = True,
+        max_steps: int | None = None,
+        timeout_s: float | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+    ) -> dict[str, Any]:
+        """Spawn a first-class child-thread subagent run."""
+        clean_goal = str(goal or "").strip()
+        if not clean_goal:
+            return {"ok": False, "error": "subagent goal is required"}
+
+        cfg_defaults = _resolve_subagent_config(getattr(parent, "workspace_root", None))
+        eff_max_steps = (
+            max(1, int(max_steps)) if max_steps is not None else cfg_defaults["max_steps"]
+        )
+        eff_timeout_s = (
+            max(1.0, float(timeout_s)) if timeout_s is not None else cfg_defaults["timeout_s"]
+        )
+        eff_max_tokens = (
+            max(1, int(max_tokens)) if max_tokens is not None else cfg_defaults["max_tokens"]
+        )
+        eff_temperature = (
+            float(temperature) if temperature is not None else cfg_defaults["temperature"]
+        )
+
+        prof_name, allowed = self._resolve_profile(parent, profile)
+        run_id = _subagent_uid()
+        child_tid = f"{parent.thread_id}:{run_id}"
+        clean_role = (role or name or prof_name).strip()
+        handle = self._allocate_name(parent.thread_id, name or clean_role or prof_name)
+
+        ws_mode = "inherit"
+        wt_path: str | None = None
+        if str(workspace or "inherit").strip().lower() == "worktree":
+            if getattr(parent, "sandbox_policy", "workspace-write") != "read-only":
+                _, ws_mode, wt_path = await asyncio.to_thread(
+                    _create_child_worktree, parent.workspace_root, run_id
+                )
+
+        run = SubagentRunState(
+            run_id=run_id,
+            thread_id=parent.thread_id,
+            profile=prof_name,
+            role=clean_role,
+            name=handle,
+            goal=clean_goal,
+            child_thread_id=child_tid,
+            workspace_mode=ws_mode,
+            worktree_path=wt_path,
+            model=str(getattr(parent, "model", "") or ""),
+            allowed_tools=allowed,
+        )
+        self._runs[run_id] = run
+        child_st = self._ensure_child_thread(parent, run)
+        self._notify(run)
+
+        if board_announce:
+            board = getattr(self.kernel, "swarm_board", None)
+            if board is not None:
+                try:
+                    board.post(
+                        parent.thread_id,
+                        sender="coordinator",
+                        text=f"[spawned @{handle} ({prof_name})] {clean_goal}",
+                        sender_thread_id=parent.thread_id,
+                        auto_wake=False,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+
+        run._task = asyncio.create_task(
+            self._execute_turn_on_child(
+                child_st,
+                run,
+                clean_goal,
+                max_steps=eff_max_steps,
+                timeout_s=eff_timeout_s,
+                max_tokens=eff_max_tokens,
+                temperature=eff_temperature,
+            )
+        )
+        await asyncio.sleep(0)
+
+        if not background:
+            return await self.wait_run(run_id, timeout_s=eff_timeout_s)
+
+        return {
+            "ok": True,
+            "backgrounded": True,
+            "child_thread_id": child_tid,
+            "run": run.to_dict(),
+        }
+
+    async def send_message(
+        self,
+        run_id: str,
+        message: str,
+        *,
+        background: bool = True,
+        max_steps: int | None = None,
+        timeout_s: float | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+    ) -> dict[str, Any]:
+        """Continue an existing subagent's child thread with a follow-up turn."""
+        clean_msg = str(message or "").strip()
+        if not clean_msg:
+            return {"ok": False, "error": "follow-up message is required"}
+
+        run = self.get_run(run_id)
+        if run is None:
+            raise KeyError(f"unknown run_id: {run_id}")
+        if run.status == "running":
+            return {"ok": False, "error": f"subagent {run_id} is currently running"}
+
+        child_st = self.kernel._require_thread(run.child_thread_id)
+        if child_st.active_turn_id is not None:
+            return {"ok": False, "error": f"subagent {run_id} has an active turn"}
+
+        self._runs[run.run_id] = run
+        self._attach_child_listener(run.child_thread_id, run)
+
+        cfg_defaults = _resolve_subagent_config(getattr(child_st, "workspace_root", None))
+        eff_max_steps = (
+            max(1, int(max_steps)) if max_steps is not None else cfg_defaults["max_steps"]
+        )
+        eff_timeout_s = (
+            max(1.0, float(timeout_s)) if timeout_s is not None else cfg_defaults["timeout_s"]
+        )
+        eff_max_tokens = (
+            max(1, int(max_tokens)) if max_tokens is not None else cfg_defaults["max_tokens"]
+        )
+        eff_temperature = (
+            float(temperature) if temperature is not None else cfg_defaults["temperature"]
+        )
+
+        run.done_event.clear()
+        run.status = "running"
+        run.result_text = ""
+        run.error = None
+        run.current_tool = None
+        run.ended_at = None
+        run.ended_mono = None
+        run.started_mono = time.monotonic()
+        run.turns_count += 1
+        self._notify(run)
+
+        run._task = asyncio.create_task(
+            self._execute_turn_on_child(
+                child_st,
+                run,
+                clean_msg,
+                max_steps=eff_max_steps,
+                timeout_s=eff_timeout_s,
+                max_tokens=eff_max_tokens,
+                temperature=eff_temperature,
+            )
+        )
+        await asyncio.sleep(0)
+
+        if not background:
+            return await self.wait_run(run.run_id, timeout_s=eff_timeout_s)
+
+        return {
+            "ok": True,
+            "backgrounded": True,
+            "child_thread_id": run.child_thread_id,
+            "run": run.to_dict(),
+        }
+
+    async def deliver_board_wakeup(
+        self,
+        parent_thread_id: str,
+        msg: dict[str, Any],
+        mentions: list[str],
+        *,
+        allow_all_wake: bool = True,
+    ) -> list[str]:
+        """Wake idle subagents named in ``mentions`` (or ``@all`` when permitted)."""
+        sender = str(msg.get("sender") or "").strip().lower()
+        wake_all = allow_all_wake and ("all" in mentions)
+        targets: list[SubagentRunState] = []
+        for run in self.list_run_states(parent_thread_id):
+            handle = (run.name or _slugify_handle(run.role or run.profile)).lower()
+            if handle == sender:
+                continue
+            if run.status == "running":
+                continue
+            if wake_all or handle in mentions:
+                targets.append(run)
+
+        woken: list[str] = []
+        prompt = f"[Swarm Board #{msg.get('seq')} from @{msg.get('sender')}]\n{msg.get('text', '')}"
+        for run in targets:
+            try:
+                res = await self.send_message(run.run_id, prompt, background=True)
+                if res.get("ok"):
+                    woken.append(run.run_id)
+            except Exception:  # noqa: BLE001
+                continue
+        return woken
+
+    async def _execute_turn_on_child(
+        self,
+        child_st: Any,
+        run: SubagentRunState,
+        prompt: str,
+        *,
+        max_steps: int,
+        timeout_s: float,
+        max_tokens: int,
+        temperature: float,
+    ) -> None:
+        """Execute one full streaming turn on ``child_st`` via ``AgentLoop`` or ``agent_runner``."""
+        child_tid = child_st.thread_id
+        store = getattr(self.kernel, "store", None)
+        archive = getattr(self.kernel, "archive", None)
+        turn_id = f"turn_{uuid.uuid4().hex[:20]}"
+        child_st.turn_index += 1
+        step = child_st.turn_index
+
+        if store is not None and hasattr(store, "create_turn"):
+            try:
+                store.create_turn(
+                    {
+                        "turn_id": turn_id,
+                        "thread_id": child_tid,
+                        "status": "running",
+                        "checkpoint_ref": "",
+                        "prompt": prompt,
+                        "seq_start": store.head_seq(child_tid) + 1,
+                    }
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        child_st.active_turn_id = turn_id
+        self.kernel._emit(
+            child_tid,
+            "turn.started",
+            {"turn_id": turn_id, "step": step, "prompt": prompt},
+        )
+
+        async def _run_body() -> None:
+            agent_runner = getattr(self.kernel, "agent_runner", None)
+            if agent_runner is not None:
+                t0 = time.perf_counter()
+                res = await agent_runner(
+                    thread=child_st,
+                    turn_id=turn_id,
+                    prompt=prompt,
+                    rendered=child_st.engine.render(),
+                    tools=child_st.registry.schema(),
+                    registry=child_st.registry,
+                    kernel=self.kernel,
+                )
+                if asyncio.iscoroutine(res):
+                    res = await res
+                res_dict = res or {}
+                asst_txt = str(res_dict.get("assistant_text") or "").strip()
+                asst_id = f"itm_{uuid.uuid4().hex[:16]}"
+                self.kernel._emit(
+                    child_tid,
+                    "item.started",
+                    {"turn_id": turn_id, "item_id": asst_id, "kind": "assistant_message"},
+                )
+                if asst_txt:
+                    self.kernel._emit(
+                        child_tid,
+                        "item.delta",
+                        {
+                            "turn_id": turn_id,
+                            "item_id": asst_id,
+                            "kind": "assistant_message",
+                            "delta": {"text": asst_txt},
+                        },
+                    )
+                self.kernel._emit(
+                    child_tid,
+                    "item.completed",
+                    {
+                        "turn_id": turn_id,
+                        "item_id": asst_id,
+                        "kind": "assistant_message",
+                        "status": "completed",
+                        "text": asst_txt,
+                    },
+                )
+
+                tcalls = list(res_dict.get("tool_calls") or [])
+                outputs: list[str] = []
+                tool_step = step
+                for idx, tc in enumerate(tcalls):
+                    t_name = str(tc.get("name") or "")
+                    t_args = tc.get("args") or {}
+                    tc_id = f"itm_{uuid.uuid4().hex[:16]}"
+                    self.kernel._emit(
+                        child_tid,
+                        "item.started",
+                        {
+                            "turn_id": turn_id,
+                            "item_id": tc_id,
+                            "kind": "tool_call",
+                            "status": "running",
+                            "tool_name": t_name,
+                            "args": t_args,
+                        },
+                    )
+                    t_res = tc.get("result")
+                    if t_res is None:
+                        dispatched = await child_st.registry.dispatch(
+                            t_name, t_args, thread=child_st, turn=turn_id, run_hooks=False
+                        )
+                        t_res = dispatched.to_dict()
+                    out_s = str(t_res.get("output") or t_res.get("error") or "")
+                    ok_flag = bool(t_res.get("ok", t_res.get("exit_code", 0) == 0))
+                    tool_step += 1 if idx > 0 else 0
+                    meta = TurnMeta(
+                        step=tool_step,
+                        raw_chars=len(out_s),
+                        tool_name=t_name,
+                        ok=ok_flag,
+                        has_error=not ok_flag,
+                        is_edit=bool(t_res.get("is_edit")),
+                        file_paths=list(t_res.get("file_paths") or []),
+                    )
+                    if archive is not None:
+                        try:
+                            archive.archive_step(child_tid, meta, out_s)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    self.kernel._emit(
+                        child_tid,
+                        "item.completed",
+                        {
+                            "turn_id": turn_id,
+                            "item_id": tc_id,
+                            "kind": "tool_call",
+                            "status": "completed",
+                            "tool_name": t_name,
+                            "args": t_args,
+                            "result": t_res,
+                        },
+                    )
+                    if t_res.get("output"):
+                        outputs.append(f"[{t_name}] {str(t_res['output'])[:600]}")
+
+                turn_msgs: list[dict[str, Any]] = [
+                    {"role": "user", "content": prompt},
+                    {"role": "assistant", "content": asst_txt},
+                ]
+                child_st.engine.append_turn(
+                    {"messages": turn_msgs},
+                    TurnMeta(
+                        step=step,
+                        raw_chars=len(prompt) + len(asst_txt),
+                        tool_name=tcalls[-1].get("name") if tcalls else None,
+                        ok=True,
+                    ),
+                )
+                usage_raw = res_dict.get("usage") or {}
+                usage = TokenUsage(
+                    prompt_tokens=int(usage_raw.get("prompt_tokens") or 0),
+                    cached_tokens=int(usage_raw.get("cached_tokens") or 0),
+                    uncached_tokens=int(usage_raw.get("uncached_tokens") or 0),
+                    cache_write_tokens=int(usage_raw.get("cache_write_tokens") or 0),
+                    completion_tokens=int(usage_raw.get("completion_tokens") or 0),
+                )
+                elapsed_s = max(time.perf_counter() - t0, 0.001)
+                tel = self.kernel._build_telemetry(
+                    child_st,
+                    usage,
+                    record_llm_call=True,
+                    generation_ms=max(1, round(elapsed_s * 1000)),
+                )
+                self.kernel._emit(
+                    child_tid,
+                    "item.completed",
+                    {
+                        "turn_id": turn_id,
+                        "item_id": f"itm_tel_{uuid.uuid4().hex[:12]}",
+                        "kind": "telemetry",
+                        "status": "completed",
+                        "telemetry": tel,
+                    },
+                )
+                if outputs and asst_txt:
+                    run.result_text = f"{asst_txt}\n\n" + "\n".join(outputs)
+                else:
+                    run.result_text = asst_txt or "\n".join(outputs) or "(completed)"
+                return
+
+            from ..providers import make_transport, resolve_provider_config
+
+            cfg = resolve_provider_config(
+                model=child_st.model,
+                protocol=child_st.provider_protocol,
+                provider=child_st.provider,
+                workspace_root=child_st.workspace_root,
+            )
+            if cfg is not None:
+                from .agent_loop import AgentLoop
+
+                loop = AgentLoop(
+                    kernel=self.kernel,
+                    transport=make_transport(cfg),
+                    model=cfg.model,
+                    max_steps=max_steps,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+                await loop.run_turn(child_st, turn_id, prompt, step)
+                if not run.result_text:
+                    for msg in reversed(child_st.engine.ledger):
+                        if msg.get("role") == "assistant" and msg.get("content"):
+                            run.result_text = str(msg["content"]).strip()
+                            break
+                if not run.result_text:
+                    run.result_text = "(completed)"
+                return
+
+            # Deterministic offline fallback when no LLM provider is configured.
+            fallback_txt = (
+                f"[subagent:{run.profile}] {prompt} (tools={','.join(run.allowed_tools)})"
+            )
+            fb_id = f"itm_{uuid.uuid4().hex[:16]}"
+            self.kernel._emit(
+                child_tid,
+                "item.started",
+                {"turn_id": turn_id, "item_id": fb_id, "kind": "assistant_message"},
+            )
+            self.kernel._emit(
+                child_tid,
+                "item.delta",
+                {
+                    "turn_id": turn_id,
+                    "item_id": fb_id,
+                    "kind": "assistant_message",
+                    "delta": {"text": fallback_txt},
+                },
+            )
+            self.kernel._emit(
+                child_tid,
+                "item.completed",
+                {
+                    "turn_id": turn_id,
+                    "item_id": fb_id,
+                    "kind": "assistant_message",
+                    "status": "completed",
+                    "text": fallback_txt,
+                },
+            )
+            child_st.engine.append_turn(
+                {
+                    "messages": [
+                        {"role": "user", "content": prompt},
+                        {"role": "assistant", "content": fallback_txt},
+                    ]
+                },
+                TurnMeta(step=step, raw_chars=len(fallback_txt), ok=True),
+            )
+            run.result_text = fallback_txt
+
+        final_status = "completed"
+        try:
+            await asyncio.wait_for(_run_body(), timeout=max(0.5, float(timeout_s)))
+            run.status = "completed"
+        except asyncio.CancelledError:
+            final_status = "cancelled"
+            run.status = "cancelled"
+        except TimeoutError:
+            final_status = "failed"
+            run.status = "failed"
+            run.error = f"subagent timed out after {timeout_s}s"
+        except Exception as exc:  # noqa: BLE001
+            final_status = "failed"
+            run.status = "failed"
+            run.error = f"{type(exc).__name__}: {exc}"
+        finally:
+            child_st.active_turn_id = None
+            run.current_tool = None
+            head = store.head_seq(child_tid) if store is not None else 0
+            if store is not None and hasattr(store, "finish_turn"):
+                try:
+                    store.finish_turn(turn_id, final_status, head)
+                except Exception:  # noqa: BLE001
+                    pass
+            if final_status == "completed":
+                self.kernel._emit(
+                    child_tid,
+                    "turn.completed",
+                    {"turn_id": turn_id, "step": step, "prompt": prompt},
+                )
+            elif final_status == "cancelled":
+                self.kernel._emit(
+                    child_tid,
+                    "turn.cancelled",
+                    {"turn_id": turn_id, "thread_id": child_tid},
+                )
+            else:
+                self.kernel._emit(
+                    child_tid,
+                    "error",
+                    {
+                        "turn_id": turn_id,
+                        "kind": "error",
+                        "status": "completed",
+                        "error": {"type": "SubagentError", "message": run.error or "failed"},
+                    },
+                )
+            if hasattr(self.kernel, "_emit_global"):
+                self.kernel._emit_global("thread.updated", {"thread_id": child_tid})
+            if getattr(child_st, "sandbox", None) is not None:
+                await child_st.sandbox.cleanup()
+            self._refresh_pending_approvals_locked(child_tid, run)
+            run.ended_at = time.time()
+            run.ended_mono = time.monotonic()
+            run.done_event.set()
+            self._notify(run)
+
+    def on_child_turn_started(self, child_st: Any, turn_id: str) -> None:
+        """Sync ``SubagentRunState`` when a user starts a turn directly on a child thread."""
+        run = self.get_run(child_st.subagent_run_id) if child_st.subagent_run_id else None
+        if run is None:
+            return
+        self._runs[run.run_id] = run
+        self._attach_child_listener(child_st.thread_id, run)
+        run.done_event.clear()
+        run.status = "running"
+        run.result_text = ""
+        run.error = None
+        run.current_tool = None
+        run.ended_at = None
+        run.ended_mono = None
+        run.started_mono = time.monotonic()
+        run.turns_count += 1
+        self._notify(run)
+
+    def on_child_turn_finished(
+        self,
+        child_st: Any,
+        turn_id: str,
+        *,
+        status: str,
+        error: str | None = None,
+    ) -> None:
+        """Sync ``SubagentRunState`` when a direct child-thread turn finishes or cancels."""
+        run = self.get_run(child_st.subagent_run_id) if child_st.subagent_run_id else None
+        if run is None:
+            return
+        run.status = status
+        run.error = error
+        run.current_tool = None
+        self._refresh_pending_approvals_locked(child_st.thread_id, run)
+        run.ended_at = time.time()
+        run.ended_mono = time.monotonic()
+        run.done_event.set()
+        self._notify(run)
+
+    def _hydrate_run_from_dict(self, row: dict[str, Any]) -> SubagentRunState:
+        """Reconstruct a ``SubagentRunState`` from a persisted SQLite row."""
+        run = SubagentRunState(
+            run_id=str(row["run_id"]),
+            thread_id=str(row.get("parent_thread_id") or row.get("thread_id") or ""),
+            profile=str(row.get("profile") or "explore"),
+            role=str(row.get("role") or row.get("name") or "subagent"),
+            name=str(row.get("name") or ""),
+            goal=str(row.get("goal") or ""),
+            child_thread_id=str(row.get("child_thread_id") or ""),
+            status=str(row.get("status") or "completed"),
+            workspace_mode=str(row.get("workspace_mode") or "inherit"),
+            worktree_path=row.get("worktree_path"),
+            result_text=str(row.get("result_text") or ""),
+            error=row.get("error"),
+            tool_calls_count=int(row.get("tool_calls_count") or 0),
+            turns_count=int(row.get("turns_count") or 1),
+            model=str(row.get("model") or ""),
+            started_at=float(row.get("started_at") or time.time()),
+            ended_at=row.get("ended_at"),
+            allowed_tools=list(row.get("allowed_tools") or []),
+        )
+        if run.status != "running":
+            run.done_event.set()
+        return run
+
+    def get_run(self, run_id: str) -> SubagentRunState | None:
+        """Return an in-memory or persisted ``SubagentRunState`` by ``run_id``."""
+        run = self._runs.get(run_id)
+        if run is not None:
+            return run
+        store = getattr(self.kernel, "store", None)
+        if store is not None and hasattr(store, "get_subagent_run"):
+            row = store.get_subagent_run(run_id)
+            if row is not None:
+                hydrated = self._hydrate_run_from_dict(row)
+                self._runs[run_id] = hydrated
+                return hydrated
+        return None
+
+    def get_run_by_child_thread(self, child_thread_id: str) -> SubagentRunState | None:
+        """Return the ``SubagentRunState`` owning ``child_thread_id``, if any."""
+        live = self._find_live_run_by_child_thread(child_thread_id)
+        if live is not None:
+            return live
+        store = getattr(self.kernel, "store", None)
+        if store is not None and hasattr(store, "get_subagent_run_by_child_thread"):
+            row = store.get_subagent_run_by_child_thread(child_thread_id)
+            if row is not None:
+                hydrated = self._hydrate_run_from_dict(row)
+                self._runs[hydrated.run_id] = hydrated
+                return hydrated
+        return None
+
+    def get_meta_for_child_thread(self, child_thread_id: str) -> dict[str, Any] | None:
+        """Return compact subagent metadata for ``_thread_snapshot``."""
+        run = self.get_run_by_child_thread(child_thread_id)
+        return run.to_meta() if run is not None else None
+
+    def find_run_by_name(self, parent_thread_id: str, name: str) -> SubagentRunState | None:
+        """Find a subagent run under ``parent_thread_id`` by its ``@name`` handle."""
+        target = str(name or "").strip().lstrip("@").lower()
+        if not target:
+            return None
+        for run in self.list_run_states(parent_thread_id):
+            if (run.name or "").lower() == target or run.run_id == name:
+                return run
+        return None
+
+    def list_run_states(
+        self, thread_id: str | None = None, *, include_finished: bool = True
+    ) -> list[SubagentRunState]:
+        """Merge live in-memory runs with persisted SQLite runs."""
+        by_id: dict[str, SubagentRunState] = {}
+        store = getattr(self.kernel, "store", None)
+        if store is not None and hasattr(store, "list_subagent_runs"):
+            try:
+                for row in store.list_subagent_runs(thread_id, include_finished=include_finished):
+                    rid = str(row["run_id"])
+                    if rid not in self._runs:
+                        by_id[rid] = self._hydrate_run_from_dict(row)
+            except Exception:  # noqa: BLE001
+                pass
+        for rid, run in self._runs.items():
+            if thread_id and run.thread_id != thread_id:
+                continue
+            if not include_finished and run.status != "running":
+                continue
+            by_id[rid] = run
+        items = list(by_id.values())
+        items.sort(key=lambda r: r.started_at, reverse=True)
+        return items
+
+    def list_runs(
+        self, thread_id: str | None = None, *, include_finished: bool = True
+    ) -> list[dict[str, Any]]:
+        """List subagent runs as serialized dicts, sorted newest-first."""
+        return [
+            r.to_dict() for r in self.list_run_states(thread_id, include_finished=include_finished)
+        ]
+
+    async def wait_run(self, run_id: str, *, timeout_s: float = 30.0) -> dict[str, Any]:
+        """Wait up to ``timeout_s`` for a subagent run to complete."""
+        run = self.get_run(run_id)
+        if run is None:
+            raise KeyError(f"unknown run_id: {run_id}")
+        timed_out = False
+        if not run.done_event.is_set():
+            try:
+                await asyncio.wait_for(run.done_event.wait(), timeout=max(0.1, float(timeout_s)))
+            except TimeoutError:
+                timed_out = True
+        output_view = run.result_text
+        if len(output_view) > SUBAGENT_RESULT_INLINE_CHARS and run.child_thread_id:
+            head = output_view[:2_500].rstrip()
+            tail = output_view[-1_500:].lstrip()
+            omitted = len(output_view) - len(head) - len(tail)
+            output_view = (
+                f"{head}\n\n"
+                f"... [subagent output spilled ({omitted} chars omitted / total {len(output_view)} chars). "
+                f'Call read_conversation(thread_id="{run.child_thread_id}", action="outline"|"search"|"read") '
+                f"to inspect full child transcript & tool logs] ...\n\n"
+                f"{tail}"
+            )
+        return {
+            "ok": run.status == "completed" or timed_out,
+            "backgrounded": timed_out and run.status == "running",
+            "timed_out": timed_out,
+            "child_thread_id": run.child_thread_id,
+            "run": run.to_dict(),
+            "output": output_view,
+            "error": run.error,
+        }
+
+    async def cleanup_worktree(self, run_id: str) -> dict[str, Any]:
+        """Remove a subagent run's detached Git worktree if it still exists."""
+        run = self.get_run(run_id)
+        if run is None:
+            raise KeyError(f"unknown run_id: {run_id}")
+        if not run.worktree_path:
+            return {"ok": True, "cleaned": False, "run": run.to_dict()}
+        parent_st = self.kernel.threads.get(run.thread_id)
+        parent_ws = getattr(parent_st, "workspace_root", None)
+        if not parent_ws:
+            store = getattr(self.kernel, "store", None)
+            if store is not None and hasattr(store, "get_thread"):
+                row = store.get_thread(run.thread_id)
+                if isinstance(row, dict):
+                    parent_ws = row.get("workspace_root")
+        cleaned = False
+        if parent_ws:
+            cleaned = await asyncio.to_thread(
+                _remove_child_worktree, str(parent_ws), run.worktree_path
+            )
+        run.worktree_path = None
+        run.workspace_mode = "inherit"
+        self._notify(run)
+        return {"ok": True, "cleaned": cleaned, "run": run.to_dict()}
+
+    async def cancel_run(self, run_id: str) -> dict[str, Any]:
+        """Cancel a running subagent run and clean up any isolated worktree."""
+        run = self.get_run(run_id)
+        if run is None:
+            raise KeyError(f"unknown run_id: {run_id}")
+        if run.status == "running":
+            run.status = "cancelled"
+            if run._task is not None and not run._task.done():
+                run._task.cancel()
+                try:
+                    await run._task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+            child_st = self.kernel.threads.get(run.child_thread_id)
+            if child_st is not None and child_st.active_task and not child_st.active_task.done():
+                await self.kernel._rpc_turn_cancel({"thread_id": run.child_thread_id})
+            run.done_event.set()
+            if run.worktree_path:
+                await self.cleanup_worktree(run_id)
+            else:
+                self._notify(run)
+        return {"ok": True, "cancelled": True, "run": run.to_dict()}
+
+    async def cleanup_thread(self, thread_id: str) -> int:
+        """Cancel all running subagents owned by ``thread_id``."""
+        targets = [
+            r for r in self._runs.values() if r.thread_id == thread_id and r.status == "running"
+        ]
+        for r in targets:
+            await self.cancel_run(r.run_id)
+        return len(targets)
+
+    async def shutdown(self) -> int:
+        """Cancel all active subagent runs during kernel shutdown."""
+        running = [r for r in self._runs.values() if r.status == "running"]
+        for r in running:
+            await self.cancel_run(r.run_id)
+        return len(running)
+
+
+__all__ = ["SubagentManager", "SubagentRunState"]

@@ -1,0 +1,212 @@
+# ---- plugins (181) ----
+plugins.title: Plugins
+plugins.subtitleMarketplace: Discover and install Python plugins, sandboxes, UI extensions, and skills from federated Git marketplaces.
+plugins.subtitleInstalled: Manage installed Stable & Kernel plugins, secrets, settings, and MCP connections.
+plugins.tabMarketplace: Marketplace
+plugins.tabInstalled: Installed
+plugins.addMenuLabel: Install plugin or add marketplace
+plugins.installFromUrl: Install from Git / Wheel URL
+plugins.installFromLocal: Install from Local Path
+plugins.manageSources: Manage Marketplace Sources
+plugins.frozenNoticeChanged: Plugin changes take effect in new threads, or apply to the current thread (preserves conversation history & compaction state).
+plugins.frozenNoticeDefault: "Frozen Toolset per Thread: runtime reload has zero KV penalty; use Apply to current thread to re-freeze tools while preserving history."
+plugins.ttlExpiredHint: KV TTL is expired (zero KV penalty).
+plugins.ttlWarmHint: KV prefix stays warm until re-frozen.
+plugins.applyToThread: Apply to current thread
+plugins.applyingToThread: Applying…
+plugins.appliedToThread: Applied to continuation thread {threadId} (history preserved). {kvNote}
+plugins.kvFreeTtl: KV TTL had expired (zero KV penalty).
+plugins.kvFreeUnchanged: No toolset/prefix digest change (zero KV penalty).
+plugins.kvRefrozen: Re-froze toolset & static prefix in continuation thread.
+plugins.applyFailed: "Apply to thread failed: {error}"
+plugins.searchMarketplace: Search marketplace plugins
+plugins.searchMarketplacePlaceholder: Search plugins, sandboxes, UI extensions, skills…
+plugins.sourcesCount: Sources ({count})
+plugins.sync: Sync
+plugins.syncing: Syncing…
+plugins.syncedNotice: Synced {count} marketplace source(s).
+plugins.capAll: All
+plugins.capBackend: Backend
+plugins.capSandbox: Sandbox
+plugins.capFrontend: Frontend UI
+plugins.capThemes: Themes
+plugins.capSkills: Skills
+plugins.loadingMarketplace: Loading marketplace catalog…
+plugins.noSourcesTitle: No marketplace sources configured
+plugins.noMatchTitle: No matching plugins found
+plugins.noSourcesDesc: Add or sync a Git marketplace index, or install a plugin directly from a Git URL or local path.
+plugins.noMatchSearchDesc: Try a different search query or capability filter.
+plugins.noMatchUnsyncedDesc: Configured sources have not been synced yet. Click Sync to fetch index.json.
+plugins.syncMarketplace: Sync Marketplace
+plugins.installedBadge: Installed
+plugins.details: Details
+plugins.update: Update
+plugins.install: Install
+plugins.configure: Configure
+plugins.filterInstalled: Filter installed plugins and MCP servers
+plugins.filterInstalledPlaceholder: Filter installed plugins and MCP servers…
+plugins.refresh: Refresh
+plugins.hotReload: Hot reload
+plugins.reloading: Reloading…
+plugins.reloadedNotice: Reloaded {count} plugin(s). New toolsets apply to new conversations.
+plugins.reloadedErrors: Reloaded {count} plugin(s) with {errors} error(s).
+plugins.reloadFailed: "Plugin reload failed: {error}"
+plugins.installedSection: Installed Plugins
+plugins.installPathOrUrl: Install Path / URL
+plugins.noInstalledTitle: No plugins installed
+plugins.noInstalledDesc: Browse the Marketplace or install a local plugin directory to get started.
+plugins.browseMarketplace: Browse Marketplace
+plugins.uninstall: Uninstall
+plugins.uninstallLabel: Uninstall {name}
+plugins.toggleLabel: Toggle {name}
+plugins.mcpSection: MCP Servers
+plugins.noMcp: No MCP servers configured or connected. Add one here or in ~/.tobi/config.toml.
+plugins.mcpConnected: connected
+plugins.mcpDisconnected: disconnected
+plugins.mcpAdd: Add MCP Server
+plugins.mcpAddTitle: Add MCP Server
+plugins.mcpAddSubtitle: Saves to config.toml and preserves Frozen Toolset for active threads.
+plugins.mcpName: Server name
+plugins.mcpNamePlaceholder: e.g. context7
+plugins.mcpNameError: Server name may contain only letters, digits, ., _, and -.
+plugins.mcpTransport: Transport
+plugins.mcpCommand: Command
+plugins.mcpCommandPlaceholder: e.g. npx
+plugins.mcpArgs: Arguments (space-separated)
+plugins.mcpArgsPlaceholder: e.g. -y @upstash/context7-mcp
+plugins.mcpUrl: Server URL
+plugins.mcpUrlPlaceholder: https://mcp.example.com/sse
+plugins.mcpEnv: Environment variables (KEY=VALUE per line or JSON)
+plugins.mcpEnvPlaceholder: API_KEY=...
+plugins.mcpEnvInvalid: Environment variables must be KEY=VALUE lines or a valid JSON object.
+plugins.mcpScope: Config scope
+plugins.mcpScopeUser: User (~/.tobi/config.toml)
+plugins.mcpScopeProject: Project (.tobi/config.toml)
+plugins.mcpSave: Save MCP Server
+plugins.mcpSaving: Saving…
+plugins.mcpCancel: Cancel
+plugins.mcpRemove: Remove
+plugins.mcpRemoveTitle: Remove MCP Server
+plugins.mcpRemoveConfirm: Remove "{name}" from config.toml? Active threads keep their frozen toolset until reloaded.
+plugins.mcpStatusConfigured: configured
+plugins.mcpStatusDisabled: disabled
+plugins.mcpEnvKeys: "Env: {keys}"
+plugins.mcpToggleLabel: Toggle {name}
+plugins.mcpMissingCommand: Command is required for stdio transport.
+plugins.mcpMissingUrl: URL is required for http/sse transport.
+plugins.mcpRuntimeOnlyHint: Runtime-only server
+plugins.toggledNotice: "{id} {state}. Takes effect in new threads."
+plugins.stateEnabled: enabled
+plugins.stateDisabled: disabled
+plugins.uninstalledNotice: Uninstalled {id}. Active threads retain their frozen toolset.
+plugins.uninstallFailed: "Uninstall failed: {error}"
+plugins.detailFailed: "marketplace.detail failed: {error}"
+plugins.uninstallTitle: Uninstall plugin
+plugins.uninstallConfirm: Uninstall "{name}"? Existing threads keep their frozen toolset until closed.
+plugins.trust.official: official
+plugins.trust.verified: verified
+plugins.trust.community: community
+plugins.trust.local: local
+plugins.trust.unverified: unverified
+plugins.tier.stable: stable
+plugins.tier.kernel: kernel
+plugins.perm.fsRead: Read workspace files (fs_read)
+plugins.perm.fsWrite: Write workspace files (fs_write)
+plugins.perm.network: "Network access: {hosts}"
+plugins.perm.spawn: Spawn local subprocesses (spawn_subprocesses)
+plugins.perm.sandboxExec: Execute commands in sandbox (sandbox_exec)
+plugins.perm.rpcRead: Read thread metadata (rpc_read_thread)
+plugins.perm.rpcWrite: Mutate thread state (rpc_write_thread)
+plugins.perm.kernel: Run in-process inside Kernel Tier (kernel_in_process)
+plugins.detail.updateTo: Update to v{version}
+plugins.detail.tabOverview: Overview
+plugins.detail.tabPermissions: Permissions
+plugins.detail.tabConfigure: Settings & Secrets
+plugins.detail.about: About
+plugins.detail.noDescription: No description provided.
+plugins.detail.capabilities: Capabilities
+plugins.detail.registeredTools: Registered Tools
+plugins.detail.declaredPermissions: Declared Permissions
+plugins.detail.noElevatedPermissions: This plugin requests no elevated filesystem, network, subprocess, or kernel permissions.
+plugins.detail.metaTitle: Details
+plugins.detail.metaId: ID
+plugins.detail.metaVersion: Version
+plugins.detail.metaTier: Tier
+plugins.detail.metaApi: Plugin API
+plugins.detail.metaTrust: Trust
+plugins.detail.metaLicense: License
+plugins.detail.licenseUnspecified: Unspecified
+plugins.config.settingsTitle: Settings
+plugins.config.settingsDesc: Persisted in ~/.tobi/config.toml (never stores secrets).
+plugins.config.saveSettings: Save settings
+plugins.config.saving: Saving…
+plugins.config.settingsSaved: Settings saved.
+plugins.config.noSettings: This plugin declares no configurable settings.
+plugins.config.secretsTitle: Secrets (Write-Only)
+plugins.config.secretsDesc: Stored in 0600 credential storage and allowlist-injected into this plugin only. Existing values are never echoed back.
+plugins.config.noSecrets: This plugin declares no secrets.
+plugins.config.required: required
+plugins.config.configured: Configured
+plugins.config.notSet: Not set
+plugins.config.rotatePlaceholder: Enter new value to rotate…
+plugins.config.enterPlaceholder: Enter secret value…
+plugins.config.setSecret: Set
+plugins.config.clearSecret: Clear
+plugins.config.secretSaved: Saved secret {key} (write-only 0600 storage).
+plugins.config.secretRemoved: Removed secret {key}.
+plugins.installModal.titleNamed: Install {name}
+plugins.installModal.titleGeneric: Install plugin
+plugins.installModal.subtitle: Review trust tier, runtime tier, and permissions before installing
+plugins.installModal.urlLabel: Git repository or wheel/tarball URL
+plugins.installModal.localPathLabel: Local plugin directory path (containing tobi-plugin.toml)
+plugins.installModal.browse: Browse
+plugins.installModal.inspect: Inspect
+plugins.installModal.inspecting: Reading manifest & permissions…
+plugins.installModal.copyDest: Will be copied into {path}
+plugins.installModal.secretsDeclared: "Optional secrets: {keys}"
+plugins.installModal.kernelWarning: Kernel Tier plugins execute in-process inside tobi-app-server rather than the isolated tobi-plugin-host subprocess.
+plugins.installModal.permChanges: Permission changes ({prev} → {next})
+plugins.installModal.permRequested: Permissions requested
+plugins.installModal.noElevated: No elevated permissions requested.
+plugins.installModal.verifyAtInstall: Manifest permissions will be verified from tobi-plugin.toml by tobi-app-server on install.
+plugins.installModal.acceptCheckbox: I have reviewed the trust tier and grant the permissions above
+plugins.installModal.confirm: Confirm & Install
+plugins.installModal.installing: Installing…
+plugins.installedModal.title: "{id} installed"
+plugins.installedModal.versionLine: Installed version v{version}
+plugins.installedModal.frozenLine: Takes effect in new threads (Frozen Toolset preserved)
+plugins.installedModal.configureBtn: Configure settings & secrets
+plugins.installedModal.done: Done
+plugins.sourcesModal.title: Marketplace Sources
+plugins.sourcesModal.subtitle: Federated Git repositories cloned shallowly into ~/.tobi/marketplaces/
+plugins.sourcesModal.empty: No marketplace sources registered yet.
+plugins.sourcesModal.pluginCount: "{count} plugins"
+plugins.sourcesModal.addTitle: Add Git marketplace source
+plugins.sourcesModal.aliasPlaceholder: alias (e.g. corp)
+plugins.sourcesModal.addBtn: Add source
+plugins.sourcesModal.removeLabel: Remove {alias}
+
+# ---- pluginUi (23) ----
+pluginUi.loadingView: Loading plugin view…
+pluginUi.loadingWebview: Loading sandboxed plugin view…
+pluginUi.dismissError: Dismiss error
+pluginUi.dismissNotice: Dismiss notice
+pluginUi.dismissNotification: Dismiss notification
+pluginUi.emptyTitle: No view content
+pluginUi.emptyDesc: "{pluginId} ({viewId}) returned an empty UI tree."
+pluginUi.emptyLabel: Empty
+pluginUi.working: "{label}…"
+pluginUi.copy: Copy
+pluginUi.copied: Copied
+pluginUi.retry: Retry
+pluginUi.httpHostRequired: Scoped plugin asset URL requires an active HTTP asset host (received {url}).
+pluginUi.openExternalTitle: Open external link?
+pluginUi.openExternalDesc: "Plugin {pluginId} requested to open: {url}"
+pluginUi.openExternalConfirm: Open in browser
+pluginUi.slotConflict: Slot conflict resolved
+pluginUi.slotConflictDesc: "Slot conflict on {slot}: {count} shadowed handler(s)"
+pluginUi.sidePanelTitle: Plugin Side Panel
+pluginUi.pinSidePanel: Pin side panel
+pluginUi.unpinSidePanel: Unpin side panel
+pluginUi.closeSidePanel: Close side panel
+pluginUi.sidePanelsNav: Plugin side panels

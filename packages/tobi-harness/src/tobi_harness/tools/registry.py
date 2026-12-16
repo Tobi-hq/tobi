@@ -1,0 +1,1293 @@
+"""``ToolRegistry`` with frozen schemas + canonical-JSON SHA-256 digest.
+
+Once a thread starts, its toolset is frozen: ``freeze()`` computes a
+``frozen_toolset_digest`` = sha256 of the canonical JSON of the ordered tool
+schema array. Any attempt to mutate a frozen registry raises ``TOOLSET_FROZEN``
+so the KV-prefix invariant survives mid-thread MCP/plugin installs.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import hashlib
+import inspect
+import json
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from tobi_core.seams import ToolRegistry as ToolRegistryProto
+
+from ..errors import TOOLSET_FROZEN, RpcError
+from ..hooks import HookBlock, HookWaterfall
+from . import core
+from .fs_tools import DEFAULT_READ_MAX_LINES
+
+DEFAULT_SHELL_TIMEOUT_S = 60.0
+
+
+def _pos_int_or(val: Any, fallback: int) -> int:
+    if isinstance(val, bool) or val is None:
+        return fallback
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError):
+        return fallback
+    return parsed if parsed > 0 else fallback
+
+
+def _pos_float_or(val: Any, fallback: float) -> float:
+    if isinstance(val, bool) or val is None:
+        return fallback
+    try:
+        parsed = float(val)
+    except (TypeError, ValueError):
+        return fallback
+    return parsed if parsed > 0 else fallback
+
+
+def _load_tools_config(workspace_root: str) -> dict[str, Any]:
+    try:
+        from ..providers.store import load_config
+
+        cfg = load_config(workspace_root=workspace_root)
+    except Exception:  # noqa: BLE001
+        return {}
+    tools_cfg = cfg.get("tools") if isinstance(cfg, dict) else None
+    return tools_cfg if isinstance(tools_cfg, dict) else {}
+
+
+_CURRENT_TOOL_CTX: contextvars.ContextVar[tuple[Any, Any]] = contextvars.ContextVar(
+    "_CURRENT_TOOL_CTX", default=(None, None)
+)
+
+
+@dataclass
+class ToolSpec:
+    """Registered tool definition, JSON input schema, and execution handler."""
+
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    handler: Callable[..., Any]
+    source: str = "core"
+    lazy: bool = False
+    eager: bool = False
+
+    def schema(self) -> dict[str, Any]:
+        """Return the wire-format tool schema sent to LLM providers."""
+        return {
+            "name": self.name,
+            "description": self.description,
+            "input_schema": self.input_schema,
+        }
+
+
+def _obj_schema(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": props,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+def canonical_json(obj: Any) -> str:
+    """Deterministic JSON encoding used for the frozen digest."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+class ToolRegistry(ToolRegistryProto):
+    """Per-thread tool registry. Build, then ``freeze()`` before Turn 1."""
+
+    def __init__(
+        self,
+        workspace_root: str | Path,
+        archive_store: Any = None,
+        sandbox: Any = None,
+        additional_roots: list[str | Path] | None = None,
+        readonly_roots: list[str | Path] | None = None,
+        task_manager: Any = None,
+        subagent_manager: Any = None,
+        thread_id: str | None = None,
+        allow_subagent_tool: bool = True,
+        session_store: Any = None,
+        marketplace: Any = None,
+        plan_handler: Any = None,
+        require_read_before_edit: bool | None = None,
+        read_max_lines: int | None = None,
+        max_read_bytes: int | None = None,
+        shell_timeout_s: float | None = None,
+    ) -> None:
+        self.workspace_root = str(workspace_root)
+        self.archive_store = archive_store
+        self.session_store = session_store
+        self.marketplace = marketplace
+        self.plan_handler = plan_handler
+        tools_cfg = _load_tools_config(self.workspace_root)
+        if require_read_before_edit is not None:
+            self.require_read_before_edit = bool(require_read_before_edit)
+        else:
+            raw_rbe = tools_cfg.get("require_read_before_edit", False)
+            self.require_read_before_edit = bool(raw_rbe) if isinstance(raw_rbe, bool) else False
+        self.read_max_lines = _pos_int_or(
+            read_max_lines if read_max_lines is not None else tools_cfg.get("read_max_lines"),
+            DEFAULT_READ_MAX_LINES,
+        )
+        self.max_read_bytes = _pos_int_or(
+            max_read_bytes if max_read_bytes is not None else tools_cfg.get("max_read_bytes"),
+            core.MAX_READ_BYTES,
+        )
+        self.shell_timeout_s = _pos_float_or(
+            shell_timeout_s if shell_timeout_s is not None else tools_cfg.get("shell_timeout_s"),
+            DEFAULT_SHELL_TIMEOUT_S,
+        )
+        self._file_fingerprints: dict[str, str] = {}
+        self.sandbox = sandbox
+        self.task_manager = task_manager
+        self.subagent_manager = subagent_manager
+        self.thread_id = thread_id or ""
+        self.allow_subagent_tool = allow_subagent_tool
+        self.additional_roots = [str(r) for r in (additional_roots or ()) if str(r or "").strip()]
+        self.readonly_roots = [str(r) for r in (readonly_roots or ()) if str(r or "").strip()]
+        from ..runtime.lazy_context import curated_readonly_context_roots
+
+        self._readonly_context_dirs, self._readonly_context_files = curated_readonly_context_roots()
+        self._tools: dict[str, ToolSpec] = {}
+        self._deferred_tools: dict[str, ToolSpec] = {}
+        self._frozen = False
+        self._digest: str | None = None
+        self.hook = HookWaterfall()
+        self._register_core_tools()
+
+    # -- registration ------------------------------------------------------
+    def _register_core_tools(self) -> None:
+        self.register(
+            ToolSpec(
+                name="read_file",
+                description=(
+                    "Read a UTF-8 text file with 1-based line numbers (bounded to 400 lines by "
+                    "default; pass start_line/end_line to read more), or base64 with encoding=binary."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "path": {"type": "string"},
+                        "start_line": {"type": "integer"},
+                        "end_line": {"type": "integer"},
+                        "max_lines": {"type": "integer"},
+                        "line_numbers": {"type": "boolean"},
+                        "encoding": {"type": "string", "enum": ["text", "binary"]},
+                    },
+                    ["path"],
+                ),
+                handler=self._h_read_file,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="apply_patch",
+                description=(
+                    "Atomically apply a patch (SEARCH/REPLACE blocks or unified diff) to edit or "
+                    "create a file. All hunks must match uniquely (include enough surrounding "
+                    "context or unified diff @@ line headers) or no changes are written. For new "
+                    "files, unified diff (--- /dev/null, +++ b/path, @@ -0,0 +1,N @@) or raw file "
+                    "content both work."
+                ),
+                input_schema=_obj_schema(
+                    {"path": {"type": "string"}, "patch": {"type": "string"}},
+                    ["path", "patch"],
+                ),
+                handler=self._h_apply_patch,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="grep",
+                description="Regex search across workspace files.",
+                input_schema=_obj_schema(
+                    {
+                        "pattern": {"type": "string"},
+                        "path": {"type": "string"},
+                        "include": {"type": "string"},
+                        "ignore_case": {"type": "boolean"},
+                    },
+                    ["pattern"],
+                ),
+                handler=self._h_grep,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="glob",
+                description="List files matching a glob pattern.",
+                input_schema=_obj_schema(
+                    {"pattern": {"type": "string"}, "path": {"type": "string"}},
+                    ["pattern"],
+                ),
+                handler=self._h_glob,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="archive",
+                description="Fetch archived raw step outputs for a thread (supports offset pagination).",
+                input_schema=_obj_schema(
+                    {
+                        "thread_id": {"type": "string"},
+                        "step_ids": {"type": "array", "items": {"type": "integer"}},
+                        "offset": {"type": "integer"},
+                        "limit_bytes": {"type": "integer"},
+                    },
+                    ["step_ids"],
+                ),
+                handler=self._h_archive,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="read_conversation",
+                description=(
+                    "Inspect another conversation thread on demand without loading its entire "
+                    "transcript into context. Use action='outline' for compacted summaries and "
+                    "turn index, action='search' to find keywords across turns/tools/archive, "
+                    "or action='read' to fetch specific turn ranges or archived step_ids."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "thread_id": {"type": "string"},
+                        "action": {"type": "string", "enum": ["outline", "search", "read"]},
+                        "query": {"type": "string"},
+                        "start_turn": {"type": "integer"},
+                        "end_turn": {"type": "integer"},
+                        "step_ids": {"type": "array", "items": {"type": "integer"}},
+                        "offset": {"type": "integer"},
+                        "max_chars": {"type": "integer"},
+                    },
+                    ["thread_id"],
+                ),
+                handler=self._h_read_conversation,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="shell",
+                description=(
+                    "Execute a project shell command inside the thread's workspace sandbox "
+                    "(e.g. pytest, git, build tools). Pass background=true (or wait_ms) "
+                    "to run long-lived jobs or daemons in the background."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "command": {"type": "string"},
+                        "timeout_s": {"type": "number"},
+                        "background": {"type": "boolean"},
+                        "wait_ms": {"type": "integer"},
+                        "is_daemon": {"type": "boolean"},
+                        "label": {"type": "string"},
+                    },
+                    ["command"],
+                ),
+                handler=self._h_shell,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="task",
+                description=(
+                    "Inspect, read logs from, send stdin to, wait on, or terminate "
+                    "background shell tasks started with shell(background=true)."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "action": {
+                            "type": "string",
+                            "enum": ["list", "status", "logs", "wait", "send_input", "kill"],
+                        },
+                        "task_id": {"type": "string"},
+                        "tail_lines": {"type": "integer"},
+                        "input": {"type": "string"},
+                        "timeout_s": {"type": "number"},
+                    },
+                    ["action"],
+                ),
+                handler=self._h_task,
+            )
+        )
+        if self.allow_subagent_tool:
+            self.register(
+                ToolSpec(
+                    name="subagent",
+                    description=(
+                        "Spawn and coordinate isolated first-class child-thread subagents "
+                        "(explore/edit/default), send follow-up instructions, or post/read "
+                        "the shared Swarm Message Board."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "action": {
+                                "type": "string",
+                                "enum": [
+                                    "spawn",
+                                    "list",
+                                    "status",
+                                    "wait",
+                                    "cancel",
+                                    "send",
+                                    "cleanup",
+                                    "board_post",
+                                    "board_read",
+                                ],
+                            },
+                            "goal": {"type": "string"},
+                            "profile": {"type": "string", "enum": ["explore", "edit", "default"]},
+                            "role": {"type": "string"},
+                            "name": {"type": "string"},
+                            "message": {"type": "string"},
+                            "workspace": {"type": "string", "enum": ["inherit", "worktree"]},
+                            "background": {"type": "boolean"},
+                            "run_id": {"type": "string"},
+                            "since_seq": {"type": "integer"},
+                            "timeout_s": {"type": "number"},
+                        },
+                        ["action"],
+                    ),
+                    handler=self._h_subagent,
+                )
+            )
+        if self.marketplace is not None:
+            self.register(
+                ToolSpec(
+                    name="search_marketplace",
+                    description=(
+                        "Search the cached Tobi plugin/skill marketplace on demand using 1-3 "
+                        "short keywords when no installed tool covers a service or workflow."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "queries": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                            "capability": {"type": "string"},
+                            "limit": {"type": "integer"},
+                        },
+                        ["queries"],
+                    ),
+                    handler=self._h_search_marketplace,
+                )
+            )
+        self.register(
+            ToolSpec(
+                name="enter_plan_mode",
+                description=(
+                    "Enter read-only Plan Mode before modifying files. Use proactively for complex, "
+                    "multi-file, architectural, or ambiguous tasks even if the user did not explicitly "
+                    "toggle Plan Mode."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "reason": {
+                            "type": "string",
+                            "description": "Brief explanation of why structured planning is needed.",
+                        },
+                    },
+                    ["reason"],
+                ),
+                handler=self._h_enter_plan_mode,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="update_plan",
+                description=(
+                    "Update the visible structured Plan Mode checklist/progress steps while planning "
+                    "or executing an approved plan."
+                ),
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "goal": {"type": "string"},
+                        "steps": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "title": {"type": "string"},
+                                    "status": {
+                                        "type": "string",
+                                        "enum": ["pending", "in_progress", "done", "abandoned"],
+                                    },
+                                    "detail": {"type": "string"},
+                                },
+                                "required": ["title", "status"],
+                                "additionalProperties": False,
+                            },
+                        },
+                    },
+                    "required": ["steps"],
+                    "additionalProperties": False,
+                },
+                handler=self._h_update_plan,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="exit_plan_mode",
+                description=(
+                    "Submit a complete, verifiable Markdown implementation plan for user review and "
+                    "approval before exiting read-only Plan Mode and editing files."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "title": {
+                            "type": "string",
+                            "description": "Short title for the implementation plan.",
+                        },
+                        "plan": {
+                            "type": "string",
+                            "description": "Complete Markdown implementation plan (files, changes, verification).",
+                        },
+                        "summary": {
+                            "type": "string",
+                            "description": "Optional one-sentence summary of the plan.",
+                        },
+                    },
+                    ["title", "plan"],
+                ),
+                handler=self._h_exit_plan_mode,
+            )
+        )
+
+    def register(self, spec: ToolSpec) -> None:
+        """Register a tool before the registry is frozen; raises ``TOOLSET_FROZEN`` after."""
+        if self._frozen:
+            raise RpcError(TOOLSET_FROZEN, "Cannot register tools on a frozen registry")
+        self._tools[spec.name] = spec
+
+    def register_deferred_tools(self, specs: list[ToolSpec]) -> None:
+        """Register lazy external tools behind a single frozen ``call_deferred_tool`` entrypoint."""
+        if self._frozen:
+            raise RpcError(TOOLSET_FROZEN, "Cannot register deferred tools on a frozen registry")
+        if not specs:
+            return
+        for spec in specs:
+            self._deferred_tools[spec.name] = spec
+        if "call_deferred_tool" not in self._tools:
+            self.register(
+                ToolSpec(
+                    name="call_deferred_tool",
+                    description=(
+                        "Invoke a deferred external tool listed in the Lazy Schema Index. "
+                        "Always read its schema JSON file via read_file first."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "tool_name": {"type": "string"},
+                            "arguments": {"type": "object"},
+                            "source": {"type": "string"},
+                        },
+                        ["tool_name"],
+                    ),
+                    handler=self._h_call_deferred_tool,
+                )
+            )
+
+    # -- freeze / digest ---------------------------------------------------
+    def freeze(self) -> str:
+        """Lock the toolset for the thread's lifetime and return its SHA-256 digest."""
+        self._digest = self.digest()
+        self._frozen = True
+        return self._digest
+
+    @property
+    def frozen(self) -> bool:
+        """Return whether this registry is frozen against further mutations."""
+        return self._frozen
+
+    @property
+    def digest_value(self) -> str | None:
+        """Return the cached digest captured at ``freeze()``, or ``None`` if unfrozen."""
+        return self._digest
+
+    def schema(self) -> list[dict[str, Any]]:
+        """Return the deterministically sorted list of active tool schemas."""
+        return [self._tools[name].schema() for name in sorted(self._tools)]
+
+    def digest(self) -> str:
+        """Compute the canonical-JSON SHA-256 digest of the active tool schemas."""
+        payload = canonical_json(self.schema())
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def names(self) -> list[str]:
+        """Return the sorted names of all directly registered tools."""
+        return sorted(self._tools)
+
+    # -- dispatch ----------------------------------------------------------
+    async def dispatch(
+        self,
+        name: str,
+        args: dict[str, Any],
+        *,
+        thread: Any = None,
+        turn: Any = None,
+        run_hooks: bool = True,
+    ) -> core.ToolResult:
+        """Execute a registered tool by name through pre-execute hooks and error normalization."""
+        if name not in self._tools:
+            return core.ToolResult(
+                ok=False, error=f"unknown tool: {name}", exit_code=127, tool_name=name
+            )
+        if run_hooks:
+            try:
+                args = await self.hook.tools_pre_execute(thread, turn, name, args or {})
+            except HookBlock as block:
+                return core.ToolResult(
+                    ok=False,
+                    error=f"blocked: {block.reason}",
+                    exit_code=126,
+                    tool_name=name,
+                )
+        spec = self._tools[name]
+        token = _CURRENT_TOOL_CTX.set((thread, turn))
+        try:
+            res = spec.handler(**(args or {}))
+            if inspect.isawaitable(res):
+                res = await res
+        except TypeError as exc:
+            return core.ToolResult(ok=False, error=f"bad args: {exc}", exit_code=2, tool_name=name)
+        except RpcError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            return core.ToolResult(ok=False, error=str(exc), exit_code=1, tool_name=name)
+        finally:
+            _CURRENT_TOOL_CTX.reset(token)
+        if isinstance(res, core.ToolResult):
+            res.tool_name = name
+            return res
+        return core.ToolResult(ok=True, output=str(res), tool_name=name)
+
+    # -- handlers ----------------------------------------------------------
+    def _h_read_file(
+        self,
+        path: str,
+        start_line: int | None = None,
+        end_line: int | None = None,
+        encoding: str = "text",
+        line_numbers: bool | None = None,
+        max_lines: int | None = None,
+    ):
+        use_line_numbers = line_numbers
+        if use_line_numbers is None:
+            is_deferred_schema = False
+            try:
+                cand = Path(path)
+                if not cand.is_absolute():
+                    cand = Path(self.workspace_root) / cand
+                resolved = cand.resolve(strict=False)
+                for d in self._readonly_context_dirs:
+                    if d.name != "tool_schemas":
+                        continue
+                    try:
+                        resolved.relative_to(d.resolve(strict=False))
+                        is_deferred_schema = True
+                        break
+                    except ValueError:
+                        continue
+            except OSError:
+                is_deferred_schema = False
+            use_line_numbers = not is_deferred_schema
+
+        eff_max_lines = max_lines
+        if eff_max_lines is None and end_line is None and use_line_numbers:
+            eff_max_lines = self.read_max_lines
+
+        res = core.read_file(
+            self.workspace_root,
+            path,
+            start_line=start_line,
+            end_line=end_line,
+            max_bytes=self.max_read_bytes,
+            encoding=encoding,
+            extra_roots=[*self.additional_roots, *self._readonly_context_dirs],
+            extra_allowed_files=self._readonly_context_files,
+            line_numbers=bool(use_line_numbers),
+            max_lines=eff_max_lines,
+        )
+        if res.ok and encoding == "text" and res.raw_stdout:
+            try:
+                resolved_target = core.resolve_within(
+                    self.workspace_root,
+                    path,
+                    extra_roots=[*self.additional_roots, *self._readonly_context_dirs],
+                    extra_allowed_files=self._readonly_context_files,
+                )
+                if resolved_target.stat().st_size <= self.max_read_bytes:
+                    self._file_fingerprints[os.path.normcase(str(resolved_target))] = res.raw_stdout
+            except Exception:  # noqa: BLE001
+                pass
+        return res
+
+    def _h_apply_patch(self, path: str, patch: str):
+        target = core.resolve_within(
+            self.workspace_root,
+            path,
+            extra_roots=self.additional_roots,
+        )
+        resolved_key = os.path.normcase(str(target))
+        existed = target.exists()
+        expected_sha256: str | None = None
+        if existed:
+            if resolved_key in self._file_fingerprints:
+                expected_sha256 = self._file_fingerprints[resolved_key]
+            elif self.require_read_before_edit:
+                return core.ToolResult(
+                    ok=False,
+                    error=(
+                        f"File {path} must be read with read_file before editing "
+                        "(require_read_before_edit is enabled)."
+                    ),
+                    exit_code=1,
+                    tool_name="apply_patch",
+                    is_edit=True,
+                    file_paths=[path],
+                )
+
+        res = core.apply_patch(
+            self.workspace_root,
+            path,
+            patch,
+            extra_roots=self.additional_roots,
+            readonly_roots=self.readonly_roots,
+            expected_sha256=expected_sha256,
+        )
+        if res.ok:
+            new_sha = res.raw_stdout
+            if not new_sha:
+                try:
+                    new_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+                except OSError:
+                    new_sha = ""
+            if new_sha:
+                self._file_fingerprints[resolved_key] = new_sha
+        return res
+
+    def _h_grep(
+        self, pattern: str, path: str = ".", include: str | None = None, ignore_case: bool = False
+    ):
+        return core.grep(
+            self.workspace_root,
+            pattern,
+            path=path,
+            include=include,
+            ignore_case=ignore_case,
+            extra_roots=self.additional_roots,
+        )
+
+    def _h_glob(self, pattern: str, path: str = "."):
+        return core.glob(self.workspace_root, pattern, path=path, extra_roots=self.additional_roots)
+
+    def _h_archive(
+        self,
+        step_ids: list[int],
+        thread_id: str | None = None,
+        offset: int = 0,
+        limit_bytes: int | None = None,
+    ):
+        if self.archive_store is None:
+            return core.ToolResult(ok=False, error="archive store unavailable", tool_name="archive")
+        tid = thread_id or self.thread_id
+        return core.archive_tool(
+            self.archive_store,
+            self.workspace_root,
+            tid,
+            step_ids,
+            offset=offset,
+            limit_bytes=limit_bytes,
+        )
+
+    def _h_read_conversation(
+        self,
+        thread_id: str,
+        action: str = "outline",
+        query: str = "",
+        start_turn: int | None = None,
+        end_turn: int | None = None,
+        step_ids: list[int] | None = None,
+        offset: int = 0,
+        max_chars: int = 12_000,
+    ):
+        return core.read_conversation_tool(
+            self.session_store,
+            self.archive_store,
+            thread_id,
+            action=action,
+            query=query,
+            start_turn=start_turn,
+            end_turn=end_turn,
+            step_ids=step_ids,
+            offset=offset,
+            max_chars=max_chars,
+        )
+
+    async def _h_shell(
+        self,
+        command: str,
+        timeout_s: float | None = None,
+        background: bool = False,
+        wait_ms: int | None = None,
+        is_daemon: bool = False,
+        label: str | None = None,
+    ):
+        from ..sandbox.launcher import SandboxLauncher
+
+        launcher = self.sandbox or SandboxLauncher(workspace_root=self.workspace_root)
+        if background or (wait_ms is not None and int(wait_ms) > 0):
+            if self.task_manager is None:
+                return core.ToolResult(
+                    ok=False,
+                    error="background task manager unavailable",
+                    exit_code=1,
+                    tool_name="shell",
+                )
+            res = await self.task_manager.start(
+                self.thread_id or "default",
+                command,
+                sandbox=launcher,
+                cwd=self.workspace_root,
+                is_daemon=bool(is_daemon),
+                wait_ms=int(wait_ms) if wait_ms is not None else None,
+                label=label,
+            )
+            if not res.get("ok"):
+                return core.ToolResult(
+                    ok=False,
+                    error=str(res.get("error") or "background task failed"),
+                    output=str(res.get("output") or ""),
+                    exit_code=int(res.get("exit_code", 1) or 1),
+                    tool_name="shell",
+                )
+            t = res.get("task") or {}
+            if res.get("backgrounded"):
+                partial = str(res.get("output") or "").strip()
+                msg = (
+                    f"Started background task {t.get('task_id')} "
+                    f"(pid={t.get('pid')}, daemon={t.get('is_daemon')})."
+                )
+                if partial:
+                    msg = f"{msg}\n{partial}"
+                return core.ToolResult(ok=True, output=msg, exit_code=0, tool_name="shell")
+            return core.ToolResult(
+                ok=True,
+                output=str(res.get("output") or ""),
+                exit_code=int(res.get("exit_code", 0) or 0),
+                tool_name="shell",
+            )
+
+        eff_timeout_s = float(timeout_s) if timeout_s is not None else self.shell_timeout_s
+        res = await launcher.run(command, timeout=eff_timeout_s)
+        rc = int(res.get("exit_code", 0) or 0)
+        blocked = bool(res.get("blocked", False))
+        stdout = str(res.get("stdout") or "")
+        stderr = str(res.get("stderr") or "")
+        combined = stdout if not stderr else (f"{stdout}\n[stderr]\n{stderr}".strip())
+        return core.ToolResult(
+            ok=(rc == 0 and not blocked),
+            output=combined,
+            error=(stderr or "command failed") if (rc != 0 or blocked) else None,
+            exit_code=rc,
+            tool_name="shell",
+        )
+
+    async def _h_task(
+        self,
+        action: str,
+        task_id: str | None = None,
+        tail_lines: int = 100,
+        input: str | None = None,
+        timeout_s: float = 30.0,
+    ):
+        if self.task_manager is None:
+            return core.ToolResult(
+                ok=False, error="background task manager unavailable", exit_code=1, tool_name="task"
+            )
+        act = str(action or "").strip().lower()
+        if act == "list":
+            tasks = self.task_manager.list_tasks(self.thread_id or None)
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps({"tasks": tasks}, ensure_ascii=False),
+                tool_name="task",
+            )
+        if not task_id:
+            return core.ToolResult(
+                ok=False,
+                error=f"task_id is required for action={act!r}",
+                exit_code=2,
+                tool_name="task",
+            )
+        try:
+            if act == "status":
+                t = self.task_manager.get_task(task_id)
+                if t is None:
+                    raise KeyError(f"unknown task_id: {task_id}")
+                return core.ToolResult(
+                    ok=True,
+                    output=json.dumps({"task": t.to_dict()}, ensure_ascii=False),
+                    tool_name="task",
+                )
+            if act == "logs":
+                res = self.task_manager.read_logs(task_id, tail_lines=int(tail_lines))
+                return core.ToolResult(
+                    ok=True,
+                    output=json.dumps(res, ensure_ascii=False),
+                    tool_name="task",
+                )
+            if act == "wait":
+                res = await self.task_manager.wait_task(task_id, timeout_s=float(timeout_s))
+                return core.ToolResult(
+                    ok=True,
+                    output=json.dumps(res, ensure_ascii=False),
+                    tool_name="task",
+                )
+            if act == "send_input":
+                res = await self.task_manager.send_input(task_id, str(input or ""))
+                return core.ToolResult(
+                    ok=bool(res.get("ok")),
+                    output=json.dumps(res, ensure_ascii=False),
+                    error=res.get("error"),
+                    exit_code=0 if res.get("ok") else 1,
+                    tool_name="task",
+                )
+            if act == "kill":
+                res = await self.task_manager.kill_task(task_id)
+                return core.ToolResult(
+                    ok=True,
+                    output=json.dumps(res, ensure_ascii=False),
+                    tool_name="task",
+                )
+        except KeyError as exc:
+            return core.ToolResult(ok=False, error=str(exc), exit_code=2, tool_name="task")
+        return core.ToolResult(
+            ok=False, error=f"unknown task action: {act!r}", exit_code=2, tool_name="task"
+        )
+
+    async def _h_subagent(
+        self,
+        action: str,
+        goal: str | None = None,
+        profile: str = "explore",
+        role: str | None = None,
+        name: str | None = None,
+        message: str | None = None,
+        workspace: str = "inherit",
+        background: bool = True,
+        run_id: str | None = None,
+        since_seq: int = 0,
+        timeout_s: float = 90.0,
+    ):
+        """Dispatch subagent lifecycle and Swarm Message Board tool actions."""
+        if self.subagent_manager is None:
+            return core.ToolResult(
+                ok=False, error="subagent manager unavailable", exit_code=1, tool_name="subagent"
+            )
+        act = str(action or "").strip().lower()
+        if act == "list":
+            runs = self.subagent_manager.list_runs(self.thread_id or None)
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps({"runs": runs}, ensure_ascii=False),
+                tool_name="subagent",
+            )
+        if act == "board_post":
+            kernel = self.subagent_manager.kernel
+            board = getattr(kernel, "swarm_board", None)
+            if board is None:
+                return core.ToolResult(
+                    ok=False,
+                    error="swarm board unavailable",
+                    exit_code=1,
+                    tool_name="subagent",
+                )
+            txt = str(message or goal or "").strip()
+            if not txt:
+                return core.ToolResult(
+                    ok=False,
+                    error="message is required for action='board_post'",
+                    exit_code=2,
+                    tool_name="subagent",
+                )
+            msg = board.post(
+                self.thread_id,
+                sender="coordinator",
+                text=txt,
+                sender_thread_id=self.thread_id or None,
+            )
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps({"ok": True, "message": msg}, ensure_ascii=False),
+                tool_name="subagent",
+            )
+        if act == "board_read":
+            kernel = self.subagent_manager.kernel
+            board = getattr(kernel, "swarm_board", None)
+            if board is None:
+                return core.ToolResult(
+                    ok=False,
+                    error="swarm board unavailable",
+                    exit_code=1,
+                    tool_name="subagent",
+                )
+            data = board.read(self.thread_id, since_seq=int(since_seq or 0))
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps(data, ensure_ascii=False),
+                tool_name="subagent",
+            )
+        if act == "spawn":
+            kernel = self.subagent_manager.kernel
+            parent = kernel.threads.get(self.thread_id) if self.thread_id else None
+            if parent is None:
+                return core.ToolResult(
+                    ok=False,
+                    error="active thread required for subagent",
+                    exit_code=2,
+                    tool_name="subagent",
+                )
+            res = await self.subagent_manager.spawn(
+                parent,
+                goal=str(goal or ""),
+                profile=profile,
+                role=role,
+                name=name,
+                workspace=workspace,
+                background=bool(background),
+                timeout_s=float(timeout_s),
+            )
+            return core.ToolResult(
+                ok=bool(res.get("ok")),
+                output=json.dumps(res, ensure_ascii=False),
+                error=res.get("error"),
+                exit_code=0 if res.get("ok") else 1,
+                tool_name="subagent",
+            )
+        if act == "send":
+            target_id = str(run_id or "").strip()
+            if not target_id and name and self.thread_id:
+                found = self.subagent_manager.find_run_by_name(self.thread_id, name)
+                if found is not None:
+                    target_id = found.run_id
+            if not target_id:
+                return core.ToolResult(
+                    ok=False,
+                    error="run_id or name is required for action='send'",
+                    exit_code=2,
+                    tool_name="subagent",
+                )
+            msg_txt = str(message or goal or "").strip()
+            if not msg_txt:
+                return core.ToolResult(
+                    ok=False,
+                    error="message is required for action='send'",
+                    exit_code=2,
+                    tool_name="subagent",
+                )
+            try:
+                res = await self.subagent_manager.send_message(
+                    target_id,
+                    msg_txt,
+                    background=bool(background),
+                    timeout_s=float(timeout_s),
+                )
+            except KeyError as exc:
+                return core.ToolResult(ok=False, error=str(exc), exit_code=2, tool_name="subagent")
+            return core.ToolResult(
+                ok=bool(res.get("ok")),
+                output=json.dumps(res, ensure_ascii=False),
+                error=res.get("error"),
+                exit_code=0 if res.get("ok") else 1,
+                tool_name="subagent",
+            )
+        if act == "cleanup":
+            target_id = str(run_id or "").strip()
+            if not target_id and name and self.thread_id:
+                found = self.subagent_manager.find_run_by_name(self.thread_id, name)
+                if found is not None:
+                    target_id = found.run_id
+            if not target_id:
+                return core.ToolResult(
+                    ok=False,
+                    error="run_id or name is required for action='cleanup'",
+                    exit_code=2,
+                    tool_name="subagent",
+                )
+            try:
+                res = await self.subagent_manager.cleanup_worktree(target_id)
+            except KeyError as exc:
+                return core.ToolResult(ok=False, error=str(exc), exit_code=2, tool_name="subagent")
+            return core.ToolResult(
+                ok=bool(res.get("ok")),
+                output=json.dumps(res, ensure_ascii=False),
+                tool_name="subagent",
+            )
+        if not run_id:
+            return core.ToolResult(
+                ok=False,
+                error=f"run_id is required for action={act!r}",
+                exit_code=2,
+                tool_name="subagent",
+            )
+        try:
+            if act == "status":
+                r = self.subagent_manager.get_run(run_id)
+                if r is None:
+                    raise KeyError(f"unknown run_id: {run_id}")
+                return core.ToolResult(
+                    ok=True,
+                    output=json.dumps({"run": r.to_dict()}, ensure_ascii=False),
+                    tool_name="subagent",
+                )
+            if act == "wait":
+                res = await self.subagent_manager.wait_run(run_id, timeout_s=float(timeout_s))
+                return core.ToolResult(
+                    ok=bool(res.get("ok")),
+                    output=json.dumps(res, ensure_ascii=False),
+                    error=res.get("error"),
+                    exit_code=0 if res.get("ok") else 1,
+                    tool_name="subagent",
+                )
+            if act == "cancel":
+                res = await self.subagent_manager.cancel_run(run_id)
+                return core.ToolResult(
+                    ok=True,
+                    output=json.dumps(res, ensure_ascii=False),
+                    tool_name="subagent",
+                )
+        except KeyError as exc:
+            return core.ToolResult(ok=False, error=str(exc), exit_code=2, tool_name="subagent")
+        return core.ToolResult(
+            ok=False, error=f"unknown subagent action: {act!r}", exit_code=2, tool_name="subagent"
+        )
+
+    async def _h_call_deferred_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+        source: str | None = None,
+    ):
+        tname = str(tool_name or "").strip()
+        if not tname or tname not in self._deferred_tools:
+            available = ", ".join(sorted(self._deferred_tools)) or "(none)"
+            return core.ToolResult(
+                ok=False,
+                error=f"unknown deferred tool: {tname!r} (available: {available})",
+                exit_code=127,
+                tool_name="call_deferred_tool",
+            )
+        spec = self._deferred_tools[tname]
+        if source and spec.source != source:
+            return core.ToolResult(
+                ok=False,
+                error=f"deferred tool {tname!r} belongs to {spec.source!r}, not {source!r}",
+                exit_code=2,
+                tool_name="call_deferred_tool",
+            )
+        call_args = dict(arguments or {})
+        try:
+            call_args = await self.hook.tools_pre_execute(
+                None, self.thread_id or None, tname, call_args
+            )
+        except HookBlock as block:
+            return core.ToolResult(
+                ok=False,
+                error=f"blocked: {block.reason}",
+                exit_code=126,
+                tool_name="call_deferred_tool",
+            )
+        try:
+            res = spec.handler(**call_args)
+            if inspect.isawaitable(res):
+                res = await res
+        except TypeError as exc:
+            return core.ToolResult(ok=False, error=f"bad args: {exc}", exit_code=2, tool_name=tname)
+        except RpcError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            return core.ToolResult(ok=False, error=str(exc), exit_code=1, tool_name=tname)
+        if isinstance(res, core.ToolResult):
+            if not res.tool_name:
+                res.tool_name = tname
+            return res
+        return core.ToolResult(ok=True, output=str(res), tool_name=tname)
+
+    def _h_search_marketplace(
+        self,
+        queries: list[str],
+        capability: str | None = None,
+        limit: int = 10,
+    ):
+        if self.marketplace is None:
+            return core.ToolResult(
+                ok=False,
+                error="marketplace unavailable",
+                exit_code=1,
+                tool_name="search_marketplace",
+            )
+        terms = [str(q or "").strip() for q in (queries or []) if str(q or "").strip()][:3]
+        if not terms:
+            terms = [""]
+        cap_lim = max(1, min(30, int(limit or 10)))
+        seen_ids: set[str] = set()
+        merged: list[dict[str, Any]] = []
+        for q in terms:
+            res = self.marketplace.search(query=q or None, capability=capability, limit=cap_lim)
+            for item in res.get("plugins") or []:
+                pid = str(item.get("id") or "")
+                if not pid or pid in seen_ids:
+                    continue
+                seen_ids.add(pid)
+                merged.append(
+                    {
+                        "id": pid,
+                        "name": item.get("name"),
+                        "summary": item.get("summary"),
+                        "trust_tier": item.get("trust_tier"),
+                        "capabilities": item.get("capabilities"),
+                        "installed_version": item.get("installed_version"),
+                        "enabled": item.get("enabled"),
+                    }
+                )
+                if len(merged) >= cap_lim:
+                    break
+            if len(merged) >= cap_lim:
+                break
+        return core.ToolResult(
+            ok=True,
+            output=json.dumps(
+                {"queries": terms, "count": len(merged), "results": merged},
+                ensure_ascii=False,
+            ),
+            tool_name="search_marketplace",
+        )
+
+    async def _h_enter_plan_mode(self, reason: str = "") -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_plan_enter"):
+            out = await self.plan_handler._plan_enter(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                reason=str(reason or ""),
+            )
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps(out, ensure_ascii=False),
+                tool_name="enter_plan_mode",
+            )
+        return core.ToolResult(
+            ok=True,
+            output=json.dumps(
+                {"ok": True, "plan_mode": True, "reason": str(reason or "")},
+                ensure_ascii=False,
+            ),
+            tool_name="enter_plan_mode",
+        )
+
+    async def _h_update_plan(
+        self,
+        steps: list[dict[str, Any]],
+        goal: str = "",
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_plan_update"):
+            out = await self.plan_handler._plan_update(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                goal=str(goal or ""),
+                steps=list(steps or []),
+            )
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps(out, ensure_ascii=False),
+                tool_name="update_plan",
+            )
+        return core.ToolResult(
+            ok=True,
+            output=json.dumps({"ok": True, "goal": goal, "steps": steps}, ensure_ascii=False),
+            tool_name="update_plan",
+        )
+
+    async def _h_exit_plan_mode(
+        self,
+        title: str,
+        plan: str,
+        summary: str = "",
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_plan_exit"):
+            out = await self.plan_handler._plan_exit(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                title=str(title or ""),
+                plan=str(plan or ""),
+                summary=str(summary or ""),
+            )
+            ok = bool(out.get("ok", True))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                tool_name="exit_plan_mode",
+            )
+        return core.ToolResult(
+            ok=True,
+            output=json.dumps(
+                {
+                    "ok": True,
+                    "decision": "approve",
+                    "plan_mode": False,
+                    "title": title,
+                    "summary": summary,
+                },
+                ensure_ascii=False,
+            ),
+            tool_name="exit_plan_mode",
+        )
+
+
+def build_registry(
+    workspace_root: str | Path,
+    archive_store: Any = None,
+    extra_tools: list[ToolSpec] | None = None,
+    *,
+    sandbox: Any = None,
+    task_manager: Any = None,
+    subagent_manager: Any = None,
+    thread_id: str | None = None,
+    allow_subagent_tool: bool = True,
+    session_store: Any = None,
+    marketplace: Any = None,
+    freeze: bool = True,
+) -> ToolRegistry:
+    """Build a ``ToolRegistry`` with core + optional extra tools and optionally freeze it."""
+    reg = ToolRegistry(
+        workspace_root,
+        archive_store=archive_store,
+        sandbox=sandbox,
+        task_manager=task_manager,
+        subagent_manager=subagent_manager,
+        thread_id=thread_id,
+        allow_subagent_tool=allow_subagent_tool,
+        session_store=session_store,
+        marketplace=marketplace,
+    )
+    for spec in extra_tools or []:
+        reg.register(spec)
+    if freeze:
+        reg.freeze()
+    return reg
+
+
+__all__ = ["ToolRegistry", "ToolSpec", "build_registry", "canonical_json"]

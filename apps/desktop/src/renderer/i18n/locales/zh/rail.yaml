@@ -1,0 +1,93 @@
+# ---- nav (22) ----
+nav.newConversation: 新建会话
+nav.automations: 自动化
+nav.plugins: 插件
+nav.settings: 设置
+nav.projects: 项目列表
+nav.switchWorkspace: 切换工作区
+nav.workspaces: 工作区
+nav.openFolder: 打开文件夹…
+nav.hideSidebar: 收起侧边栏
+nav.showSidebar: 展开侧边栏
+nav.back: 后退
+nav.forward: 前进
+nav.commandsSearch: 搜索与命令
+nav.noProjects: 暂无项目，点击右上角打开文件夹开始。
+nav.projectOptions: 项目选项
+nav.projectSettings: 项目设置 (.tobi)
+nav.copyPath: 复制路径
+nav.removeFromSidebar: 从侧边栏移除
+nav.startConversation: 新建会话…
+nav.running: 运行中
+nav.openProjectFolder: 打开项目文件夹
+nav.untitledSession: 未命名会话
+
+# ---- thread (13) ----
+thread.hideWorkbench: 收起右侧栏
+thread.showWorkbench: 展开右侧栏
+thread.threadOptions: 会话选项
+thread.renameSession: 重命名会话
+thread.forkCurrent: 在当前目录分叉
+thread.forkWorktree: 在新建 Git Worktree 中分叉
+thread.compactContext: 压缩上下文 (/compact)
+thread.contextTelemetry: 上下文与遥测
+thread.copyThreadId: 复制 Thread ID
+thread.agentRunning: "{count} 个代理运行中"
+thread.agentsRunning: "{count} 个代理运行中"
+thread.runningAgentsTitle: "运行中的代理"
+thread.runningThreadsSection: "会话代理"
+thread.runningSubagentsSection: "异步子代理"
+thread.currentThreadTag: "当前"
+thread.stopAgent: "停止代理"
+thread.stopAgentDone: "已发送停止指令。"
+thread.noRunningAgents: "当前没有运行中的代理。"
+thread.viewTasksPane: "查看任务面板"
+thread.backgroundTasksCount: "{count} 个后台任务"
+thread.backToParent: 返回父会话
+thread.needsApproval: 等待审批
+thread.noActivity: 暂无会话记录，在下方输入指令开始。
+
+# ---- threadMenu (21) ----
+threadMenu.rename: 重命名
+threadMenu.pinThread: 置顶此会话
+threadMenu.unpinThread: 取消置顶会话
+threadMenu.pinProject: 置顶整个项目
+threadMenu.unpinProject: 取消置顶项目
+threadMenu.markUnread: 标记为未读
+threadMenu.markRead: 标记为已读
+threadMenu.copy: 复制
+threadMenu.copyTitle: 复制标题
+threadMenu.copyThreadId: 复制 Thread ID
+threadMenu.copyPath: 复制项目路径
+threadMenu.fork: 派生会话
+threadMenu.forkCurrent: 在当前目录派生
+threadMenu.forkWorktree: 在新建 Worktree 中派生
+threadMenu.archive: 归档
+threadMenu.unarchive: 取消归档
+threadMenu.archivedSection: 已归档 ({count})
+threadMenu.delete: 删除
+threadMenu.deleteTitle: 删除会话
+threadMenu.deleteConfirm: 确定要删除会话「{title}」吗？此操作无法撤销。
+threadMenu.moreActions: 更多操作
+
+# ---- newConv (32) ----
+newConv.headerTitle: 新建会话
+newConv.title: 开始新会话
+newConv.subtitle: 选择一个工作区文件夹并发送指令以启动会话。
+newConv.selectWorkspace: 选择工作区
+newConv.noRecentProjects: 暂无近期项目
+newConv.envLocal: 本地工作区
+newConv.envLocalHint: 直接在本地项目目录中运行
+newConv.envCloud: 云端沙箱
+newConv.envCloudHint: 隔离的云端容器运行时
+newConv.envRemote: 远程服务器
+newConv.envRemoteHint: 通过 HTTP / WebSocket 连接
+newConv.connectRemote: 连接到远程服务器…
+newConv.configureRemote: 配置远程服务器地址…
+newConv.sandboxDefault: 沙箱：默认
+newConv.sandboxDefaultTitle: 默认本地沙箱
+newConv.sandboxDefaultDesc: 使用服务端默认本地沙箱后端
+newConv.sandboxUnconfigured: 未配置
+newConv.sandboxNoPolicy: 不支持 {policy}
+newConv.sandboxSuspendResume: 支持休眠/恢复
+newConv.sandboxNativeSnapshot: 原生快照

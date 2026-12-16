@@ -1,0 +1,151 @@
+/* Keyframe animations for toasts, progress cards, and notification cards. */
+
+@keyframes tobi-toast-tf {
+  0% {
+    will-change: transform, opacity;
+    transform: translateY(-12px) scale(0.96);
+  }
+  99% {
+    will-change: transform, opacity;
+  }
+  100% {
+    will-change: auto;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tobi-progress-card-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tobi-toast-4a-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+    filter: blur(8px);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes tobi-toast-4a-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+    filter: blur(6px);
+  }
+}
+
+@keyframes tobi-toast-sheen-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes tobi-toast-morph-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-5px);
+    filter: blur(4px);
+  }
+}
+
+@keyframes tobi-toast-morph-in {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0px);
+  }
+}
+
+@keyframes tobi-toast-icon-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5);
+    filter: blur(3px);
+  }
+}
+
+@keyframes tobi-toast-icon-in {
+  0% {
+    opacity: 0;
+    transform: rotate(-40deg) scale(0.5);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes tobi-notif-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-56px) scale(0.97);
+    filter: blur(4px);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes tobi-notif-dismiss {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+}

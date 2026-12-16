@@ -1,0 +1,26 @@
+[project]
+name = "tobi-plugin-sdk"
+version = "1.0.0"
+description = "Thin, versioned Pure-Python SDK for Tobi Stable Tier plugins (plugin_api = 1)"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = ["pydantic>=2.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+tobi-plugin-host = "tobi_plugin_sdk.runner:main"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = ["E501"]

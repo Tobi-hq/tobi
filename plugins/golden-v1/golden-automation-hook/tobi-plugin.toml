@@ -1,0 +1,44 @@
+[plugin]
+id = "tobi-golden/golden-automation-hook"
+name = "Golden Automation Hook v1"
+version = "1.0.0"
+description = "Frozen v1 golden conformance plugin declaring [[capabilities.triggers]] (golden.ci_failed) and [[capabilities.sinks]] (golden-notify)."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.backend]
+entry = "golden_automation_hook.plugin:app"
+tools = ["golden_emit_ci_failed"]
+commands = ["golden-ci-fail"]
+rpc_namespace = "ext.tobi-golden.golden-automation-hook"
+
+[[capabilities.triggers]]
+event_type = "golden.ci_failed"
+title = "Golden CI Failed"
+description = "Emitted when a CI job fails and requires automated triage."
+payload_schema = { type = "object", properties = { branch = { type = "string" }, job = { type = "string" }, exit_code = { type = "integer" } } }
+
+[[capabilities.sinks]]
+sink_id = "golden-notify"
+title = "Golden Notify Sink"
+description = "Captures automation run delivery summaries for conformance verification."
+config_schema = { type = "object", properties = { channel = { type = "string", default = "#ci-alerts" } } }
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = false
+rpc_read_thread = false
+rpc_write_thread = false
+kernel_in_process = false
+
+[settings.default_channel]
+type = "string"
+title = "Default Delivery Channel"
+description = "Fallback channel used by golden-notify when sink config omits channel."
+default = "#ci-alerts"

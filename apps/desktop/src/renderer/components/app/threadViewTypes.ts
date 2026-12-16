@@ -1,0 +1,119 @@
+/**
+ * Prop type definitions for `ThreadView`.
+ */
+import type { ReactNode } from 'react';
+import type { TobiRpcClient } from '../../../rpc/client';
+import type {
+  ActivityEvent,
+  CommandDescriptor,
+  Effort,
+  PendingPlanApproval,
+  PlanStepItem,
+  PluginUiViewDescriptor,
+  ProviderSummary,
+  SandboxBackendInfo,
+  SandboxEnforcementInfo,
+  SlotConflict,
+  SubagentRunRecord,
+  SubagentThreadMeta,
+  Telemetry,
+  TurnAttachment,
+} from '../../../rpc/protocol';
+import type { StreamRow, StreamStore } from '../../state/stream';
+import type { ExecEnv, SecurityTier } from '../Composer';
+import type { QueuedMessage } from '../composer/QueuedMessagesBar';
+import type { PlanDocument } from '../inspector/FilesPanes';
+import type { RunningAgentThread } from '../RunningAgentsPopover';
+
+export interface ThreadViewProps {
+  project: string;
+  title: string;
+  rows?: StreamRow[];
+  streamStore?: StreamStore;
+  client: TobiRpcClient;
+  threadId: string;
+  parentThreadId?: string | null;
+  parentThreadTitle?: string;
+  subagentMeta?: SubagentThreadMeta | null;
+  onBackToParent?: (parentThreadId: string) => void;
+  workspaceRoot?: string | null;
+  running: boolean;
+  runningBackgroundCount?: number;
+  runningThreads?: RunningAgentThread[];
+  runningSubagents?: SubagentRunRecord[];
+  threadTitlesById?: Record<string, string>;
+  onSelectRunningThread?: (threadId: string) => void;
+  onStopRunningThread?: (threadId: string, turnId?: string | null) => Promise<void> | void;
+  onOpenSubagent?: (threadId: string) => void;
+  onStopSubagent?: (runId: string) => Promise<void> | void;
+  onRefreshRunningAgents?: () => void;
+  onOpenTasks?: () => void;
+  prompt: string;
+  onPromptChange: (next: string) => void;
+  queuedMessages?: QueuedMessage[];
+  pendingDraft?: { nonce: number; text: string; attachments?: TurnAttachment[] } | null;
+  onQueueMessage?: (text: string, attachments?: TurnAttachment[]) => void;
+  onSendQueuedNow?: (id: string) => void;
+  onEditQueued?: (id: string) => void;
+  onRemoveQueued?: (id: string) => void;
+  onRecallLastQueued?: () => void;
+  onSend: (attachments?: TurnAttachment[], promptText?: string) => void;
+  onCancel: () => void;
+  tier: SecurityTier;
+  onTierChange: (next: SecurityTier) => void;
+  env: ExecEnv;
+  onEnvChange: (next: ExecEnv) => void;
+  model?: string;
+  provider?: string | null;
+  providers?: ProviderSummary[];
+  onSelectModel?: (provider: string | undefined, model: string) => void;
+  reasoningEffort?: Effort | 'default';
+  onSelectReasoningEffort?: (effort: Effort | 'default') => void;
+  telemetry?: Telemetry | null;
+  onPin: (segmentId: string, pinned: boolean) => void | Promise<void>;
+  onOpenTelemetry: () => void;
+  telemetryOpen?: boolean;
+  onCloseTelemetry?: () => void;
+  onFork: (mode: 'current' | 'worktree', fromTurnId?: string) => void;
+  onRenameTitle?: (nextTitle: string) => void;
+  onCompact?: () => void;
+  onOpenCommands?: () => void;
+  onConfigureRemote?: () => void;
+  railControls?: ReactNode;
+  inspectorOpen?: boolean;
+  onToggleInspector?: () => void;
+  onAttach?: () => void;
+  onOpenBrowser?: () => void;
+  onOpenPlugins?: () => void;
+  onQuoteText?: (quotedText: string) => void;
+  onSideQuestion?: (quotedText: string) => void;
+  onViewChanges?: () => void;
+  onDismissCommandOutput?: (id: string) => void;
+  onRunCommand?: (rawCmd: string) => void;
+  composerFocusTrigger?: number;
+  pendingQuote?: { nonce: number; text: string } | null;
+  error?: string | null;
+  onDismissError?: () => void;
+  banner?: string | null;
+  onDismissBanner?: () => void;
+  vimMode?: boolean;
+  sendShortcut?: 'enter' | 'ctrl-enter';
+  commands?: CommandDescriptor[];
+  onRunSlashCommand?: (rawInput: string) => void;
+  onRequestUndo?: (turnId: string) => void;
+  sandboxBackends?: SandboxBackendInfo[];
+  sandboxEnforcement?: SandboxEnforcementInfo | null;
+  planMode?: boolean;
+  onTogglePlanMode?: () => void;
+  planGoal?: string;
+  planSteps?: PlanStepItem[];
+  pendingPlanApproval?: PendingPlanApproval | null;
+  onViewPlanInSidebar?: () => void;
+  onOpenPlanDoc?: (doc: PlanDocument) => void;
+  onOpenFile?: (relPath: string) => void;
+  showWindowControls?: boolean;
+  slotEntries?: PluginUiViewDescriptor[];
+  slotConflicts?: SlotConflict[];
+  activity?: ActivityEvent | null;
+  onPluginNotify?: (message: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
+}

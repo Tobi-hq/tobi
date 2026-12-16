@@ -1,0 +1,93 @@
+# ---- nav (22) ----
+nav.newConversation: New conversation
+nav.automations: Automations
+nav.plugins: Plugins
+nav.settings: Settings
+nav.projects: Projects
+nav.switchWorkspace: Switch workspace
+nav.workspaces: Workspaces
+nav.openFolder: Open folder…
+nav.hideSidebar: Hide sidebar
+nav.showSidebar: Show sidebar
+nav.back: Back
+nav.forward: Forward
+nav.commandsSearch: Commands & search
+nav.noProjects: No projects yet. Add a folder to start.
+nav.projectOptions: Project options
+nav.projectSettings: Project settings (.tobi)
+nav.copyPath: Copy path
+nav.removeFromSidebar: Remove from sidebar
+nav.startConversation: Start a conversation…
+nav.running: Running
+nav.openProjectFolder: Open project folder
+nav.untitledSession: Untitled session
+
+# ---- thread (13) ----
+thread.hideWorkbench: Hide workbench
+thread.showWorkbench: Show workbench
+thread.threadOptions: Thread options
+thread.renameSession: Rename session
+thread.forkCurrent: Fork in current folder
+thread.forkWorktree: Fork in new git worktree
+thread.compactContext: Compact context (/compact)
+thread.contextTelemetry: Context & Telemetry
+thread.copyThreadId: Copy Thread ID
+thread.agentRunning: "{count} agent running"
+thread.agentsRunning: "{count} agents running"
+thread.runningAgentsTitle: "Running agents"
+thread.runningThreadsSection: "Conversations"
+thread.runningSubagentsSection: "Subagents"
+thread.currentThreadTag: "Current"
+thread.stopAgent: "Stop agent"
+thread.stopAgentDone: "Stop signal sent."
+thread.noRunningAgents: "No agents are currently running."
+thread.viewTasksPane: "Open tasks panel"
+thread.backgroundTasksCount: "{count} background"
+thread.backToParent: Back to parent
+thread.needsApproval: Needs approval
+thread.noActivity: No activity yet. Send a prompt below to start a turn.
+
+# ---- threadMenu (21) ----
+threadMenu.rename: Rename
+threadMenu.pinThread: Pin conversation
+threadMenu.unpinThread: Unpin conversation
+threadMenu.pinProject: Pin project
+threadMenu.unpinProject: Unpin project
+threadMenu.markUnread: Mark as unread
+threadMenu.markRead: Mark as read
+threadMenu.copy: Copy
+threadMenu.copyTitle: Copy title
+threadMenu.copyThreadId: Copy Thread ID
+threadMenu.copyPath: Copy workspace path
+threadMenu.fork: Fork conversation
+threadMenu.forkCurrent: Fork in current folder
+threadMenu.forkWorktree: Fork in new git worktree
+threadMenu.archive: Archive
+threadMenu.unarchive: Restore from archive
+threadMenu.archivedSection: Archived ({count})
+threadMenu.delete: Delete
+threadMenu.deleteTitle: Delete conversation
+threadMenu.deleteConfirm: Are you sure you want to delete "{title}"? This action cannot be undone.
+threadMenu.moreActions: More actions
+
+# ---- newConv (32) ----
+newConv.headerTitle: New conversation
+newConv.title: Start a new conversation
+newConv.subtitle: Pick a workspace folder and send a prompt to launch a thread.
+newConv.selectWorkspace: Select workspace
+newConv.noRecentProjects: No recent projects yet
+newConv.envLocal: Local workspace
+newConv.envLocalHint: Runs directly in the project folder
+newConv.envCloud: Cloud Sandbox
+newConv.envCloudHint: Isolated cloud container runtime
+newConv.envRemote: Remote server
+newConv.envRemoteHint: Attached over HTTP / WebSocket
+newConv.connectRemote: Connect to remote server…
+newConv.configureRemote: Configure remote endpoint…
+newConv.sandboxDefault: "Sandbox: Default"
+newConv.sandboxDefaultTitle: Default OS Sandbox
+newConv.sandboxDefaultDesc: Uses server default local sandbox backend
+newConv.sandboxUnconfigured: unconfigured
+newConv.sandboxNoPolicy: no {policy}
+newConv.sandboxSuspendResume: suspend/resume
+newConv.sandboxNativeSnapshot: native snapshot

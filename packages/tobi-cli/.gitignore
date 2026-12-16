@@ -1,0 +1,5 @@
+# Transient artifacts created by the real-harness ACP roundtrip test.
+tests/_acp_*
+tests/_tmp_rt/
+__pycache__/
+*.pyc

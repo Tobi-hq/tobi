@@ -1,0 +1,132 @@
+# ---- composer (54) ----
+composer.placeholderEnter: 输入任何指令…（Enter 发送，Shift+Enter 换行，/ 打开命令）
+composer.placeholderCtrlEnter: 输入任何指令…（Ctrl+Enter 发送，/ 打开命令）
+composer.placeholderRunningEnter: 代理运行中… 输入下一条指令将加入队列（Enter 排队）
+composer.placeholderRunningCtrlEnter: 代理运行中… 输入下一条指令将加入队列（Ctrl+Enter 排队）
+composer.autoModel: 自动选择模型
+composer.modelAndProvider: 模型与供应商
+composer.providersLabel: 供应商
+composer.modelsLabel: 模型
+composer.noModelsForProvider: 该供应商暂无已同步模型，可在设置中同步或在下方直接输入模型 ID。
+composer.noProvidersHint: 尚未配置供应商，请前往「设置 › 模型」添加。
+composer.customModelPlaceholder: 输入自定义模型 ID…
+composer.use: 使用
+composer.execEnv: 执行环境
+composer.securityTier: 安全等级
+composer.tierReadonly: 只读 / 询问
+composer.tierReadonlyShort: 只读询问
+composer.tierReadonlyHint: 每次工具调用与文件改动均需确认
+composer.tierSandbox: 沙箱自动
+composer.tierSandboxShort: 沙箱自动
+composer.tierSandboxHint: 在隔离沙箱内自动运行
+composer.tierFull: 完全访问
+composer.tierFullShort: 完全访问
+composer.tierFullHint: 不限制宿主机与网络访问权限
+composer.isolationOsEnforced: OS 沙箱隔离
+composer.isolationProcessApproval: 进程约束 + 审批拦截
+composer.isolationProcessApprovalHint: 当前环境无内核级 OS 沙箱；命令通过进程约束与审批拦截保护
+composer.context: 上下文
+composer.send: 发送
+composer.queueMessage: 加入待发队列
+composer.queuedTitle: 待发送消息
+composer.queuedHintRunning: 代理完成当前回复后自动发送
+composer.queuedHintPaused: 已暂停自动发送 · 可手动发送或编辑
+composer.queuedRecallLast: 撤回最后一条到输入框
+composer.queuedSendNow: 立即发送
+composer.queuedEdit: 编辑消息
+composer.queuedRemove: 移出队列
+composer.queuedAttachmentsOnly: 仅包含附件
+composer.stop: 停止生成
+composer.slashHeader: 斜杠命令
+composer.slashHint: ↑↓ 选择 · Tab 补全 · Enter 执行 · Esc 关闭
+composer.slashNoMatch: 没有匹配的命令
+composer.slashInThread: 会话内
+composer.slashNeedsThread: 该命令需要在已有会话中执行，请先发送一条消息以创建会话。
+composer.addToContext: 添加到上下文
+composer.ctxFiles: 文件列表
+composer.ctxFolders: 文件夹
+composer.ctxMention: 提及
+composer.ctxActions: 操作
+composer.ctxBrowser: 浏览器
+composer.ctxSearchFiles: 搜索文件…
+composer.ctxSearchFolders: 搜索文件夹…
+composer.ctxLoading: 正在加载工作区文件…
+composer.ctxNoFiles: 未找到匹配的文件或文件夹。
+composer.ctxAddExternalFolder: 添加外部文件夹…
+composer.ctxBack: 返回
+composer.mentionHeader: 提及上下文
+composer.mentionNoMatch: 未找到匹配的上下文条目
+composer.reasoningEffort: 思维强度
+composer.effortDefault: 默认
+composer.effortLow: 低
+composer.effortMedium: 中
+composer.effortHigh: 高
+composer.effortMax: 极高
+composer.planMode: 规划
+composer.planModeOnHint: 规划模式已开启（只读分析，待批准后再修改）
+composer.planModeOffHint: 开启规划模式（先只读制定计划并审批，再修改代码）
+
+# ---- mention (32) ----
+mention.hint: ↑↓ 选择 · Enter 确认 · Backspace 返回 · Esc 关闭
+mention.sectionBrowse: 浏览
+mention.sectionPlugins: 插件
+mention.sectionResults: 匹配结果
+mention.cat.files: 文件与文件夹
+mention.cat.filesDesc: 附加工作区文件或目录路径
+mention.cat.rules: 规则文件
+mention.cat.rulesDesc: AGENTS.md 与 .tobi/rules/*.md 规范
+mention.cat.conversations: 历史会话
+mention.cat.conversationsDesc: 引用过往会话的压缩摘要与上下文
+mention.cat.skills: 技能 (Skills)
+mention.cat.skillsDesc: 附加已发现的 SKILL.md 工作流
+mention.cat.archive: 已归档步骤
+mention.cat.archiveDesc: 引用已压缩的归档步骤记录
+mention.kind.file: 文件
+mention.kind.rule: 规则
+mention.kind.conversation: 会话
+mention.kind.skill: 技能
+mention.kind.archive_step: 步骤
+mention.kind.plugin: 插件
+mention.kind.plugin_item: 插件条目
+mention.kind.quote: 引用
+mention.quotePrefix: 引用
+mention.quoteChipTitle: 引用片段：{preview}
+mention.loading: 正在搜索上下文…
+mention.emptyScope: 该分类下暂无可用条目。
+mention.noPlugins: 暂无已启用的插件或提及提供器。
+mention.drillInto: "搜索 @{prefix}:"
+mention.marketplaceHint: "在插件页安装或启用 {name} 后即可使用 @{prefix}: 搜索"
+mention.openPlugins: 打开插件
+mention.removeAttachment: 移除上下文 {label}
+mention.attachmentsLabel: 已附加的上下文
+
+# ---- palette (28) ----
+palette.placeholder: 搜索历史会话或输入 / 执行命令… (/help, /compact, /diff)
+palette.noMatch: 没有匹配的会话或命令。
+palette.local: 本地
+palette.server: 服务端
+palette.scopeCommands: 命令
+palette.scopeFiles: 文件列表
+palette.scopeThreads: 会话列表
+palette.scopeProjects: 项目列表
+palette.scopeSettings: 设置
+palette.placeholderCommands: 搜索命令...
+palette.placeholderFiles: 搜索文件...
+palette.placeholderThreads: 搜索会话...
+palette.placeholderProjects: 搜索项目...
+palette.placeholderSettings: 搜索设置...
+palette.emptyCommands: 没有匹配的命令
+palette.emptyFiles: 没有匹配的文件
+palette.emptyFilesNoWorkspace: 请先打开一个项目或会话以搜索文件
+palette.emptyThreads: 没有匹配的会话
+palette.emptyProjects: 没有匹配的项目
+palette.emptySettings: 没有匹配的设置
+palette.loadingFiles: 正在加载工作区文件...
+palette.scopeSelector: 搜索范围
+palette.hintNavigate: ↑↓ 选择 · ↵ 确认 · Esc 关闭
+palette.hintSwitchCommands: 输入 > 切换到命令
+palette.currentBadge: 当前
+palette.archivedBadge: 已归档
+palette.categoryBadge: 分类
+palette.diagnosticsExported: 已导出诊断日志。
+palette.diagnosticsFailed: 导出诊断日志失败：{error}

@@ -1,0 +1,29 @@
+[plugin]
+id = "tobi-golden/golden-ui-declarative"
+name = "Golden Declarative UI v1"
+version = "1.0.0"
+description = "Frozen v1 golden conformance plugin exercising pure-Python PluginUiTree v1 rendering, ui.action, and reactive ui.updated."
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.backend]
+entry = "golden_ui_declarative.plugin:app"
+
+[[capabilities.frontend.declarative_views]]
+id = "counter-panel"
+slot = "inspector_tab"
+title = "Golden Counter"
+icon = "sparkles"
+
+[permissions]
+fs_read = false
+fs_write = false
+network_hosts = []
+spawn_subprocesses = false
+sandbox_exec = false
+rpc_read_thread = false
+rpc_write_thread = false
+kernel_in_process = false

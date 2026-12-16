@@ -1,0 +1,1308 @@
+"""Turn execution, attachments, approvals, checkpoints, and telemetry."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from typing import Any
+
+from tobi_core.types import (
+    TokenUsage,
+    TurnMeta,
+)
+
+from ..errors import (
+    TURN_ALREADY_RUNNING,
+    RpcError,
+    thread_not_found,
+)
+from ..tools.registry import ToolRegistry
+from .approval_rules import (
+    PermissionsConfig,
+    classify_command_risk,
+    extract_command_prefix,
+    normalize_approval_policy,
+)
+from .state import ThreadState, _iso_now, _uid
+
+
+class KernelTurnsMixin:
+    """Turn lifecycle, attachment resolution, approval gating, checkpoints, and telemetry."""
+
+    async def _rpc_turn_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.active_turn_id is not None:
+            raise RpcError(TURN_ALREADY_RUNNING, "A turn is already running on this thread")
+        prompt = params.get("prompt", "")
+        if not isinstance(prompt, str):
+            from ..errors import invalid_params
+
+            raise invalid_params("prompt must be a string")
+        raw_display = params.get("display_prompt")
+        visible_prompt = raw_display if isinstance(raw_display, str) else prompt
+        if "plan_mode" in params and params["plan_mode"] is not None:
+            want_plan = bool(params["plan_mode"])
+            if want_plan != st.plan_mode:
+                st.plan_mode = want_plan
+                self.store.update_thread(st.thread_id, plan_mode=st.plan_mode)
+                self._emit(
+                    st.thread_id,
+                    "thread.configured",
+                    {"thread_id": st.thread_id, "settings": {"plan_mode": st.plan_mode}},
+                )
+        raw_attachments = params.get("attachments")
+        resolved_attachments: list[dict[str, Any]] = []
+        llm_prompt = prompt
+        if raw_attachments is not None:
+            if not isinstance(raw_attachments, list):
+                from ..errors import invalid_params
+
+                raise invalid_params("attachments must be a list of attachment objects")
+            if raw_attachments:
+                resolved_attachments, att_block = await self._resolve_turn_attachments(
+                    st, raw_attachments
+                )
+                if att_block:
+                    llm_prompt = f"{prompt}\n\n{att_block}" if prompt else att_block
+        if st.plan_mode:
+            plan_reminder = (
+                "\n\n<system_reminder>\n"
+                "Plan Mode is ACTIVE (read-only). You MUST NOT modify repository files or run mutating commands.\n"
+                "Inspect the codebase with read-only tools, optionally track steps with `update_plan`, "
+                "and submit your finished Markdown plan via `exit_plan_mode(title, plan, summary)` for user approval.\n"
+                "</system_reminder>"
+            )
+            llm_prompt = f"{llm_prompt}{plan_reminder}"
+        if not st.title and visible_prompt.strip():
+            clean_title = " ".join(visible_prompt.strip().split())
+            auto_title = clean_title[:57] + "…" if len(clean_title) > 60 else clean_title
+            st.title = auto_title
+            self.store.update_thread(st.thread_id, title=auto_title)
+            self._emit(
+                st.thread_id, "thread.renamed", {"thread_id": st.thread_id, "title": auto_title}
+            )
+            self._emit_global("thread.updated", {"thread_id": st.thread_id, "title": auto_title})
+        turn_id = _uid("turn")
+        if (
+            st.sandbox_session is not None
+            and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+        ):
+            checkpoint = await st.sandbox_session.checkpoint_create(turn_id)
+        else:
+            checkpoint = await asyncio.to_thread(self._capture_checkpoint, st, turn_id)
+        st.turn_index += 1
+        step = st.turn_index
+        self.store.create_turn(
+            {
+                "turn_id": turn_id,
+                "thread_id": st.thread_id,
+                "status": "running",
+                "checkpoint_ref": checkpoint,
+                "prompt": visible_prompt,
+                "seq_start": self.store.head_seq(st.thread_id) + 1,
+            }
+        )
+        st.active_turn_id = turn_id
+        started_payload: dict[str, Any] = {
+            "turn_id": turn_id,
+            "prompt": visible_prompt,
+            "step": step,
+            "checkpoint_ref": checkpoint,
+        }
+        if resolved_attachments:
+            started_payload["attachments"] = resolved_attachments
+        self._emit(st.thread_id, "turn.started", started_payload)
+        if st.subagent_run_id and hasattr(self, "subagent_manager"):
+            self.subagent_manager.on_child_turn_started(st, turn_id)
+        # Run the turn in the background; callers may stream events or poll.
+        st.active_task = asyncio.create_task(
+            self._run_turn(
+                st,
+                turn_id,
+                visible_prompt,
+                step,
+                llm_prompt=llm_prompt,
+                attachments=resolved_attachments or None,
+            )
+        )
+        # Give the turn a moment to begin (so item.started lands before return).
+        await asyncio.sleep(0)
+        res_out: dict[str, Any] = {
+            "turn_id": turn_id,
+            "thread_id": st.thread_id,
+            "status": "running",
+            "checkpoint_ref": checkpoint,
+            "seq_id": self.store.head_seq(st.thread_id),
+        }
+        if resolved_attachments:
+            res_out["attachments"] = resolved_attachments
+        return res_out
+
+    async def _rpc_turn_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        turn_id = params.get("turn_id") or st.active_turn_id
+        if st.active_task and not st.active_task.done():
+            st.active_task.cancel()
+            try:
+                await st.active_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        await st.sandbox.cleanup()
+        if st.sandbox_session is not None and st.sandbox_session is not st.sandbox:
+            await st.sandbox_session.cleanup()
+        await self.task_manager.cleanup_thread(st.thread_id, include_daemons=False)
+        await self.subagent_manager.cleanup_thread(st.thread_id)
+        for pf in list(st.pending_plan_futures.values()):
+            if not pf.done():
+                pf.cancel()
+        st.pending_plan_futures.clear()
+        st.pending_plan_approval = None
+        st.plan_steps = []
+        st.plan_goal = ""
+        if turn_id:
+            self.store.finish_turn(turn_id, "cancelled")
+        st.active_turn_id = None
+        st.active_task = None
+        seq = self._emit(
+            st.thread_id, "turn.cancelled", {"turn_id": turn_id, "thread_id": st.thread_id}
+        )
+        if st.subagent_run_id and hasattr(self, "subagent_manager"):
+            self.subagent_manager.on_child_turn_finished(st, turn_id or "", status="cancelled")
+        self._emit_global("thread.updated", {"thread_id": st.thread_id})
+        return {"cancelled": True, "turn_id": turn_id, "seq_id": seq}
+
+    async def _resolve_turn_attachments(
+        self, st: ThreadState, raw_attachments: list[Any]
+    ) -> tuple[list[dict[str, Any]], str]:
+        """Resolve structured ``turn.start`` mention attachments without mutating
+        the thread's static prefix or frozen toolset.
+        """
+        from xml.sax.saxutils import quoteattr
+
+        from ..errors import invalid_params
+
+        summaries: list[dict[str, Any]] = []
+        blocks: list[str] = []
+        max_att_chars = 32_768
+        for item in raw_attachments:
+            if not isinstance(item, dict):
+                raise invalid_params("each attachment must be a JSON object")
+            kind = str(item.get("kind") or "").strip()
+            ref = str(item.get("ref") or "").strip()
+            if not kind or not ref:
+                raise invalid_params("attachment requires non-empty kind and ref")
+            plugin_id = item.get("plugin_id")
+            prefix = item.get("prefix")
+            label = str(item.get("label") or ref)
+            raw_content = item.get("content")
+            truncated = bool(item.get("truncated", False))
+            metadata = dict(item.get("metadata") or {})
+            if raw_content is None:
+                resolved = await self._rpc_mention_resolve(
+                    {
+                        "kind": kind,
+                        "ref": ref,
+                        "plugin_id": plugin_id,
+                        "prefix": prefix,
+                        "thread_id": st.thread_id,
+                        "workspace_root": st.workspace_root,
+                    }
+                )
+                label = str(resolved.get("label") or label)
+                content = str(resolved.get("content") or "")
+                truncated = bool(resolved.get("truncated", False))
+                metadata = dict(resolved.get("metadata") or metadata)
+            else:
+                content = str(raw_content)
+                if len(content) > max_att_chars:
+                    content = content[:max_att_chars]
+                    truncated = True
+
+            summary: dict[str, Any] = {
+                "kind": kind,
+                "ref": ref,
+                "label": label,
+                "truncated": truncated,
+            }
+            if plugin_id:
+                summary["plugin_id"] = str(plugin_id)
+            if prefix:
+                summary["prefix"] = str(prefix)
+            if metadata:
+                summary["metadata"] = metadata
+            summaries.append(summary)
+
+            attrs = [
+                f"kind={quoteattr(kind)}",
+                f"ref={quoteattr(ref)}",
+                f"label={quoteattr(label)}",
+            ]
+            res_mode = metadata.get("resolution_mode") if isinstance(metadata, dict) else None
+            if res_mode in ("inline", "pointer"):
+                attrs.append(f"mode={quoteattr(str(res_mode))}")
+            if plugin_id:
+                attrs.append(f"plugin_id={quoteattr(str(plugin_id))}")
+            if prefix:
+                attrs.append(f"prefix={quoteattr(str(prefix))}")
+            blocks.append(f"<attachment {' '.join(attrs)}>\n{content}\n</attachment>")
+
+        if not blocks:
+            return summaries, ""
+        return summaries, "<attached_context>\n" + "\n".join(blocks) + "\n</attached_context>"
+
+    # =====================================================================
+    # The turn execution loop (structural; pluggable agent_runner)
+    # =====================================================================
+    async def _run_turn(
+        self,
+        st: ThreadState,
+        turn_id: str,
+        prompt: str,
+        step: int,
+        *,
+        llm_prompt: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> None:
+        effective_prompt = llm_prompt if llm_prompt is not None else prompt
+        done_payload: dict[str, Any] = {"turn_id": turn_id, "step": step, "prompt": prompt}
+        if attachments:
+            done_payload["attachments"] = attachments
+        turn_final_status = "completed"
+        turn_final_error: str | None = None
+        try:
+            if self.agent_runner is None:
+                from ..providers import make_transport, resolve_provider_config
+                from ..runtime import AgentLoop
+
+                cfg = resolve_provider_config(
+                    model=st.model,
+                    protocol=st.provider_protocol,
+                    provider=st.provider,
+                    workspace_root=st.workspace_root,
+                )
+                if cfg is not None:
+                    loop = AgentLoop(kernel=self, transport=make_transport(cfg), model=cfg.model)
+                    await loop.run_turn(st, turn_id, effective_prompt, step)
+                    self.store.finish_turn(turn_id, "completed", self.store.head_seq(st.thread_id))
+                    self._emit(st.thread_id, "turn.completed", done_payload)
+                    self._emit_global("thread.updated", {"thread_id": st.thread_id})
+                    return
+            t0 = time.perf_counter()
+            items = await self._produce_turn_items(st, turn_id, effective_prompt)
+            elapsed_s = max(time.perf_counter() - t0, 0.001)
+            await self._apply_items(st, turn_id, items, step, effective_prompt, elapsed_s=elapsed_s)
+            self.store.finish_turn(turn_id, "completed", self.store.head_seq(st.thread_id))
+            self._emit(st.thread_id, "turn.completed", done_payload)
+            self._emit_global("thread.updated", {"thread_id": st.thread_id})
+        except asyncio.CancelledError:
+            turn_final_status = "cancelled"
+            raise
+        except Exception as exc:  # noqa: BLE001
+            turn_final_status = "failed"
+            turn_final_error = f"{type(exc).__name__}: {exc}"
+            self.store.finish_turn(turn_id, "failed")
+            self._emit(
+                st.thread_id,
+                "error",
+                {
+                    "turn_id": turn_id,
+                    "kind": "error",
+                    "status": "completed",
+                    "error": {"type": type(exc).__name__, "message": str(exc)},
+                },
+            )
+            self._emit_global("thread.updated", {"thread_id": st.thread_id})
+        finally:
+            if st.active_turn_id == turn_id:
+                st.active_turn_id = None
+            if st.subagent_run_id and hasattr(self, "subagent_manager"):
+                self.subagent_manager.on_child_turn_finished(
+                    st, turn_id, status=turn_final_status, error=turn_final_error
+                )
+
+    async def _produce_turn_items(
+        self, st: ThreadState, turn_id: str, prompt: str
+    ) -> dict[str, Any]:
+        """Produce the turn's Items.
+
+        A custom ``agent_runner`` (registered by the CLI/ACP layer or tests) may
+        supply the structured turn. Its contract::
+
+            result = await agent_runner(thread=st, turn_id=..., prompt=...,
+                                        rendered=..., tools=registry.schema())
+            -> {"assistant_text": str,
+                "tool_calls": [{"name","args","result":{ok,output,error,exit_code,...}}],
+                "usage": {...}, "fold_plan": optional}
+
+        Without a runner, a deterministic no-LLM fallback echoes the prompt as an
+        assistant message, exercising the full event/cost/telemetry pipeline.
+        """
+        registry: ToolRegistry = st.registry
+        rendered = st.engine.render()
+        # llm/before-request waterfall: plugins may annotate/transform the frozen
+        # message prefix (e.g. provider cache_control breakpoints) before dispatch.
+        request = {"messages": rendered, "tools": registry.schema(), "thread_id": st.thread_id}
+        request = await self.hook_registry.run("llm/before-request", request)
+        rendered = request.get("messages", rendered)
+        if self.agent_runner is not None:
+            result = await self.agent_runner(
+                thread=st,
+                turn_id=turn_id,
+                prompt=prompt,
+                rendered=rendered,
+                tools=registry.schema(),
+                registry=registry,
+                kernel=self,
+            )
+            if asyncio.iscoroutine(result):
+                result = await result
+            result = result or {}
+            # llm/after-response waterfall: observation/mutation of the raw
+            # provider response before items/telemetry are derived from it.
+            result = await self.hook_registry.run("llm/after-response", result)
+            return result
+        # Fallback: echo assistant text.
+        return {
+            "assistant_text": f"Echo: {prompt}",
+            "tool_calls": [],
+            "usage": {
+                "prompt_tokens": max(1, len(prompt) // 4),
+                "cached_tokens": 0,
+                "uncached_tokens": max(1, len(prompt) // 4),
+                "cache_write_tokens": 0,
+                "completion_tokens": max(1, len(prompt) // 8),
+            },
+        }
+
+    async def _apply_items(
+        self,
+        st: ThreadState,
+        turn_id: str,
+        result: dict[str, Any],
+        step: int,
+        prompt: str,
+        *,
+        elapsed_s: float | None = None,
+    ) -> None:
+        tool_metas: list[TurnMeta] = []
+        assistant_text = result.get("assistant_text", "")
+        file_paths: list[str] = []
+
+        # 1. assistant_message item (started -> delta -> completed)
+        item_id = _uid("itm")
+        self._emit(
+            st.thread_id,
+            "item.started",
+            {"turn_id": turn_id, "item_id": item_id, "kind": "assistant_message"},
+        )
+        if assistant_text:
+            self._emit(
+                st.thread_id,
+                "item.delta",
+                {
+                    "turn_id": turn_id,
+                    "item_id": item_id,
+                    "kind": "assistant_message",
+                    "delta": {"text": assistant_text},
+                },
+            )
+        self._emit(
+            st.thread_id,
+            "item.completed",
+            {
+                "turn_id": turn_id,
+                "item_id": item_id,
+                "kind": "assistant_message",
+                "status": "completed",
+                "text": assistant_text,
+            },
+        )
+
+        # 2. tool_call items (structural TurnMeta from execution)
+        for tc in result.get("tool_calls", []):
+            name = tc.get("name", "?")
+            args = tc.get("args", {}) or {}
+            tcid = _uid("itm")
+            self._emit(
+                st.thread_id,
+                "item.started",
+                {
+                    "turn_id": turn_id,
+                    "item_id": tcid,
+                    "kind": "tool_call",
+                    "status": "running",
+                    "tool_name": name,
+                    "args": args,
+                },
+            )
+            res = tc.get("result")
+            if res is None:
+                res = await self._execute_tool(st, turn_id, name, args)
+                res = res.to_dict()
+            self._emit(
+                st.thread_id,
+                "item.completed",
+                {
+                    "turn_id": turn_id,
+                    "item_id": tcid,
+                    "kind": "tool_call",
+                    "status": "completed",
+                    "tool_name": name,
+                    "args": args,
+                    "result": res,
+                },
+            )
+            ok = bool(res.get("ok", res.get("exit_code", 0) == 0))
+            exit_code = int(res.get("exit_code", 0) or 0)
+            fpaths = list(res.get("file_paths") or [])
+            file_paths.extend(fpaths)
+            meta = TurnMeta(
+                step=step + len(tool_metas) + 1,
+                tool_indices=[len(tool_metas)],
+                commands=[json.dumps(args)[:200]],
+                returncodes=[exit_code],
+                raw_chars=len(str(res.get("output", ""))),
+                has_error=not ok,
+                is_edit=bool(res.get("is_edit")),
+                file_paths=fpaths,
+                tool_name=name,
+                ok=ok,
+            )
+            tool_metas.append(meta)
+            raw = str(res.get("output", ""))
+            self.archive.archive_step(st.thread_id, meta, raw)
+
+        # 3. Feed the ContextEngine + fold decisions
+        base_step = step
+        if not tool_metas:
+            tool_metas.append(
+                TurnMeta(
+                    step=base_step,
+                    raw_chars=len(assistant_text),
+                    tool_name=None,
+                    ok=True,
+                )
+            )
+        for meta in tool_metas:
+            st.engine.append_turn({"messages": [{"role": "user", "content": prompt}]}, meta)
+        plan = st.engine.on_turn(tool_metas[-1])
+        if plan is not None and plan.action != "HOLD":
+            for sid in plan.segments:
+                seg = next((s for s in st.engine.segments() if s.id == sid), None)
+                if seg is None:
+                    continue
+                self._emit(
+                    st.thread_id,
+                    "item.completed",
+                    {
+                        "turn_id": turn_id,
+                        "item_id": _uid("itm_fold"),
+                        "kind": "folded_segment",
+                        "status": "completed",
+                        "segment": self._segment_dict(st, seg),
+                    },
+                )
+
+        # 4. Telemetry (honest pricing)
+        usage = TokenUsage(
+            **{
+                k: int(result.get("usage", {}).get(k, 0))
+                for k in (
+                    "prompt_tokens",
+                    "cached_tokens",
+                    "uncached_tokens",
+                    "cache_write_tokens",
+                    "completion_tokens",
+                )
+            }
+        )
+        output_tps = (
+            round(usage.completion_tokens / max(elapsed_s, 0.001), 1)
+            if elapsed_s is not None and usage.completion_tokens > 0
+            else None
+        )
+        generation_ms = max(1, round(elapsed_s * 1000)) if elapsed_s is not None else None
+        tel = self._build_telemetry(
+            st,
+            usage,
+            record_llm_call=True,
+            output_tps=output_tps,
+            generation_ms=generation_ms,
+        )
+        self._emit(
+            st.thread_id,
+            "item.completed",
+            {
+                "turn_id": turn_id,
+                "item_id": _uid("itm_tel"),
+                "kind": "telemetry",
+                "status": "completed",
+                "telemetry": tel,
+            },
+        )
+        self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
+
+    async def _execute_tool(
+        self, st: ThreadState, turn_id: str, name: str, args: dict[str, Any]
+    ) -> Any:
+        if getattr(st, "plan_mode", False):
+            plan_ok, plan_reason = self._plan_mode_allows_tool(name, args)
+            if not plan_ok:
+                from ..tools.core import ToolResult
+
+                return ToolResult(ok=False, error=plan_reason, exit_code=126, tool_name=name)
+        # Approval gate (approval_policy aware) — structural decision.
+        need_approval, reason = self._needs_approval(st, name, args)
+        if need_approval:
+            decision = await self._request_approval(st, turn_id, name, args, reason)
+            if decision == "deny":
+                from ..tools.core import ToolResult
+
+                return ToolResult(ok=False, error="denied by user", exit_code=126, tool_name=name)
+            if decision == "allow_thread":
+                st.allow_thread_tools.add(name)
+        return await st.registry.dispatch(name, args, thread=st, turn=turn_id)
+
+    @staticmethod
+    def _plan_mode_allows_tool(name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        if name == "apply_patch":
+            return (
+                False,
+                "Plan Mode is active (read-only): `apply_patch` is blocked until you submit a plan "
+                "via `exit_plan_mode` and the user approves it.",
+            )
+        if name == "subagent":
+            act = str((args or {}).get("action") or "").strip().lower()
+            prof = str((args or {}).get("profile") or "explore").strip().lower()
+            if act == "spawn" and prof not in ("explore",):
+                return (
+                    False,
+                    f"Plan Mode is active (read-only): subagent profile {prof!r} is blocked; "
+                    "use profile='explore' for read-only research or exit_plan_mode first.",
+                )
+            return True, ""
+        if name == "shell":
+            cmd = str((args or {}).get("command") or "")
+            assessment = classify_command_risk(
+                cmd,
+                policy="workspace-write",
+                workspace_root=None,
+                os_enforced=False,
+                permissions_config=PermissionsConfig(),
+            )
+            if assessment.blocked_in_plan_mode:
+                return (
+                    False,
+                    f"Plan Mode is active (read-only): {assessment.reason} "
+                    "(blocked until the plan is approved via `exit_plan_mode`).",
+                )
+        return True, ""
+
+    def _needs_approval(self, st: ThreadState, name: str, args: dict[str, Any]) -> tuple[bool, str]:
+        if name in st.allow_thread_tools:
+            return False, ""
+        policy = normalize_approval_policy(st.approval_policy)
+        if policy == "never":
+            return False, ""
+        if name == "shell":
+            cmd = str((args or {}).get("command") or "")
+            os_enforced = False
+            sandbox_status_fn = getattr(st.sandbox, "sandbox_status", None)
+            if callable(sandbox_status_fn):
+                os_enforced = bool(getattr(sandbox_status_fn(), "enforced", False))
+            assessment = classify_command_risk(
+                cmd,
+                policy=st.sandbox_policy,
+                workspace_root=st.workspace_root,
+                os_enforced=os_enforced,
+            )
+            # Enforce sandbox blocks & explicit [permissions] deny/ask before saved
+            # allow_prefix rules so allowlists never bypass read-only or policy gates.
+            if assessment.blocked_in_sandbox:
+                return True, assessment.reason
+            if assessment.permission_override in ("deny", "ask"):
+                return True, assessment.reason
+            allowed, reason = st.sandbox.command_allowed(cmd)
+            if not allowed:
+                return True, reason
+            if assessment.permission_override == "allow":
+                return False, ""
+            if hasattr(self, "approval_rules") and self.approval_rules.matches(
+                name, args, workspace_root=st.workspace_root
+            ):
+                return False, ""
+            if policy == "always-ask":
+                return True, "always-ask policy requires approval for every tool"
+            if assessment.requires_approval:
+                return True, assessment.reason
+            return False, ""
+        if hasattr(self, "approval_rules") and self.approval_rules.matches(
+            name, args, workspace_root=st.workspace_root
+        ):
+            return False, ""
+        if policy == "always-ask":
+            return True, "always-ask policy requires approval for every tool"
+        # Under on-request, gate read-only edits.
+        if name in {"apply_patch"} and st.sandbox_policy == "read-only":
+            return True, "read-only sandbox blocks edits"
+        return False, ""
+
+    @staticmethod
+    def _format_approval_preview(args: dict[str, Any] | Any) -> str:
+        if isinstance(args, dict):
+            cmd = args.get("command")
+            if isinstance(cmd, str) and cmd.strip():
+                return " ".join(cmd.strip().splitlines())[:300]
+            for key in ("path", "file_path", "target", "url"):
+                val = args.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()[:300]
+            pairs: list[str] = []
+            for k, v in args.items():
+                vs = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+                pairs.append(f"{k}={vs}")
+            if pairs:
+                return " ".join(pairs)[:240]
+            return ""
+        return str(args)[:240]
+
+    async def _request_approval(
+        self, st: ThreadState, turn_id: str, name: str, args: dict[str, Any], reason: str
+    ) -> str:
+        approval_id = _uid("apr")
+        preview = self._format_approval_preview(args)
+        suggested_prefix: str | None = None
+        if name == "shell":
+            cmd = str((args or {}).get("command") or "")
+            allowed_sbx, _ = st.sandbox.command_allowed(cmd)
+            if allowed_sbx:
+                prefix_tokens = extract_command_prefix(cmd)
+                if prefix_tokens:
+                    suggested_prefix = " ".join(prefix_tokens)
+        approval = self.store.create_approval(
+            {
+                "approval_id": approval_id,
+                "thread_id": st.thread_id,
+                "turn_id": turn_id,
+                "step": st.turn_index,
+                "tool_name": name,
+                "reason": reason,
+                "command_preview": preview,
+                "suggested_prefix": suggested_prefix,
+                "affected_paths": [],
+                "created_at": _iso_now(),
+            }
+        )
+        self._emit(
+            st.thread_id,
+            "approval.requested",
+            {"approval": approval, "thread_id": st.thread_id},
+        )
+        if st.parent_thread_id:
+            if hasattr(self, "subagent_manager"):
+                self.subagent_manager.sync_pending_approvals(st.thread_id)
+            self._emit_global(
+                "approval.updated",
+                {
+                    "thread_id": st.thread_id,
+                    "parent_thread_id": st.parent_thread_id,
+                    "approval_id": approval_id,
+                    "status": "pending",
+                },
+            )
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        st.pending_decisions[approval_id] = fut
+        try:
+            if st.run_id and self.automations is not None:
+
+                async def _wait_for_decision() -> str:
+                    return await fut
+
+                decision = await self.automations.handle_unattended_approval(
+                    st.run_id, _wait_for_decision
+                )
+            else:
+                decision = await fut
+        finally:
+            st.pending_decisions.pop(approval_id, None)
+            if st.parent_thread_id and hasattr(self, "subagent_manager"):
+                self.subagent_manager.sync_pending_approvals(st.thread_id)
+        return decision
+
+    # =====================================================================
+    # approval.resolve (first-writer-wins CAS)
+    # =====================================================================
+    async def _rpc_approval_resolve(self, params: dict[str, Any]) -> dict[str, Any]:
+        thread_id = params["thread_id"]
+        st = self._require_thread(thread_id)
+        approval_id = params["approval_id"]
+        decision = params.get("decision", "deny")
+        if decision not in ("allow_once", "allow_thread", "allow_prefix", "deny"):
+            from ..errors import invalid_params
+
+            raise invalid_params(f"invalid decision: {decision}")
+
+        rule_tokens: list[str] | None = None
+        rule_tool = "shell"
+        if decision == "allow_prefix":
+            from ..errors import invalid_params
+
+            ap = self.store.get_approval(approval_id)
+            if ap is None:
+                raise invalid_params(f"unknown approval_id: {approval_id}")
+            rule_tool = str(ap.get("tool_name") or "shell")
+            if rule_tool != "shell":
+                raise invalid_params("allow_prefix is only supported for shell commands")
+            raw_prefix = params.get("prefix") or ap.get("suggested_prefix")
+            if isinstance(raw_prefix, list):
+                raw_cmd = " ".join(str(x) for x in raw_prefix)
+            else:
+                raw_cmd = str(raw_prefix or "")
+            rule_tokens = extract_command_prefix(raw_cmd)
+            if not rule_tokens:
+                raise invalid_params("no safe command prefix available for allow_prefix")
+
+        cas = self.store.resolve_approval(approval_id, decision, params.get("client_id"))
+        created_rule: dict[str, Any] | None = None
+        if cas["accepted"]:
+            resolved_payload: dict[str, Any] = {
+                "approval_id": approval_id,
+                "thread_id": thread_id,
+                "decision": decision,
+                "resolved_by_client_id": params.get("client_id"),
+            }
+            if decision == "allow_prefix" and rule_tokens:
+                created_rule = self.approval_rules.add_rule(
+                    rule_tool, rule_tokens, workspace_root=st.workspace_root
+                )
+                resolved_payload["prefix"] = created_rule["prefix_display"]
+                resolved_payload["rule_id"] = created_rule["rule_id"]
+                cas = {
+                    **cas,
+                    "prefix": created_rule["prefix_display"],
+                    "rule_id": created_rule["rule_id"],
+                }
+            self._emit(thread_id, "approval.resolved", resolved_payload)
+            if st.parent_thread_id:
+                if hasattr(self, "subagent_manager"):
+                    self.subagent_manager.sync_pending_approvals(thread_id)
+                self._emit_global(
+                    "approval.updated",
+                    {
+                        "thread_id": thread_id,
+                        "parent_thread_id": st.parent_thread_id,
+                        "approval_id": approval_id,
+                        "status": "resolved",
+                        "decision": decision,
+                    },
+                )
+            fut = st.pending_decisions.get(approval_id)
+            if fut and not fut.done():
+                fut.set_result(decision)
+        return cas
+
+    async def _rpc_approval_rules_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        ws = params.get("workspace_root")
+        return {"rules": self.approval_rules.list_rules(workspace_root=ws)}
+
+    async def _rpc_approval_rules_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        rule_id = str(params.get("rule_id") or "").strip()
+        if not rule_id:
+            from ..errors import invalid_params
+
+            raise invalid_params("rule_id is required")
+        return {"deleted": self.approval_rules.delete_rule(rule_id)}
+
+    async def _rpc_approval_rules_clear(self, params: dict[str, Any]) -> dict[str, Any]:
+        ws = params.get("workspace_root")
+        return {"cleared": self.approval_rules.clear_rules(workspace_root=ws)}
+
+    # =====================================================================
+    # Plan Mode lifecycle (enter / update / exit + user plan.resolve)
+    # =====================================================================
+    async def _plan_enter(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        st = thread if thread is not None else self._require_thread(thread_id)
+        was_active = bool(st.plan_mode)
+        st.plan_mode = True
+        if st.thread_id in self.threads:
+            self.store.update_thread(st.thread_id, plan_mode=True)
+            self._emit(
+                st.thread_id,
+                "thread.configured",
+                {"thread_id": st.thread_id, "settings": {"plan_mode": True}},
+            )
+            self._emit(
+                st.thread_id,
+                "plan.mode_changed",
+                {
+                    "thread_id": st.thread_id,
+                    "turn_id": turn_id,
+                    "plan_mode": True,
+                    "reason": reason,
+                    "source": "model",
+                },
+            )
+        return {
+            "ok": True,
+            "plan_mode": True,
+            "already_active": was_active,
+            "reason": reason,
+            "instructions": (
+                "Plan Mode is now ACTIVE (read-only). Inspect files safely, optionally track steps "
+                "with `update_plan`, and submit your final Markdown plan with `exit_plan_mode` for user approval."
+            ),
+        }
+
+    async def _plan_update(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        goal: str,
+        steps: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        st = thread if thread is not None else self._require_thread(thread_id)
+        norm_steps: list[dict[str, Any]] = []
+        for idx, raw in enumerate(steps or [], 1):
+            if not isinstance(raw, dict):
+                continue
+            status = str(raw.get("status") or "pending").strip().lower()
+            if status not in ("pending", "in_progress", "done", "abandoned"):
+                status = "pending"
+            item: dict[str, Any] = {
+                "index": idx,
+                "title": str(raw.get("title") or f"Step {idx}"),
+                "status": status,
+            }
+            if raw.get("detail"):
+                item["detail"] = str(raw["detail"])
+            norm_steps.append(item)
+        if goal:
+            st.plan_goal = goal
+        st.plan_steps = norm_steps
+        if st.thread_id in self.threads:
+            self._emit(
+                st.thread_id,
+                "plan.updated",
+                {
+                    "thread_id": st.thread_id,
+                    "turn_id": turn_id,
+                    "goal": st.plan_goal,
+                    "steps": norm_steps,
+                },
+            )
+        return {"ok": True, "goal": st.plan_goal, "steps": norm_steps}
+
+    async def _plan_exit(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        title: str,
+        plan: str,
+        summary: str = "",
+    ) -> dict[str, Any]:
+        from ..paths import tobi_home
+
+        st = thread if thread is not None else self._require_thread(thread_id)
+        plan_dir = tobi_home() / "sessions" / st.thread_id
+        plan_dir.mkdir(parents=True, exist_ok=True)
+        plan_path = plan_dir / "plan.md"
+        header = f"# {title}\n\n" if title and not plan.lstrip().startswith("# ") else ""
+        plan_path.write_text(f"{header}{plan.rstrip()}\n", encoding="utf-8")
+        st.plan_file_path = str(plan_path)
+
+        # If thread is running unattended (e.g. automation or headless subagent without UI),
+        # fall back to auto-approve unless user interactive session is attached.
+        if st.run_id or st.parent_thread_id or st.thread_id not in self.threads:
+            st.plan_mode = False
+            if st.thread_id in self.threads:
+                self.store.update_thread(st.thread_id, plan_mode=False)
+            return {
+                "ok": True,
+                "decision": "approve",
+                "plan_mode": False,
+                "plan_file": str(plan_path),
+                "message": "Plan saved and approved. Plan Mode is now OFF.",
+            }
+
+        approval_id = _uid("plan")
+        payload: dict[str, Any] = {
+            "approval_id": approval_id,
+            "thread_id": st.thread_id,
+            "turn_id": turn_id,
+            "title": title or "Implementation Plan",
+            "summary": summary,
+            "plan": plan,
+            "plan_file": str(plan_path),
+            "created_at": _iso_now(),
+        }
+        st.pending_plan_approval = payload
+        self._emit(
+            st.thread_id,
+            "plan.approval_requested",
+            {"thread_id": st.thread_id, "plan_approval": payload},
+        )
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        st.pending_plan_futures[approval_id] = fut
+        try:
+            res = await fut
+        finally:
+            st.pending_plan_futures.pop(approval_id, None)
+            if (
+                st.pending_plan_approval
+                and st.pending_plan_approval.get("approval_id") == approval_id
+            ):
+                st.pending_plan_approval = None
+
+        decision = str(res.get("decision") or "reject")
+        feedback = str(res.get("feedback") or "").strip()
+        if decision == "approve":
+            st.plan_mode = False
+            self.store.update_thread(st.thread_id, plan_mode=False)
+            self._emit(
+                st.thread_id,
+                "thread.configured",
+                {"thread_id": st.thread_id, "settings": {"plan_mode": False}},
+            )
+            return {
+                "ok": True,
+                "decision": "approve",
+                "plan_mode": False,
+                "plan_file": str(plan_path),
+                "message": "Plan approved by user. Plan Mode is now OFF; proceed with implementation.",
+            }
+        if decision == "revise":
+            st.plan_mode = True
+            return {
+                "ok": False,
+                "decision": "revise",
+                "plan_mode": True,
+                "feedback": feedback,
+                "plan_file": str(plan_path),
+                "message": (
+                    f"User requested revisions to the plan: {feedback or '(no feedback text)'}. "
+                    "Remain in Plan Mode (read-only), update your plan, and call `exit_plan_mode` again."
+                ),
+            }
+        st.plan_mode = False
+        st.plan_steps = []
+        st.plan_goal = ""
+        self.store.update_thread(st.thread_id, plan_mode=False)
+        self._emit(
+            st.thread_id,
+            "thread.configured",
+            {"thread_id": st.thread_id, "settings": {"plan_mode": False}},
+        )
+        return {
+            "ok": False,
+            "decision": "reject",
+            "plan_mode": False,
+            "feedback": feedback,
+            "plan_file": str(plan_path),
+            "message": "User cancelled the plan. Plan Mode is now OFF. Do not edit files; ask the user how to proceed.",
+        }
+
+    async def _rpc_plan_resolve(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ..errors import invalid_params
+
+        thread_id = str(params["thread_id"])
+        st = self._require_thread(thread_id)
+        approval_id = str(params["approval_id"])
+        decision = str(params.get("decision") or "approve").strip().lower()
+        if decision not in ("approve", "revise", "reject"):
+            raise invalid_params(f"invalid plan decision: {decision!r}")
+        feedback = str(params.get("feedback") or "").strip()
+
+        fut = st.pending_plan_futures.get(approval_id)
+        accepted = False
+        if fut is not None and not fut.done():
+            fut.set_result({"decision": decision, "feedback": feedback})
+            accepted = True
+        if st.pending_plan_approval and st.pending_plan_approval.get("approval_id") == approval_id:
+            st.pending_plan_approval = None
+        if accepted:
+            self._emit(
+                thread_id,
+                "plan.approval_resolved",
+                {
+                    "thread_id": thread_id,
+                    "approval_id": approval_id,
+                    "decision": decision,
+                    "feedback": feedback or None,
+                },
+            )
+        return {"accepted": accepted, "approval_id": approval_id, "decision": decision}
+
+    # =====================================================================
+    # Builders
+    # =====================================================================
+    def _build_telemetry(
+        self,
+        st: ThreadState,
+        usage: TokenUsage,
+        *,
+        record_llm_call: bool = False,
+        output_tps: float | None = None,
+        generation_ms: int | None = None,
+        ttft_ms: int | None = None,
+    ) -> dict[str, Any]:
+        cost_model = st.cost_model
+        now = time.time()
+        # Only a real LLM turn refreshes the cache-TTL timer and accumulates
+        # turn/session USD spend. Read-only snapshot callers (/cost, /context,
+        # context.inspect) must NOT reset the TTL clock or double-count spend.
+        if record_llm_call:
+            cost_model.record_llm_call(now)
+            turn_cost = cost_model.turn_cost(usage)
+            cost_model.savings(usage)
+            st.last_usage = usage
+            st.last_turn_cost_usd = turn_cost
+            st.last_output_tps = output_tps
+            st.last_generation_ms = generation_ms
+            st.last_ttft_ms = ttft_ms
+            st.automation_total_tokens += usage.prompt_tokens + usage.completion_tokens
+            st.automation_llm_turns += 1
+            if st.run_id and self.automations is not None:
+                viol_status, viol_reason = self.automations.check_run_guardrails(
+                    st.run_id,
+                    cost_usd=None
+                    if cost_model.pricing_source == "estimated_ratio"
+                    else cost_model.session_cost_usd,
+                    pricing_source=cost_model.pricing_source,
+                    total_tokens=st.automation_total_tokens,
+                    turns_used=st.automation_llm_turns,
+                )
+                if viol_status is not None and st.automation_guardrail_status is None:
+                    st.automation_guardrail_status = viol_status
+                    st.automation_guardrail_reason = viol_reason
+        else:
+            if (
+                usage.prompt_tokens == 0
+                and usage.completion_tokens == 0
+                and usage.cached_tokens == 0
+            ):
+                usage = st.last_usage
+            turn_cost = (
+                None
+                if cost_model.pricing_source == "estimated_ratio"
+                else (st.last_turn_cost_usd if st.last_turn_cost_usd is not None else 0.0)
+            )
+            if output_tps is None:
+                output_tps = st.last_output_tps
+            if generation_ms is None:
+                generation_ms = st.last_generation_ms
+            if ttft_ms is None:
+                ttft_ms = st.last_ttft_ms
+        rates = cost_model.rates()
+        prompt = usage.prompt_tokens or 1
+        kv = usage.cached_tokens / prompt if usage.prompt_tokens else 0.0
+        est_active = usage.prompt_tokens or st.engine._active_tokens()
+        cliff = cost_model.long_context_cliff(est_active)
+        is_estimated = cost_model.pricing_source == "estimated_ratio"
+        cost_dict = {
+            "pricing_source": cost_model.pricing_source,
+            "billing_mode": cost_model.billing_mode,
+            "turn_cost_usd": None if is_estimated else turn_cost,
+            "session_cost_usd": None if is_estimated else cost_model.session_cost_usd,
+            "cache_saved_usd": None if is_estimated else cost_model.cache_saved_usd,
+            "long_context_cliff": cliff.model_dump() if hasattr(cliff, "model_dump") else cliff,
+        }
+        ttl_dict = {
+            "cache_ttl_s": rates.cache_ttl_s,
+            "seconds_remaining": cost_model.seconds_remaining(now),
+            "ttl_expired": cost_model.ttl_expired(now),
+        }
+        ct = st.engine.compaction_totals
+        compaction_totals_dict = {
+            "compaction_calls": int(ct.get("compaction_calls", 0)),
+            "prompt_tokens": int(ct.get("prompt_tokens", 0)),
+            "cached_tokens": int(ct.get("cached_tokens", 0)),
+            "completion_tokens": int(ct.get("completion_tokens", 0)),
+        }
+        return {
+            "source": "main",
+            "model": st.model,
+            "profile": st.profile_name,
+            "prompt_tokens": usage.prompt_tokens,
+            "cached_tokens": usage.cached_tokens,
+            "uncached_tokens": usage.uncached_tokens,
+            "cache_write_tokens": usage.cache_write_tokens,
+            "output_tokens": usage.completion_tokens,
+            "output_tps": output_tps,
+            "generation_ms": generation_ms,
+            "ttft_ms": ttft_ms,
+            "kv_hit_rate": round(kv, 4),
+            "horizon_step": st.engine.horizon_step,
+            "est_active_tokens": est_active,
+            "context_budget": st.engine.config.context_budget,
+            "cost": cost_dict,
+            "cache_ttl": ttl_dict,
+            "compaction_totals": compaction_totals_dict,
+        }
+
+    def _segment_dict(self, st: ThreadState, seg: Any) -> dict[str, Any]:
+        return {
+            "segment_id": seg.id,
+            "goal": seg.goal,
+            "status": seg.status,
+            "folded": bool(getattr(seg, "folded", False)),
+            "summary": seg.summary,
+            "start_step": seg.start_step,
+            "end_step": seg.end_step,
+            "archived_steps": list(range(seg.start_step, seg.end_step + 1)),
+            "pinned": seg.pinned,
+            "raw_tokens": seg.raw_tokens,
+            "summary_tokens": seg.summary_tokens,
+        }
+
+    def _thread_snapshot(self, st: ThreadState) -> dict[str, Any]:
+        subagent_meta = None
+        if st.parent_thread_id and hasattr(self, "subagent_manager"):
+            subagent_meta = self.subagent_manager.get_meta_for_child_thread(st.thread_id)
+        return {
+            "thread_id": st.thread_id,
+            "parent_thread_id": st.parent_thread_id,
+            "subagent_meta": subagent_meta,
+            "workspace_root": st.workspace_root,
+            "project_id": st.project_id,
+            "additional_roots": list(st.additional_roots),
+            "title": st.title,
+            "provider": st.provider,
+            "model": st.model,
+            "provider_protocol": st.provider_protocol,
+            "profile": st.profile_name,
+            "billing_mode": st.billing_mode,
+            "sandbox_backend": st.sandbox_backend,
+            "sandbox_policy": st.sandbox_policy,
+            "approval_policy": st.approval_policy,
+            "frozen_toolset_digest": st.frozen_toolset_digest,
+            "horizon_step": st.engine.horizon_step,
+            "head_seq": self.store.head_seq(st.thread_id),
+            "active_turn_id": st.active_turn_id,
+            "pending_approvals": self.store.list_pending_approvals(st.thread_id),
+            "plan_mode": st.plan_mode,
+            "reasoning_effort": st.reasoning_effort,
+            "plan_goal": st.plan_goal,
+            "plan_steps": list(st.plan_steps),
+            "pending_plan_approval": st.pending_plan_approval,
+        }
+
+    def _meta_from_turn_row(self, t: dict[str, Any]) -> TurnMeta:
+        return TurnMeta(step=int(t.get("seq_start", 0) or 0), raw_chars=len(t.get("prompt") or ""))
+
+    def _require_thread(self, thread_id: str) -> ThreadState:
+        st = self.threads.get(thread_id)
+        if st is None:
+            # Rehydrate from disk after a server restart so `tobi -c` / `tobi -r`
+            # (and remote clients) can resume persisted threads.
+            row = self.store.get_thread(thread_id)
+            if row is None:
+                raise thread_not_found(thread_id)
+            st = self._rehydrate_thread(row)
+            self.threads[thread_id] = st
+        return st
+
+    def _rehydrate_thread(self, row: dict[str, Any]) -> ThreadState:
+        """Rebuild an in-memory ThreadState from a persisted thread row.
+
+        The canonical event log in SQLite is the source of truth; we reconstruct
+        the ledger/segments by replaying turn events into a fresh ContextEngine so
+        ``horizon_step`` and rendered prefix stay consistent with the persisted
+        history (FKV-prefix stability preserved: we replay, never rewrite).
+        """
+        proj_id = row.get("project_id")
+        ro_roots: list[str] = []
+        if proj_id:
+            proj = self.store.get_project(proj_id)
+            if proj is not None:
+                ro_roots = [f["path"] for f in (proj.get("folders") or []) if f.get("readonly")]
+        parent_tid = row.get("parent_thread_id")
+        subagent_run_id: str | None = None
+        allow_subagent_tool = True
+        allowed_tools: list[str] | None = None
+        extra_core_tools: list[Any] | None = None
+        if parent_tid and hasattr(self, "subagent_manager"):
+            run_row = self.store.get_subagent_run_by_child_thread(row["thread_id"])
+            if run_row is not None:
+                subagent_run_id = str(run_row["run_id"])
+                allow_subagent_tool = False
+                allowed_tools = list(run_row.get("allowed_tools") or [])
+                handle = str(run_row.get("name") or run_row.get("role") or "subagent")
+                extra_core_tools = self.subagent_manager.build_board_tools(
+                    parent_thread_id=str(parent_tid),
+                    sender_name=handle,
+                    child_thread_id=row["thread_id"],
+                )
+        st = self._new_thread_state(
+            thread_id=row["thread_id"],
+            workspace_root=row.get("workspace_root") or self.default_workspace,
+            title=row.get("title"),
+            provider=row.get("provider"),
+            model=row.get("model"),
+            provider_protocol=row.get("provider_protocol"),
+            profile_name=row.get("profile"),
+            billing_mode=row.get("billing_mode"),
+            sandbox_policy=row.get("sandbox_policy"),
+            approval_policy=normalize_approval_policy(row.get("approval_policy")),
+            frozen_toolset_digest=row.get("frozen_toolset_digest"),
+            static_prefix=row.get("static_prefix"),
+            project_id=proj_id,
+            additional_roots=list(row.get("additional_roots") or []),
+            readonly_roots=ro_roots,
+            parent_thread_id=parent_tid,
+            subagent_run_id=subagent_run_id,
+            extra_core_tools=extra_core_tools,
+            allow_subagent_tool=allow_subagent_tool,
+            allowed_tools=allowed_tools,
+            reasoning_effort=row.get("reasoning_effort"),
+            plan_mode=bool(row.get("plan_mode", False)),
+        )
+        # Replay persisted turn.started events (which carry prompt & step) or
+        # fall back to store.list_turns() to rebuild the fold ledger, and
+        # restore the persisted monotonic horizon_step.
+        try:
+            events = self.store.events_since(st.thread_id, 0)
+        except Exception:  # noqa: BLE001
+            events = []
+        turns = self.store.list_turns(st.thread_id)
+        if not st.title:
+            for tr in turns:
+                p = tr.get("prompt")
+                if isinstance(p, str) and p.strip():
+                    clean = " ".join(p.strip().split())
+                    st.title = clean[:57] + "…" if len(clean) > 60 else clean
+                    break
+        st.turn_index = self._replay_events_into_engine(st.engine, events, turns)
+        persisted_horizon = int(row.get("horizon_step") or 0)
+        if persisted_horizon > st.engine.horizon_step:
+            st.engine._horizon_step = persisted_horizon
+        return st
+
+    # =====================================================================
+    # Git checkpoint (best-effort; tolerate non-git dirs)
+    # =====================================================================
+    # Git checkpoints (works in standard repos and Git worktrees)
+    # =====================================================================
+    def _capture_checkpoint(self, st: ThreadState, turn_id: str) -> str:
+        """Snapshot the full working tree (staged + unstaged + untracked).
+
+        Delegates to ``create_git_checkpoint`` which resolves ``--git-dir``
+        (handling worktree ``.git`` files) and writes via a throwaway
+        ``GIT_INDEX_FILE`` without mutating the user's real index or HEAD.
+        """
+        from ..sandbox.local_session import create_git_checkpoint
+
+        return create_git_checkpoint(st.workspace_root, st.thread_id, turn_id)

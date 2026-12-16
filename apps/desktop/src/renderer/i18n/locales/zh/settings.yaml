@@ -1,0 +1,255 @@
+# ---- settings (52) ----
+settings.backToApp: 返回主界面
+settings.searchPlaceholder: 搜索设置项…
+settings.runDoctor: 运行环境体检
+settings.userScope: 用户配置 (~/.tobi)
+settings.projectScope: 项目配置 (.tobi)
+settings.changesImmediate: 除非另有标记，所有修改均即时生效
+settings.tagNewThread: 新会话生效
+settings.tagRestart: 重启生效
+settings.savedLocallyRejected: 已在本地暂存 —— 但服务端拒绝写入：{error}
+settings.lowMicHint: 检测到 .venv 存在 Windows 低完整性级别（Low MIC）或权限限制，请在 PowerShell 执行 icacls ".venv" /setintegritylevel M /T /Q 后重启 Tobi。
+settings.cat.general: 通用
+settings.cat.generalDesc: 外观、语言、启动与安全默认值
+settings.cat.models: 模型
+settings.cat.modelsDesc: 模型角色默认值与供应商配置
+settings.cat.context: 上下文与记忆
+settings.cat.contextDesc: 上下文引擎、压缩阈值与规则
+settings.cat.shell: 终端 Shell
+settings.cat.shellDesc: 命令执行环境与 PATH 配置
+settings.cat.usage: 用量与预算
+settings.cat.usageDesc: 开销预算与定价覆写
+settings.cat.server: 服务端
+settings.cat.serverDesc: 传输协议、监听地址与远程接入
+settings.cat.keyboard: 快捷键
+settings.cat.keyboardDesc: 输入习惯与快捷键绑定
+settings.cat.automations: 自动化
+settings.cat.automationsDesc: 后台守护进程、默认执行策略与预算护栏
+settings.cat.extensions: 插件与扩展
+settings.cat.extensionsDesc: 已安装插件的配置项、密钥与自定义设置面板
+settings.cat.archived: 已归档会话
+settings.cat.archivedDesc: 查看、恢复或永久删除已归档的会话
+settings.cat.advanced: 高级
+settings.cat.advancedDesc: 实验特性、体检与维护工具
+settings.cat.credits: 致谢
+settings.cat.creditsDesc: 开源项目致谢、设计灵感与第三方许可声明
+settings.credits.tabCredits: 开源致谢
+settings.credits.tabNotice: 第三方声明
+settings.credits.tabLicense: 开源协议
+settings.credits.copy: 复制
+settings.credits.copied: 已复制
+settings.searchFor: 「{query}」的搜索结果
+settings.matchingEntries: 共 {count} 个匹配{noun}
+settings.entryOne: 项
+settings.entryMany: 项
+settings.clearSearch: 清除搜索
+settings.noMatch: 没有匹配「{query}」的设置项。
+settings.pluginThemesTitle: 插件主题
+settings.colorThemePreset: 配色主题预设
+settings.colorThemePresetDesc: 应用由已安装插件提供的纯数据主题，或恢复系统内置默认外观。
+settings.builtinThemeOption: 内置主题（跟随系统 / 浅色 / 深色）
+settings.themeApplied: 已应用插件主题「{id}」。
+settings.themeRestored: 已恢复内置默认主题。
+settings.themeFailed: 应用主题失败：{error}
+settings.extAppearanceSandbox: 扩展外观与沙箱控制
+settings.extPanelsTitle: 插件自定义设置面板
+settings.extControlsTitle: 插件控制项
+settings.extEmpty: 暂无已安装插件提供可配置项、密钥或自定义设置面板。
+settings.extSaved: 已保存 {id} 的设置。
+settings.extSecretSaved: 已保存 {id} 的密钥 {key}。
+settings.extSecretDeleted: 已删除 {id} 的密钥 {key}。
+settings.save: 保存
+settings.saving: 保存中…
+settings.rotateSecret: 更新密钥…
+settings.enterSecret: 输入密钥…
+
+# ---- typography (32) ----
+typography.sectionTitle: 字体搭配与实时预览
+typography.sectionDesc: 自由切换内置的 SIL OFL 1.1 免费开源字体组合，并实时查看界面与代码渲染效果。
+typography.resetDefault: 恢复默认方案 B
+typography.recommended: 默认推荐
+typography.uiFontLabel: 界面与中英混排字体
+typography.codeFontLabel: 代码与数值等宽字体
+typography.hoverHint: 鼠标悬停卡片可即时预览
+typography.customCodeLabel: 自定义系统等宽字体
+typography.customCodePlaceholder: 例如：Maple Mono NF CN 或 Sarasa Mono SC
+typography.applyCustom: 应用
+typography.ui.inter.label: Inter + 思源黑体 (Noto Sans SC)
+typography.ui.inter.desc: 通透极简（贴近 Linear / Antigravity 质感）
+typography.ui.geist.label: Geist Sans + 思源黑体 (Noto Sans SC)
+typography.ui.geist.desc: 极简同族几何无衬线体
+typography.ui.ibm.label: IBM Plex Sans + 思源黑体 (Noto Sans SC)
+typography.ui.ibm.desc: 冷静克制的现代工程排版风格
+typography.ui.system.label: 系统默认无衬线
+typography.ui.system.desc: 使用操作系统自带默认界面字体
+typography.code.jetbrains.label: JetBrains Mono
+typography.code.jetbrains.desc: 支持编程连字、高 x-height、数字极易辨认
+typography.code.geist.label: Geist Mono
+typography.code.geist.desc: 干净利落的几何等宽体
+typography.code.ibm.label: IBM Plex Mono
+typography.code.ibm.desc: 锐利精准、字形区分度高
+typography.code.system.label: 系统默认等宽字体
+typography.code.system.desc: 使用本机 Cascadia / Consolas / Menlo
+typography.previewTitle: 实时效果预览
+typography.previewingBadge: 悬停预览中
+typography.previewMetricTitle: 上下文占用 1%
+typography.previewProseBefore: 行内标签与文字同级对齐，支持
+typography.previewProseAfter: 与中英混排正文，并保持 KV-Prefix 稳定（v1.0.24）。
+typography.previewCodeComment: 计算上下文 KV 缓存命中率
+
+# ---- projectSettings (30) ----
+projectSettings.railTitle: 项目列表
+projectSettings.newProject: 新建项目
+projectSettings.subtitle: 管理项目文件夹、主目录与上下文扩展。
+projectSettings.rename: 重命名项目
+projectSettings.renameSave: 保存名称
+projectSettings.foldersTitle: 文件夹列表
+projectSettings.primaryBadge: 主目录
+projectSettings.setPrimary: 设为主目录
+projectSettings.readonlyBadge: 只读
+projectSettings.readonlyToggle: 切换只读权限
+projectSettings.removeFolder: 移除文件夹
+projectSettings.addFolder: 添加文件夹
+projectSettings.addFolderPlaceholder: 粘贴文件夹路径…
+projectSettings.addFolderHint: 主目录及挂载文件夹的变更将在新建会话时生效（活跃会话保留冻结的 KV 前缀与沙箱边界）。
+projectSettings.deleteProject: 移除项目
+projectSettings.deleteTitle: 移除项目分组
+projectSettings.deleteConfirm: 确定移除项目「{name}」吗？这只会取消项目归组，不会删除历史会话或磁盘上的任何代码文件。
+projectSettings.extensionsTitle: 自定义扩展
+projectSettings.extensionsDesc: 下方明细展示了当前项目挂载目录的规则库、技能及 MCP 工具的 Token 预估占用情况。
+projectSettings.rulesLibrary: 规则库
+projectSettings.otherExtensions: 其他自定义扩展
+projectSettings.skillsLibrary: 技能库
+projectSettings.mcpTools: MCP 工具
+projectSettings.tokenFraction: "{used} / {total} 个 Token ({pct}%)"
+projectSettings.tokenSummary: "{tokens} 个 Token"
+projectSettings.showDetails: 显示 {count} 项明细
+projectSettings.hideDetails: 收起明细
+projectSettings.scopeGlobal: 全局
+projectSettings.scopeProject: 项目
+projectSettings.noItems: 当前项目暂未检测到已加载的规则、技能或 MCP 工具。
+
+# ---- kb (21) ----
+kb.title: 快捷键
+kb.filterPlaceholder: 搜索操作、命令 ID 或快捷键…
+kb.colAction: 操作
+kb.colCommand: 命令 ID
+kb.colShortcut: 快捷键
+kb.pressKeys: 请按下新快捷键…（Esc 取消）
+kb.clickToEdit: 点击录制快捷键
+kb.unbound: 未绑定
+kb.resetOne: 恢复默认
+kb.resetAll: 全部恢复默认
+kb.requireModifier: 请使用 Ctrl / Alt / Meta 组合键或 F1–F12。
+kb.conflict: 与「{action}」快捷键冲突，请换一个组合键。
+kb.hint: 点击任意快捷键即可按键录制；录制时按 Backspace 可清除绑定，按 Esc 取消。
+kb.action.sidebarToggle: 切换左侧栏
+kb.action.drawerToggle: 切换右侧工作台
+kb.action.commandPalette: 打开命令面板
+kb.action.newThread: 新建会话
+kb.action.settings: 打开设置
+kb.action.zoomIn: 放大界面
+kb.action.zoomOut: 缩小界面
+kb.action.zoomReset: 重置缩放
+
+# ---- archived (16) ----
+archived.searchPlaceholder: 搜索已归档会话…
+archived.allProjects: 全部项目
+archived.countSummary: "共 {count} 条已归档"
+archived.restoreAll: 全部恢复
+archived.deleteAll: 全部删除
+archived.deleteAllTitle: 删除全部已归档会话
+archived.deleteAllConfirm: 确定要永久删除全部 {count} 条已归档会话吗？此操作无法撤销。
+archived.emptyTitle: 暂无已归档会话
+archived.emptyDesc: 归档后的会话会集中保存在这里，你可以随时回看、恢复或永久删除。
+archived.noMatch: 没有匹配当前筛选条件的已归档会话。
+archived.openThread: 打开会话
+archived.archivedToast: 已归档会话
+archived.restoredToast: 已恢复会话
+archived.restoredAllToast: "已恢复 {count} 条会话"
+archived.deletedToast: 已删除会话
+archived.deletedAllToast: "已永久删除 {count} 条归档会话"
+archived.manageInSettings: 在设置中管理已归档会话
+settings.autoApprovalRules: 已保存的自动审批命令前缀
+settings.autoApprovalRulesHint: 匹配前缀的单条安全命令将自动放行，但仍严格受沙箱策略及复合命令防注入拦截保护。
+settings.autoApprovalRuleDelete: '移除规则「{prefix}」'
+
+# ---- toml-backed settings cards ----
+settings.appliesNewThread: 已保存，变更将在新建会话后生效。
+settings.tomlCommon.add: 添加
+settings.tomlCommon.empty: 暂无配置条目。
+settings.sandboxCard.title: 沙箱后端与命令权限
+settings.sandboxCard.isolationOsEnforced: 操作系统沙箱已启用
+settings.sandboxCard.isolationProcessGate: 进程约束 + 审批拦截
+settings.sandboxCard.backendLabel: 沙箱执行后端
+settings.sandboxCard.backendLocalOs: 本地 OS
+settings.sandboxCard.backendDocker: Docker 容器
+settings.sandboxCard.dockerTitle: Docker 容器资源限制 ([sandbox.docker])
+settings.sandboxCard.dockerImage: 容器镜像
+settings.sandboxCard.dockerAllowNetwork: 允许容器访问网络
+settings.sandboxCard.dockerMemoryLimit: 内存上限
+settings.sandboxCard.dockerCpus: CPU 配额
+settings.sandboxCard.dockerPidsLimit: 进程数上限
+settings.sandboxCard.permAllow: 自动放行模式 ([permissions].allow)
+settings.sandboxCard.permAllowHint: 匹配前缀的单条命令免弹窗放行（仍受拒绝列表与沙箱策略约束）。
+settings.sandboxCard.permAsk: 强制确认模式 ([permissions].ask)
+settings.sandboxCard.permAskHint: 匹配这些模式的命令每次执行前都会弹窗确认。
+settings.sandboxCard.permDeny: 禁止执行模式 ([permissions].deny)
+settings.sandboxCard.permDenyHint: 匹配这些模式的命令将被直接拦截，禁止执行。
+settings.sandboxCard.envAllow: 透传环境变量白名单 ([sandbox.env].allow)
+settings.sandboxCard.envAllowHint: 额外允许透传给工具子进程的环境变量名或通配模式。
+settings.sandboxCard.envDeny: 屏蔽环境变量黑名单 ([sandbox.env].deny)
+settings.sandboxCard.envDenyHint: 从工具子进程中剥离的敏感环境变量名或通配模式。
+settings.agentCard.title: 智能体循环与上下文压缩
+settings.agentCard.maxSteps: 单轮最大步数
+settings.agentCard.maxStepsHint: 单个回合允许连续调用工具的最大迭代次数。
+settings.agentCard.maxTokens: 单次最大输出 Token
+settings.agentCard.temperature: 采样温度 (temperature)
+settings.agentCard.repeatWarn: 重复调用预警阈值
+settings.agentCard.repeatWarnHint: 连续重复相同工具调用达到该次数时发出警告。
+settings.agentCard.repeatBreak: 重复调用熔断阈值
+settings.agentCard.subagentsTitle: 子代理限制 ([agent.subagents])
+settings.agentCard.subMaxSteps: 子代理最大步数
+settings.agentCard.subTimeout: 子代理超时 (秒)
+settings.agentCard.compactionTitle: 上下文压缩与预算 ([compaction])
+settings.agentCard.compactTriggerRatio: 压缩触发比例
+settings.agentCard.compactTriggerRatioHint: 当上下文占用超过总预算该比例时折叠早期轮次。
+settings.agentCard.keepRecentTurns: 保留最近未压缩轮数
+settings.agentCard.contextBudget: 上下文 Token 预算
+settings.cliPath.title: 命令行工具 (CLI)
+settings.cliPath.label: 在终端 PATH 中注册 tobi 命令
+settings.cliPath.installedTag: 已安装
+settings.cliPath.notInstalledTag: 未安装
+settings.cliPath.installedHint: "已软链至 {path}，可在任意终端直接运行 tobi。"
+settings.cliPath.notInstalledHint: "在 {dir} 中创建软链，让你在终端直接运行 tobi 与 tobi-app-server。"
+settings.cliPath.installBtn: 安装 tobi 到 PATH
+settings.cliPath.uninstallBtn: 从 PATH 移除
+settings.cliPath.installedToast: "已将 tobi 命令安装到 {path}。"
+settings.cliPath.uninstalledToast: "已从 PATH 移除 tobi 命令。"
+settings.cliPath.cancelledToast: 已取消管理员授权。
+settings.cliPath.failedToast: "更新 PATH 失败：{error}"
+settings.toolsCard.title: 工具与代码搜索限制
+settings.toolsCard.shellPreferred: 首选 Shell ([shell].preferred)
+settings.toolsCard.shellPreferredHint: 新建会话优先选用的 Shell 类型（不可用时自动回退）。
+settings.toolsCard.shellAuto: 自动选择
+settings.toolsCard.readMaxLines: read_file 单次最大读取行数
+settings.toolsCard.shellTimeout: 默认命令超时 (秒)
+settings.toolsCard.requireReadBeforeEdit: 编辑前要求先读取文件
+settings.toolsCard.requireReadBeforeEditHint: 在当前会话未读取过目标文件前拦截写入或补丁修改。
+settings.toolsCard.searchTitle: 代码搜索 ([tools.search])
+settings.toolsCard.extraSkipDirs: 额外跳过的目录
+settings.toolsCard.extraSkipDirsHint: 在 grep 与 glob 搜索中自动忽略的目录名。
+settings.toolsCard.maxMatches: 最大搜索匹配数
+settings.networkCard.title: 网络重试、离线计费与导出脱敏
+settings.networkCard.subtitle: 请求重试退避、离线价格表开关以及 Trace 导出脱敏规则。
+settings.networkCard.retryTitle: 请求重试 ([retry])
+settings.networkCard.maxRetries: 最大重试次数
+settings.networkCard.baseDelay: 初始退避延迟 (秒)
+settings.networkCard.maxDelay: 最大退避延迟 (秒)
+settings.networkCard.pricingOffline: 离线计费模式 ([pricing].offline)
+settings.networkCard.pricingOfflineHint: 仅使用本地内置费率表，不拉取远程价格缓存。
+settings.networkCard.traceTitle: Trace 脱敏 ([trace])
+settings.networkCard.redactPatterns: 额外正则脱敏规则
+settings.networkCard.redactPatternsHint: 导出会话 Trace 时额外抹除的正则表达式模式。
+settings.networkCard.sensitiveEnvVars: 额外敏感环境变量
+settings.networkCard.sensitiveEnvVarsHint: 导出 Trace 时需要遮蔽值的环境变量名。

@@ -1,0 +1,133 @@
+# ---- onboarding (124) ----
+onboarding.step.1: Welcome & Theme
+onboarding.step.2: Connect Model Provider
+onboarding.step.3: Configure Workspace & Plugins
+onboarding.step.4: Open your first project
+onboarding.stepCounter: Step {step} of 4
+onboarding.welcome.title: Welcome to Tobi
+onboarding.welcome.subtitle: A minimalist local-first workspace for parallel coding agents.
+onboarding.theme.preference: Theme preference
+onboarding.theme.light: Light
+onboarding.theme.dark: Dark
+onboarding.theme.system: System
+onboarding.footer.back: Back
+onboarding.footer.skipSetup: Skip setup
+onboarding.footer.skipForNow: Skip for now
+onboarding.footer.getStarted: Get started
+onboarding.footer.launch: Launch Tobi
+onboarding.footer.continue: Continue
+onboarding.step2.title: Connect a model provider
+onboarding.step2.subtitle: Bring your API key, sign in, or connect a local runtime.
+onboarding.step2.addProvider: Add Provider
+onboarding.step2.listFailed: "provider.list failed: {error}"
+onboarding.step2.loadingProviders: Loading providers…
+onboarding.step2.noProviders: No providers available yet — add one to continue.
+onboarding.step2.newProvider: New provider
+onboarding.step2.cancelAdding: Cancel adding provider
+onboarding.step2.name: Name
+onboarding.step2.namePlaceholder: e.g. My Gateway
+onboarding.step2.wireFormat: Wire format
+onboarding.step2.apiHost: API host
+onboarding.step2.apiKey: API key
+onboarding.step2.apiKeyHint: Stored in ~/.tobi/credentials.json (0600) — never written to config.toml.
+onboarding.step2.cancel: Cancel
+onboarding.step2.adding: Adding…
+onboarding.step2.add: Add provider
+onboarding.step2.enable: Enable {name}
+onboarding.step2.apiSettings: API settings
+onboarding.step2.saveKey: Save key
+onboarding.step2.saving: Saving…
+onboarding.step2.check: Check
+onboarding.step2.checking: Checking…
+onboarding.step2.keyStored: Key stored in ~/.tobi/credentials.json
+onboarding.step2.storedKey: "Stored key: {masked} — kept in ~/.tobi/credentials.json (0600), not config.toml."
+onboarding.step2.noKeyStored: No key stored yet. Keys are written to ~/.tobi/credentials.json (0600), not config.toml.
+onboarding.step2.storedKeyOs: "Stored key: {masked} — encrypted in {backend}, not config.toml."
+onboarding.step2.noKeyStoredOs: "No key stored yet. Keys are encrypted in {backend}, not config.toml."
+onboarding.step2.apiHostLabel: API Host
+onboarding.step2.hostPlaceholder: Official endpoint (default)
+onboarding.step2.models: Models
+onboarding.step2.modelDocs: Model docs
+onboarding.step2.clearSearch: Clear search
+onboarding.step2.search: Search
+onboarding.step2.filter: Filter
+onboarding.step2.addModel: Add model
+onboarding.step2.syncModels: Sync models
+onboarding.step2.syncing: Syncing…
+onboarding.step2.searchPlaceholder: Search models…
+onboarding.step2.noModels: No models synced for this provider yet. Use “Sync models” once it is reachable.
+onboarding.step2.noMatch: No models match the current search / filter.
+onboarding.step2.discoveryFailed: "Model discovery failed: {error}"
+onboarding.step2.allFamilies: All
+onboarding.step2.default: Default
+onboarding.step2.defaultModel: Default model
+onboarding.step2.setAsDefault: Set as default
+onboarding.step2.removeModel: Remove model
+onboarding.step3.title: Configure your harness
+onboarding.step3.subtitle: Set default execution defaults and enable starter plugins.
+onboarding.step3.environment: Environment
+onboarding.step3.approvalMode: Approval mode
+onboarding.step3.local: Local
+onboarding.step3.localDesc: Run commands and edit files directly in your local workspace.
+onboarding.step3.worktree: Worktree
+onboarding.step3.worktreeDesc: Isolate edits on a dedicated Git worktree branch per task.
+onboarding.step3.sandbox: Sandbox
+onboarding.step3.sandboxDesc: Execute commands inside an OS or container sandbox boundary.
+onboarding.step3.ask: Ask
+onboarding.step3.askDesc: Confirm every edit or shell command before it runs.
+onboarding.step3.auto: Auto
+onboarding.step3.autoDesc: Auto-allow workspace edits; ask only for network or risky commands.
+onboarding.step3.plan: Plan
+onboarding.step3.planDesc: Inspect codebase and write a plan first before making changes.
+onboarding.step3.readOnlyAsk: Read-only & Ask
+onboarding.step3.sandboxAuto: Sandbox Auto
+onboarding.step3.starterPlugins: Starter plugins
+onboarding.step3.toggle: Toggle {name}
+onboarding.step4.title: Open your first project
+onboarding.step4.subtitle: Choose a local folder or clone a repository to start your first conversation.
+onboarding.step4.openLocal: Open local folder
+onboarding.step4.clone: Clone repository
+onboarding.step4.cloneUnavailable: Clone requires a server-side git method
+onboarding.step4.detected: Detected repositories
+onboarding.step4.chooseFolder: Choose a project folder to continue.
+onboarding.step4.custom: Custom
+onboarding.step4.add: Add
+onboarding.step4.selected: Selected project
+onboarding.plugin.gitDiff.name: Git & Diff
+onboarding.plugin.gitDiff.detail: Track version history and view line diffs
+onboarding.plugin.terminal.name: Integrated Terminal
+onboarding.plugin.terminal.detail: Run shell commands in a sandboxed environment
+onboarding.plugin.webPreview.name: Web Preview
+onboarding.plugin.webPreview.detail: Render web outputs and previews locally
+onboarding.plugin.mcp.name: MCP Connector
+onboarding.plugin.mcp.detail: Connect to Model Context Protocol tools
+onboarding.apiSettings.title: API settings
+onboarding.apiSettings.cacheThreshold: Cache token threshold
+onboarding.apiSettings.cacheTtl: Cache TTL
+onboarding.apiSettings.ttlOff: Off
+onboarding.apiSettings.ttl5m: 5 minutes
+onboarding.apiSettings.ttl15m: 15 minutes
+onboarding.apiSettings.ttl1h: 1 hour
+onboarding.apiSettings.cacheLastN: Cache last N messages
+onboarding.apiSettings.cacheSystem: Cache system messages
+onboarding.apiSettings.save: Save
+onboarding.apiSettings.saving: Saving…
+onboarding.apiSettings.uploadAvatar: Upload image
+onboarding.apiSettings.builtinAvatar: Built-in avatar
+onboarding.apiSettings.resetAvatar: Reset avatar
+onboarding.apiSettings.providerName: Provider name
+onboarding.apiSettings.providerNamePlaceholder: Display name for this provider
+onboarding.apiSettings.avatarColors: Letter badges
+onboarding.apiSettings.avatarIcons: Icons
+onboarding.apiSettings.avatarUploadError: Could not read image file.
+onboarding.apiSettings.cacheSection: Prompt cache
+onboarding.docs.title: Model docs
+onboarding.docs.url: Documentation URL
+onboarding.docs.open: Open
+onboarding.docs.missing: This provider has no documentation URL in the server preset catalogue.
+onboarding.docs.source: The URL is maintained by the server’s PROVIDER_PRESETS and ships with the open-source repo; the client stores no provider metadata.
+onboarding.error.nameRequired: Provider name is required.
+onboarding.error.duplicate: A provider with that name already exists.
+onboarding.error.hostRequired: API host is required.
+onboarding.check.ok: Server reachable — provider check passed.
+onboarding.check.failed: Check failed — see Settings › Advanced.

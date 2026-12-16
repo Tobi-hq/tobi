@@ -1,0 +1,47 @@
+Tobi
+Copyright 2026 tobi-hq Contributors
+
+This product includes software developed at Tobi (https://github.com/tobi-hq/tobi).
+
+Third-Party Font Attributions (SIL Open Font License 1.1)
+---------------------------------------------------------
+Tobi Desktop bundles the following open-source fonts under the SIL Open Font
+License, Version 1.1 (compatible with Apache License 2.0):
+- Inter (https://rsms.me/inter/)
+- Noto Sans SC (https://fonts.google.com/noto/specimen/Noto+Sans+SC)
+- JetBrains Mono (https://www.jetbrains.com/lp/mono/)
+- Geist Sans & Geist Mono (https://vercel.com/font)
+- IBM Plex Sans & IBM Plex Mono (https://github.com/IBM/plex)
+
+Third-Party Icon Attributions (MIT License)
+-------------------------------------------
+Tobi Desktop uses linear animated SVG icons from Kubai Icons
+(https://icons.kubai.design/, `kubai-icons` and `kubai-icons-react`,
+Copyright (c) 2026 Kubai087 and the Kubai Icons contributors),
+licensed under the MIT License (compatible with Apache License 2.0).
+
+Tobi Desktop uses monochrome AI vendor and model brand SVG icons from
+LobeHub Icons (`@lobehub/icons-static-svg`, https://github.com/lobehub/lobe-icons,
+Copyright (c) LobeHub), licensed under the MIT License (compatible with
+Apache License 2.0). All brand trademarks belong to their respective owners.
+
+Third-Party Python Runtime Attributions
+---------------------------------------
+Tobi's Python packages and packaged Tobi Desktop backend builds bundle or
+directly depend on the following open-source libraries (all compatible with
+Apache License 2.0):
+- Pydantic (https://github.com/pydantic/pydantic), licensed under the MIT License.
+- psutil (https://github.com/giampaolo/psutil), licensed under the BSD 3-Clause License
+  (bundled in packaged Tobi Desktop backend builds for process-tree cleanup).
+- Textual (https://github.com/Textualize/textual), licensed under the MIT License
+  (interactive `tobi` CLI TUI).
+- truststore (https://github.com/sethmlarson/truststore), licensed under the MIT License
+  (bundled in packaged Tobi Desktop backend builds to integrate native OS TLS trust stores).
+
+Third-Party Desktop Runtime Attributions (MIT License)
+------------------------------------------------------
+Packaged Tobi Desktop builds bundle the following direct runtime dependencies
+under the MIT License (compatible with Apache License 2.0):
+- Electron (https://github.com/electron/electron)
+- React & React DOM (https://github.com/facebook/react)
+- xterm.js (`@xterm/xterm`, `@xterm/addon-fit`, https://github.com/xtermjs/xterm.js)

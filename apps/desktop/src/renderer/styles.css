@@ -1,0 +1,23 @@
+/**
+ * Global styles — Harness Client Design System.
+ *
+ * Only the default Latin UI and Code fonts (`Inter Variable`, `JetBrains Mono Variable`)
+ * are imported eagerly so first-paint CSS stays small. Optional presets (`Geist`,
+ * `IBM Plex`) and CJK `Noto Sans SC` are dynamically loaded on demand by
+ * `src/renderer/state/fonts.ts` from local bundled CSS chunks (zero CDN calls;
+ * strict CSP `connect-src 'none'` compliant).
+ */
+
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+
+@import './styles/tokens.css';
+@import './styles/components.css';
+@import './styles/keyframes.css';
+@import './styles/toast-keyframes.css';
+@import './styles/motion.css';
+@import './styles/toasts.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

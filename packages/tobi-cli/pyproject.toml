@@ -1,0 +1,20 @@
+[project]
+name = "tobi-cli"
+version = "0.1.0"
+description = "Tobi CLI client (tobi): headless, TUI, serve, attach, acp, doctor"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = ["pydantic>=2.0", "textual>=1.0.0", "tobi-core>=0.1.0", "tobi-harness>=0.1.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tobi_cli = ["man/*.md"]
+
+[project.scripts]
+tobi = "tobi_cli.__main__:main"

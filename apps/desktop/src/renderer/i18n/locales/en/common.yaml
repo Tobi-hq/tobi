@@ -1,0 +1,134 @@
+# ---- common (13) ----
+common.cancel: Cancel
+common.saving: Saving
+common.saved: Saved
+common.retry: Retry
+common.couldNotSave: Couldn’t save
+common.synced: Synced
+common.refreshed: Refreshed
+common.estimating: Estimating…
+common.takingLonger: Taking longer than usual — you can keep working.
+common.undo: Undo
+common.open: Open
+common.dismiss: Dismiss
+common.view: View
+common.copy: Copy
+common.copied: Copied
+common.close: Close
+common.expand: Expand
+common.collapse: Collapse
+common.searchOptions: Search options…
+common.noOptionsMatch: 'No options match "{query}"'
+
+# ---- approval (6) ----
+approval.title: Approval required
+approval.affectedPaths: Affected paths
+approval.deny: Deny
+approval.allowPrefix: 'Always "{prefix}"'
+approval.allowThread: Allow for thread
+approval.allowOnce: Allow once
+
+# ---- notifications (20) ----
+notifications.title: Notifications
+notifications.bellLabel: Notifications
+notifications.empty: No notifications yet
+notifications.clearAll: Clear all
+notifications.markAllRead: Mark all read
+notifications.justNow: Just now
+notifications.minutesAgo: "{count}m ago"
+notifications.hoursAgo: "{count}h ago"
+notifications.decisionRequired: Needs decision
+notifications.approvalTitle: Permission approval needed
+notifications.approvalBody: A conversation is waiting for your approval to continue.
+notifications.approvalAction: Review
+notifications.automationCompleted: Automation finished
+notifications.automationAction: View run
+notifications.threadCompleted: Reply finished
+notifications.threadFailed: Conversation failed
+notifications.openThread: Open
+notifications.backendDisconnected: Backend disconnected
+notifications.backendDisconnectedBody: Could not reach tobi-app-server.
+notifications.reconnect: Restart backend
+
+# ---- appMenu (12) ----
+appMenu.label: Tobi menu
+appMenu.file: File
+appMenu.newConversation: New conversation
+appMenu.openProject: Open project
+appMenu.commandPalette: Open Command Palette
+appMenu.zoom: Zoom
+appMenu.zoomIn: Zoom in
+appMenu.zoomOut: Zoom out
+appMenu.zoomReset: Reset zoom
+appMenu.version: Version {version}
+appMenu.checkUpdates: Check for updates
+appMenu.checkingUpdates: Checking for updates…
+appMenu.upToDate: Tobi Desktop v{version} is up to date.
+appMenu.updateAvailable: "Update available: v{latest} (current v{version})"
+appMenu.viewRelease: Download
+appMenu.noReleases: Tobi Desktop v{version} ({channel}) — no published online releases yet.
+appMenu.updateCheckFailed: Could not check for updates right now.
+
+# ---- desktopCmd (29) ----
+desktopCmd.collapseFolders: Collapse All Folders
+desktopCmd.expandFolders: Expand All Folders
+desktopCmd.nextThread: Select Next Conversation
+desktopCmd.prevThread: Select Previous Conversation
+desktopCmd.goBack: Go Back
+desktopCmd.goForward: Go Forward
+desktopCmd.newConversation: New Conversation
+desktopCmd.newTab: New Workbench Tab
+desktopCmd.nextTab: Next Side Panel Tab
+desktopCmd.prevTab: Previous Side Panel Tab
+desktopCmd.toggleSidebar: Toggle Sidebar
+desktopCmd.toggleInspector: Toggle Side Panel
+desktopCmd.toggleTerminal: Toggle Terminal
+desktopCmd.openReview: Open Git Review
+desktopCmd.openBrowser: Open Built-in Browser
+desktopCmd.openSideQuestion: Open Side Question (/btw)
+desktopCmd.focusComposer: Focus Input Box
+desktopCmd.openSettings: Open Settings
+desktopCmd.openKeybindings: Open Keyboard Shortcuts
+desktopCmd.toggleTheme: Toggle Light/Dark Theme
+desktopCmd.openAutomations: Automations
+desktopCmd.openPlugins: Plugins & MCP
+desktopCmd.connectRemote: Connect to Remote Server...
+desktopCmd.downloadDiagnostics: Download Diagnostics Log
+desktopCmd.restartBackend: Restart Backend Server
+desktopCmd.pinThread: Pin Conversation
+desktopCmd.unpinThread: Unpin Conversation
+desktopCmd.markUnread: Mark Conversation as Unread
+desktopCmd.archiveThread: Archive Conversation
+desktopCmd.openArchived: Archived Sessions
+desktopCmd.installCliPath: "Shell Command: Install 'tobi' command in PATH"
+desktopCmd.uninstallCliPath: "Shell Command: Uninstall 'tobi' command from PATH"
+
+# ---- remote (8) ----
+remote.title: Connect to remote tobi-app-server
+remote.subtitle: Attach to a headless daemon running over HTTP + WebSocket.
+remote.serverUrl: Server URL
+remote.pairingToken: Pairing token (optional)
+remote.useLocal: Use local spawn
+remote.cancel: Cancel
+remote.connect: Connect
+remote.connecting: Connecting…
+
+# ---- server (6) ----
+server.reloadedWatch: Backend hot-reloaded ({file})
+server.reloadedManual: Backend restarted successfully.
+server.restarting: Restarting…
+server.restartBackend: Restart backend
+server.runtimeTitle: Backend Runtime
+server.runtimeDesc: Reload Python tobi-app-server without closing Tobi Desktop. Active conversations re-attach seamlessly.
+
+# ---- errorBoundary (10) ----
+errorBoundary.title: Something went wrong while rendering
+errorBoundary.subtitle: You can export or copy a sanitized crash report before reloading.
+errorBoundary.exportReport: Export crash report
+errorBoundary.exported: Report exported
+errorBoundary.copyReport: Copy report
+errorBoundary.copied: Copied
+errorBoundary.reload: Reload window
+errorBoundary.tryRecover: Try recovering
+errorBoundary.reportIssue: Report issue
+errorBoundary.detailsSummary: Technical details (stack trace)

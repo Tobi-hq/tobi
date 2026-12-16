@@ -1,0 +1,221 @@
+# Simplified Chinese labels/hints/sections for registered settings & option values.
+settings:
+  ui.language:
+    label: 界面语言
+    section: 外观
+  ui.theme:
+    label: 主题配色
+    section: 外观
+  ui.font_family:
+    label: 界面与中文字体
+    section: 外观
+  ui.font_size:
+    label: 界面字体大小
+    section: 外观
+  ui.code_font:
+    label: 代码等宽字体
+    section: 外观
+  ui.density:
+    label: 界面紧凑度
+    section: 外观
+  app.startup:
+    label: 启动时行为
+    section: 启动与安全
+  security.default_tier:
+    label: 默认安全等级
+    section: 启动与安全
+  security.confirm_full_access:
+    label: 切换到「完全访问」前确认
+    section: 启动与安全
+  security.allow_full_access_default:
+    label: 默认允许「完全访问」
+    section: 启动与安全
+  notify.approval:
+    label: 需要审批时通知
+    section: 通知与更新
+  notify.error:
+    label: 发生错误时通知
+    section: 通知与更新
+  notify.turn_complete:
+    label: 单轮回复完成时通知
+    section: 通知与更新
+  update.channel:
+    label: 更新通道
+    section: 通知与更新
+  update.auto:
+    label: 自动检查更新
+    section: 通知与更新
+  models.default:
+    label: 默认主模型
+    section: 角色默认与推理
+  models.fold:
+    label: 上下文压缩模型
+    hint: 用于压缩摘要生成
+    section: 角色默认与推理
+  models.subagent:
+    label: 子代理模型
+    section: 角色默认与推理
+  models.effort:
+    label: 思考深度
+    section: 角色默认与推理
+  context.engine:
+    label: 上下文引擎
+    section: 上下文引擎
+  context.fold_threshold:
+    label: 自动折叠阈值
+    hint: 当上下文占用达到该比例时自动折叠历史轮次
+    section: 上下文引擎
+  context.show_cache_hit:
+    label: 显示 KV 缓存命中状态
+    hint: 在会话中显示 Prompt 缓存命中指示
+    section: 上下文引擎
+  context.archive_retention:
+    label: 归档步数保留期
+    section: 上下文引擎
+  context.memory_enabled:
+    label: 启用持久化记忆与规则
+    hint: 规则文件在会话启动时一次性加载
+    section: 记忆与规则
+  shell.preferred:
+    label: 首选执行 Shell
+    section: 命令执行
+  shell.custom:
+    label: 自定义 Shell 路径
+    hint: 仅在首选 Shell 设为 Custom 时生效
+    section: 命令执行
+  shell.timeout:
+    label: 命令超时时间
+    section: 命令执行
+  shell.path_prepend:
+    label: 前置 PATH 目录
+    hint: 为每次执行的子进程前置添加 PATH
+    section: PATH 前置
+  usage.budget_period:
+    label: 预算周期
+    section: 消费预算
+  usage.budget_limit:
+    label: 预算上限 (USD)
+    section: 消费预算
+  usage.budget_action:
+    label: 超出预算时的动作
+    section: 消费预算
+  server.transport:
+    label: 传输协议
+    section: 传输与绑定
+  server.host:
+    label: 绑定主机地址
+    section: 传输与绑定
+  server.port:
+    label: 监听端口
+    hint: 0 表示自动分配端口
+    section: 传输与绑定
+  server.remote_url:
+    label: 远程服务端 URL
+    hint: 当传输协议设为 Remote 时使用
+    section: 传输与绑定
+  server.allow_remote:
+    label: 允许远程连接接入
+    section: 远程访问与鉴权
+  server.log_level:
+    label: 服务端日志级别
+    section: 日志
+  keyboard.send_shortcut:
+    label: 发送消息快捷键
+    section: 输入行为
+  keyboard.vim:
+    label: Vim 导航与编辑模式
+    section: 输入行为
+  automations.default_sandbox_policy:
+    label: 默认沙箱策略
+    section: 执行与安全默认
+  automations.default_worktree_isolation:
+    label: 默认工作树隔离
+    hint: 在执行审查前，将可写自动化运行隔离在临时 Git 工作树中
+    section: 执行与安全默认
+  automations.default_on_approval:
+    label: 需要审批时的处理方式
+    section: 执行与安全默认
+  automations.default_missed_run_policy:
+    label: 错过调度的补偿策略
+    hint: 系统休眠或关机错过的定时任务在唤醒后如何恢复
+    section: 执行与安全默认
+  automations.default_max_cost_run:
+    label: 单次运行费用上限
+    section: 预算与护栏默认
+  automations.default_max_cost_day:
+    label: 每日费用上限
+    section: 预算与护栏默认
+  automations.default_max_turns:
+    label: 单次最大对话轮次
+    section: 预算与护栏默认
+  automations.default_timeout_s:
+    label: 单次运行超时时间
+    section: 预算与护栏默认
+  automations.default_concurrency_policy:
+    label: 并发执行策略
+    section: 预算与护栏默认
+  automations.default_desktop_notification:
+    label: 桌面通知时机
+    section: 通知与审查默认
+  automations.apply_mode:
+    label: 审查改动应用方式
+    hint: 在审查收件箱点击「应用改动」时如何合并工作树变更
+    section: 通知与审查默认
+  automations.cleanup_worktree_on_apply:
+    label: 应用改动后自动清理工作树
+    hint: 合并完成后自动删除临时 Git 工作树
+    section: 通知与审查默认
+  advanced.telemetry:
+    label: 匿名用量遥测
+    section: 实验功能与隐私
+  advanced.acp:
+    label: ACP 协议适配器
+    section: 实验功能与隐私
+options:
+  System: 跟随系统
+  Light: 浅色
+  Dark: 深色
+  Compact: 紧凑
+  Standard: 标准
+  Relaxed: 宽松
+  Restore last session: 恢复上次会话
+  New conversation: 新建会话
+  Onboarding: 引导页
+  Read-only & Ask: 只读与询问
+  Sandbox Auto: 沙箱自动
+  Full Access: 完全访问
+  Stable: 稳定版
+  Beta: 测试版
+  Off: 关闭
+  Low: 低
+  Medium: 中
+  High: 高
+  Keep forever: 永久保留
+  7 days: 7 天
+  30 days: 30 天
+  90 days: 90 天
+  Auto: 自动
+  Custom: 自定义
+  None: 无限制
+  Daily: 每日
+  Monthly: 每月
+  Warn only: 仅警告
+  Pause execution: 暂停执行
+  Inherit default: 跟随默认主模型
+  Read-only: 只读
+  Workspace write: 工作区可写
+  Full access: 完全访问
+  Required: 强制隔离
+  No isolation: 不隔离
+  Pause & notify: 暂停并通知
+  Deny & continue: 拒绝并继续
+  Run once on wake: 唤醒后补跑一次
+  Skip: 跳过
+  Skip if running: 运行中则跳过
+  Queue: 排队等待
+  Cancel previous: 取消上次运行
+  Review or error: 待审查或出错时
+  Always: 始终通知
+  Never: 从不通知
+  Merge: 合并 (Merge)
+  Patch: 补丁 (Patch)

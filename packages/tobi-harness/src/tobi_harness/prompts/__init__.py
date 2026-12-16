@@ -1,0 +1,60 @@
+"""Zero-dependency pure-Markdown prompt loader for ``tobi-harness``."""
+
+from __future__ import annotations
+
+import platform
+from pathlib import Path
+
+_PROMPTS_DIR = Path(__file__).resolve().parent
+
+_PROFILE_GUIDANCE = {
+    "frontier-cloud": (
+        "Full multi-tool reasoning; use Plan Mode (`plugins/plan-mode`) and Subagents "
+        "(`plugins/subagent`) proactively on complex multi-file tasks."
+    ),
+    "midtier-fast": (
+        "Prefer concise tool batches and avoid redundant re-reads of unmodified files."
+    ),
+    "local-vllm": ("Keep turns concise and concrete; call one focused tool or batch per step."),
+}
+
+
+def load_prompt(name: str) -> str:
+    """Load a pure ``.md`` prompt template by stem (e.g. ``base`` -> ``base.md``)."""
+    stem = name[:-3] if name.endswith(".md") else name
+    path = _PROMPTS_DIR / f"{stem}.md"
+    if not path.exists():
+        raise FileNotFoundError(f"Unknown prompt template: {path}")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def render_base_system_prompt(
+    *,
+    workspace_root: str,
+    shell_kind: str,
+    sandbox_policy: str,
+    approval_policy: str,
+    profile_name: str,
+) -> str:
+    """Render the frozen base + environment system prompt for a Thread."""
+    base = load_prompt("base")
+    env_tpl = load_prompt("env")
+    env_block = env_tpl.format(
+        os_name=f"{platform.system()} ({platform.machine() or 'unknown'})",
+        workspace_root=workspace_root,
+        shell_kind=shell_kind or "none detected (pure-Python core tools only)",
+        sandbox_policy=sandbox_policy,
+        approval_policy=approval_policy,
+        profile_name=profile_name,
+        profile_guidance=_PROFILE_GUIDANCE.get(profile_name, _PROFILE_GUIDANCE["frontier-cloud"]),
+    )
+    return f"{base}\n\n{env_block}".strip()
+
+
+def render_command_prompt(name: str, **kwargs: str) -> str:
+    """Render a command prompt template (``cmd_init`` / ``cmd_review``)."""
+    tpl = load_prompt(name)
+    return tpl.format(**kwargs).strip()
+
+
+__all__ = ["load_prompt", "render_base_system_prompt", "render_command_prompt"]

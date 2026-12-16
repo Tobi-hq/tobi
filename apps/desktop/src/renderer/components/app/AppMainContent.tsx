@@ -1,0 +1,408 @@
+/**
+ * Primary workspace router for `App.tsx` (plugins, automations, active
+ * thread + lazy inspector, or new conversation view).
+ *
+ * Lazy-loads `PluginsView`, `AutomationsView`, and `Inspector` via `React.lazy`
+ * so initial boot only loads the core chat shell.
+ */
+import { Suspense, lazy, memo, useCallback } from 'react';
+import { isLocalRestartableTransport } from '../../../rpc/client';
+import { useI18n } from '../../i18n';
+import { folderName } from '../LeftRail';
+import { ThreadView } from '../ThreadView';
+import { Button, Icon, useFeedback } from '../ui';
+import { AppInspectorSlot } from './AppInspectorSlot';
+import { AppNewConversationPane } from './AppNewConversationPane';
+import { AppPluginViewPane } from './AppPluginViewPane';
+import type { AppMainContentProps } from './appMainContentTypes';
+
+export type { AppMainContentProps } from './appMainContentTypes';
+
+const LazyPluginsView = lazy(() =>
+  import('../plugins/PluginsView').then((m) => ({ default: m.PluginsView })),
+);
+const LazyAutomationsView = lazy(() =>
+  import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })),
+);
+
+/** Memoized main-content switchboard for plugins, automations, threads, and new conversations. */
+export const AppMainContent = memo(function AppMainContent(props: AppMainContentProps) {
+  const {
+    view,
+    showThread,
+    client,
+    thread,
+    streamStore,
+    shell,
+    recentThreads,
+    visibleWorkspaces,
+    resolvedWorkspaceRoot,
+    activeWorkspaceRoot,
+    pluginsFocus,
+    telemetry,
+    telemetryOpen,
+    setTelemetryOpen,
+    railControls,
+    setServerReloadSeq,
+    refreshExtensions,
+    handleSwitchThread,
+    archivedThreadIds,
+    activePluginView,
+    setBanner,
+    banner,
+    connectionError,
+    composerError,
+    onDismissComposerError,
+    resumeThread,
+    running,
+    runningBackgroundCount,
+    runningAgentThreads,
+    runningSubagents,
+    threadTitlesById,
+    stopAgentThread,
+    stopSubagentRun,
+    openSubagentThread,
+    refreshRunningAgents,
+    planDoc,
+    onOpenPlanDoc,
+    openInspectorTab,
+    prompt,
+    setPrompt,
+    queuedMessages,
+    pendingDraft,
+    onQueueMessage,
+    onSendQueuedNow,
+    onEditQueued,
+    onRemoveQueued,
+    onRecallLastQueued,
+    sendTurn,
+    cancelTurn,
+    tier,
+    changeTier,
+    env,
+    setEnv,
+    setRemoteModalOpen,
+    selectedModel,
+    selectedProvider,
+    providers,
+    selectModel,
+    reasoningEffort,
+    selectReasoningEffort,
+    planMode,
+    togglePlanMode,
+    onRequestUndo,
+    onPin,
+    forkThreadById,
+    renameThreadById,
+    openPalette,
+    inspectorOpen,
+    setInspectorOpen,
+    addProjectFolder,
+    setView,
+    quoteIntoPrompt,
+    askSideQuestion,
+    dismissCommandOutput,
+    runSlashCommand,
+    threadComposerFocusSeq,
+    pendingQuote,
+    vimMode,
+    sendShortcut,
+    allCommands,
+    slotEntries,
+    slotConflicts,
+    activity,
+    diffRefresh,
+    tasksRefreshToken,
+    inspectorTabRequest,
+    transportStatus,
+    restartingServer,
+    restartBackend,
+    sandboxBackends,
+    sandboxEnforcement,
+    onOpenAutomationSettings,
+  } = props;
+
+  const { t } = useI18n();
+  const { toast, notify } = useFeedback();
+  const parentIsArchived = Boolean(
+    thread?.parent_thread_id &&
+      !thread.subagent_meta &&
+      archivedThreadIds?.includes(thread.parent_thread_id),
+  );
+
+  const handlePluginNotify = useCallback(
+    (msg: string, level: 'info' | 'success' | 'warn' | 'error' = 'info') => {
+      if (level === 'warn' || level === 'error') {
+        notify({
+          title: msg,
+          tone: level === 'error' ? 'error' : 'warning',
+          status: level === 'error' ? 'error' : undefined,
+        });
+      } else {
+        toast(msg, { tone: level === 'success' ? 'success' : 'info' });
+      }
+    },
+    [notify, toast],
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {connectionError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-rel-sibling border-b border-error/30 bg-error-container/70 px-inset-md py-inset-xs"
+        >
+          <div className="flex min-w-0 items-center gap-rel-related">
+            <Icon name="cloud_off" size={15} className="shrink-0 text-error" />
+            <span className="truncate font-body text-body-sm text-on-error-container">
+              {connectionError}
+            </span>
+          </div>
+          {isLocalRestartableTransport(transportStatus) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={restartingServer}
+              onClick={() => void restartBackend()}
+            >
+              {t('notifications.reconnect')}
+            </Button>
+          )}
+        </div>
+      )}
+
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {view === 'plugins' ? (
+          <div key="view:plugins" className="tobi-view-in flex min-w-0 flex-1">
+            <Suspense fallback={null}>
+              <LazyPluginsView
+                client={client}
+                threadId={thread?.thread_id}
+                workspaceRoot={resolvedWorkspaceRoot || activeWorkspaceRoot || null}
+                initialFocus={pluginsFocus}
+                ttlExpired={Boolean(telemetry?.cache_ttl?.ttl_expired)}
+                railControls={railControls}
+                onPluginsChanged={() => {
+                  setServerReloadSeq((n) => n + 1);
+                  void refreshExtensions();
+                }}
+                onSelectThread={(nextTid, archiveParentId) =>
+                  handleSwitchThread(nextTid, { archived_parent_thread_id: archiveParentId ?? null })
+                }
+              />
+            </Suspense>
+          </div>
+        ) : view === 'plugin_view' && activePluginView ? (
+          <AppPluginViewPane
+            client={client}
+            activePluginView={activePluginView}
+            threadId={thread?.thread_id}
+            railControls={railControls}
+            onPluginNotify={handlePluginNotify}
+          />
+        ) : view === 'automations' ? (
+          <div key="view:automations" className="tobi-view-in flex min-w-0 flex-1">
+            <Suspense fallback={null}>
+              <LazyAutomationsView
+                client={client}
+                workspaces={visibleWorkspaces}
+                activeWorkspaceRoot={resolvedWorkspaceRoot || activeWorkspaceRoot || null}
+                railControls={railControls}
+                onOpenThread={(tid) => resumeThread(tid)}
+                onOpenAutomationSettings={onOpenAutomationSettings}
+              />
+            </Suspense>
+          </div>
+        ) : showThread && thread ? (
+          <>
+            <ThreadView
+              project={folderName(thread.workspace_root)}
+              title={
+                thread.title ||
+                recentThreads.find((rt) => rt.thread_id === thread.thread_id)?.title ||
+                t('nav.untitledSession')
+              }
+              streamStore={streamStore}
+              client={client}
+              threadId={thread.thread_id}
+              parentThreadId={parentIsArchived ? null : (thread.parent_thread_id ?? null)}
+              parentThreadTitle={
+                !parentIsArchived && thread.parent_thread_id
+                  ? threadTitlesById[thread.parent_thread_id]
+                  : undefined
+              }
+              subagentMeta={thread.subagent_meta ?? null}
+              onBackToParent={(pid) => void resumeThread(pid)}
+              workspaceRoot={thread.workspace_root}
+              running={running}
+              runningBackgroundCount={runningBackgroundCount}
+              runningThreads={runningAgentThreads}
+              runningSubagents={runningSubagents}
+              threadTitlesById={threadTitlesById}
+              onSelectRunningThread={(tid) => void resumeThread(tid)}
+              onStopRunningThread={stopAgentThread}
+              onOpenSubagent={(tid) => void openSubagentThread(tid)}
+              onStopSubagent={stopSubagentRun}
+              onRefreshRunningAgents={refreshRunningAgents}
+              onOpenTasks={() => {
+                const rootTid = thread.parent_thread_id || thread.thread_id;
+                const hasSubagents = runningSubagents.some(
+                  (r) => r.thread_id === rootTid || r.child_thread_id === thread.thread_id,
+                );
+                openInspectorTab(hasSubagents ? 'swarm' : 'tasks');
+              }}
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              queuedMessages={queuedMessages}
+              pendingDraft={pendingDraft}
+              onQueueMessage={onQueueMessage}
+              onSendQueuedNow={onSendQueuedNow}
+              onEditQueued={onEditQueued}
+              onRemoveQueued={onRemoveQueued}
+              onRecallLastQueued={onRecallLastQueued}
+              onSend={(atts, promptText) => void sendTurn(promptText, atts)}
+              onCancel={() => void cancelTurn()}
+              tier={tier}
+              onTierChange={(nextTier) => void changeTier(nextTier)}
+              env={env}
+              onEnvChange={setEnv}
+              onConfigureRemote={() => setRemoteModalOpen(true)}
+              model={thread.model ?? selectedModel}
+              provider={thread.provider ?? selectedProvider}
+              providers={providers}
+              onSelectModel={(prov, mod) => void selectModel(prov, mod)}
+              reasoningEffort={reasoningEffort}
+              onSelectReasoningEffort={(eff) => void selectReasoningEffort(eff)}
+              sandboxBackends={sandboxBackends}
+              sandboxEnforcement={sandboxEnforcement}
+              planMode={planMode}
+              onTogglePlanMode={() => void togglePlanMode()}
+              planGoal={shell.planGoal}
+              planSteps={shell.planSteps}
+              pendingPlanApproval={shell.pendingPlanApproval}
+              onViewPlanInSidebar={() => openInspectorTab('plan')}
+              onOpenPlanDoc={onOpenPlanDoc}
+              onOpenFile={(relPath) => openInspectorTab('file', undefined, relPath)}
+              onRequestUndo={onRequestUndo}
+              telemetry={telemetry}
+              onPin={(id, p) => void onPin(id, p)}
+              onOpenTelemetry={() => setTelemetryOpen((v) => !v)}
+              telemetryOpen={telemetryOpen}
+              onCloseTelemetry={() => setTelemetryOpen(false)}
+              onFork={(m, fromTurnId) => void forkThreadById(thread.thread_id, m, fromTurnId)}
+              onRenameTitle={(nextTitle) => void renameThreadById(thread.thread_id, nextTitle)}
+              onCompact={() => void sendTurn('/compact')}
+              onOpenCommands={() => openPalette('commands')}
+              railControls={railControls}
+              inspectorOpen={inspectorOpen}
+              onToggleInspector={() => setInspectorOpen((v) => !v)}
+              onAttach={() => void addProjectFolder()}
+              onOpenBrowser={() => openInspectorTab('browser')}
+              onOpenPlugins={() => setView('plugins')}
+              onQuoteText={quoteIntoPrompt}
+              onSideQuestion={askSideQuestion}
+              onViewChanges={() => openInspectorTab('review')}
+              onDismissCommandOutput={dismissCommandOutput}
+              onRunCommand={(cmd) => void runSlashCommand(cmd)}
+              composerFocusTrigger={threadComposerFocusSeq}
+              pendingQuote={pendingQuote}
+              error={composerError}
+              onDismissError={onDismissComposerError}
+              banner={banner}
+              onDismissBanner={() => setBanner(null)}
+              vimMode={vimMode}
+              sendShortcut={sendShortcut}
+              commands={allCommands}
+              onRunSlashCommand={(raw) => void runSlashCommand(raw)}
+              showWindowControls={!inspectorOpen}
+              slotEntries={slotEntries}
+              slotConflicts={slotConflicts}
+              activity={activity}
+              onPluginNotify={handlePluginNotify}
+            />
+            <AppInspectorSlot
+              open={inspectorOpen}
+              client={client}
+              thread={thread}
+              providers={providers}
+              selectedProvider={selectedProvider}
+              selectedModel={selectedModel}
+              sendShortcut={sendShortcut}
+              vimMode={vimMode}
+              streamStore={streamStore}
+              onClose={() => setInspectorOpen(false)}
+              onOpenPlugins={() => setView('plugins')}
+              onOpenThread={(tid) => void resumeThread(tid)}
+              refreshToken={diffRefresh + tasksRefreshToken}
+              tabRequest={inspectorTabRequest}
+              planDoc={planDoc}
+            />
+          </>
+        ) : (
+          <AppNewConversationPane
+            client={props.client}
+            railControls={props.railControls}
+            slotEntries={props.slotEntries}
+            slotConflicts={props.slotConflicts}
+            runningAgentThreads={props.runningAgentThreads}
+            runningSubagents={props.runningSubagents}
+            threadTitlesById={props.threadTitlesById}
+            resumeThread={props.resumeThread}
+            stopAgentThread={props.stopAgentThread}
+            stopSubagentRun={props.stopSubagentRun}
+            openSubagentThread={props.openSubagentThread}
+            refreshRunningAgents={props.refreshRunningAgents}
+            transportStatus={props.transportStatus}
+            statusText={props.statusText}
+            connecting={props.connecting}
+            opening={props.opening}
+            restartingServer={props.restartingServer}
+            ensureConnected={props.ensureConnected}
+            restartBackend={props.restartBackend}
+            banner={props.banner}
+            setBanner={props.setBanner}
+            resolvedWorkspaceRoot={props.resolvedWorkspaceRoot}
+            activeManagedProject={props.activeManagedProject}
+            workspaceOptions={props.workspaceOptions}
+            setActiveWorkspaceRoot={props.setActiveWorkspaceRoot}
+            setActiveProjectId={props.setActiveProjectId}
+            setNewConvFocusSeq={props.setNewConvFocusSeq}
+            addProjectFolder={props.addProjectFolder}
+            env={props.env}
+            setEnv={props.setEnv}
+            setRemoteError={props.setRemoteError}
+            setRemoteModalOpen={props.setRemoteModalOpen}
+            remoteEndpoint={props.remoteEndpoint}
+            tier={props.tier}
+            changeTier={props.changeTier}
+            selectedModel={props.selectedModel}
+            selectedProvider={props.selectedProvider}
+            providers={props.providers}
+            selectModel={props.selectModel}
+            reasoningEffort={props.reasoningEffort}
+            selectReasoningEffort={props.selectReasoningEffort}
+            telemetry={props.telemetry}
+            newConvFocusSeq={props.newConvFocusSeq}
+            runSlashCommand={props.runSlashCommand}
+            openWorkspace={props.openWorkspace}
+            pickFolder={props.pickFolder}
+            setView={props.setView}
+            openPalette={props.openPalette}
+            telemetryOpen={props.telemetryOpen}
+            setTelemetryOpen={props.setTelemetryOpen}
+            vimMode={props.vimMode}
+            sendShortcut={props.sendShortcut}
+            allCommands={props.allCommands}
+            sandboxBackends={props.sandboxBackends}
+            selectedSandboxBackend={props.selectedSandboxBackend}
+            setSelectedSandboxBackend={props.setSelectedSandboxBackend}
+            planMode={props.planMode}
+            togglePlanMode={props.togglePlanMode}
+            activity={props.activity}
+            onPluginNotify={handlePluginNotify}
+          />
+        )}
+      </div>
+    </div>
+  );
+});

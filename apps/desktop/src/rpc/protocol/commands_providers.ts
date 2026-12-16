@@ -1,0 +1,188 @@
+/**
+ * Provider, pricing, capability, and plugin-reload RPC protocol types.
+ *
+ * Re-exports command, task, subagent, and context types from `./commands`.
+ */
+import type { BillingMode, ModelProfile, PricingSource, ProviderProtocol } from './core';
+import type { CredentialBackendName, CredentialBackendStatus } from './commands';
+
+export * from './commands';
+
+export interface ProviderSummary {
+  name: string;
+  protocol: ProviderProtocol | string;
+  api_base: string;
+  default_model: string;
+  profile: ModelProfile | string;
+  billing_mode: BillingMode | string;
+  is_default: boolean;
+  in_config: boolean;
+  has_key: boolean;
+  key_source: string;
+  key_masked: string;
+}
+
+export interface ProviderPreset {
+  name: string;
+  label: string;
+  protocol: string;
+  api_base: string;
+  default_model: string;
+  requires_key: boolean;
+  docs_url: string;
+}
+
+export interface ProviderListResult {
+  default_provider: string | null;
+  default_model: string | null;
+  config_path?: string;
+  credentials_path?: string;
+  credential_backend?: CredentialBackendName | CredentialBackendStatus;
+  providers: ProviderSummary[];
+  presets?: ProviderPreset[];
+}
+
+export interface ProviderSetParams {
+  name: string;
+  protocol?: ProviderProtocol | string;
+  api_base?: string;
+  default_model?: string;
+  model?: string;
+  profile?: ModelProfile | string;
+  billing_mode?: BillingMode | string;
+  api_key?: string;
+  api_key_env?: string;
+  set_default?: boolean;
+  scope?: 'user' | 'workspace';
+  workspace_root?: string;
+}
+
+export type CapabilitiesSource =
+  | 'provider_models'
+  | 'models_dev'
+  | 'openrouter'
+  | 'litellm'
+  | 'remote_cache';
+
+export interface ModelCapabilitiesSpec {
+  types: {
+    text: boolean;
+    embedding: boolean;
+    rerank: boolean;
+  };
+  capabilities: {
+    reasoning: boolean;
+    tools: boolean;
+  };
+  modalities: {
+    vision: boolean;
+    audio: boolean;
+    video: boolean;
+  };
+}
+
+export interface ProviderModelsResult {
+  provider: string | null;
+  protocol: string;
+  api_base: string;
+  models: {
+    id?: string;
+    name?: string;
+    owned_by?: string;
+    context_window?: number | null;
+    max_input_tokens?: number | null;
+    max_output_tokens?: number | null;
+    capabilities_spec?: ModelCapabilitiesSpec | null;
+    capabilities_source?: CapabilitiesSource | null;
+    [k: string]: unknown;
+  }[];
+  error: string | null;
+}
+
+export interface PricingCapabilitiesResult {
+  capabilities: Record<
+    string,
+    {
+      spec: ModelCapabilitiesSpec | null;
+      source: CapabilitiesSource | null;
+    }
+  >;
+}
+
+export type LimitsSource =
+  | 'user_override'
+  | 'provider_models'
+  | 'remote_cache'
+  | 'well_known'
+  | 'default';
+
+export interface ModelTokenLimits {
+  context_window: number | null;
+  max_input_tokens: number | null;
+  max_output_tokens: number | null;
+}
+
+export interface PricingRates {
+  p_cached: number;
+  p_uncached: number;
+  p_cache_write: number;
+  p_output: number;
+  cache_ttl_s?: number;
+  long_context_threshold?: number | null;
+  long_context_multiplier?: number;
+  billing_mode?: BillingMode | string;
+}
+
+export interface PricingGetResult {
+  model: string;
+  pricing_source: PricingSource;
+  rates: PricingRates;
+  has_user_override: boolean;
+  user_override_key?: string | null;
+  user_override_rates?: PricingRates | null;
+  synced_source: PricingSource;
+  synced_rates: PricingRates | null;
+  context_window?: number | null;
+  max_input_tokens?: number | null;
+  max_output_tokens?: number | null;
+  limits_source?: LimitsSource;
+  has_user_limits_override?: boolean;
+  user_limits_override_key?: string | null;
+  user_override_limits?: ModelTokenLimits | null;
+  synced_limits_source?: LimitsSource | null;
+  synced_limits?: ModelTokenLimits | null;
+  synced_capabilities?: ModelCapabilitiesSpec | null;
+  capabilities_source?: CapabilitiesSource | null;
+}
+
+export interface PricingRefreshResult {
+  entries: number;
+  info: string | null;
+  model?: string;
+  pricing_source?: PricingSource;
+  rates?: PricingRates;
+  has_user_override?: boolean;
+  user_override_key?: string | null;
+  user_override_rates?: PricingRates | null;
+  synced_source?: PricingSource;
+  synced_rates?: PricingRates | null;
+  context_window?: number | null;
+  max_input_tokens?: number | null;
+  max_output_tokens?: number | null;
+  limits_source?: LimitsSource;
+  has_user_limits_override?: boolean;
+  user_limits_override_key?: string | null;
+  user_override_limits?: ModelTokenLimits | null;
+  synced_limits_source?: LimitsSource | null;
+  synced_limits?: ModelTokenLimits | null;
+  synced_capabilities?: ModelCapabilitiesSpec | null;
+  capabilities_source?: CapabilitiesSource | null;
+}
+
+export interface PluginReloadResult {
+  plugins: Record<string, unknown>[];
+  count: number;
+  errors: { plugin: string; error: string }[];
+  generation?: number;
+  requires_new_thread: boolean;
+}

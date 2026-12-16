@@ -1,0 +1,134 @@
+# ---- common (13) ----
+common.cancel: 取消
+common.saving: 保存中
+common.saved: 已保存
+common.retry: 重试
+common.couldNotSave: 保存失败
+common.synced: 已同步
+common.refreshed: 已刷新
+common.estimating: 预计中…
+common.takingLonger: 耗时比平时长，你可以先继续其他操作。
+common.undo: 撤销
+common.open: 打开
+common.dismiss: 关闭
+common.view: 查看
+common.copy: 复制
+common.copied: 已复制
+common.close: 关闭
+common.expand: 展开
+common.collapse: 收起
+common.searchOptions: 搜索选项…
+common.noOptionsMatch: '没有匹配“{query}”的选项'
+
+# ---- approval (6) ----
+approval.title: 需要审批
+approval.affectedPaths: 受影响路径
+approval.deny: 拒绝
+approval.allowPrefix: '始终允许「{prefix}」'
+approval.allowThread: 本会话内允许
+approval.allowOnce: 仅允许这一次
+
+# ---- notifications (20) ----
+notifications.title: 通知中心
+notifications.bellLabel: 通知
+notifications.empty: 暂无通知
+notifications.clearAll: 全部清除
+notifications.markAllRead: 全部标为已读
+notifications.justNow: 刚刚
+notifications.minutesAgo: "{count} 分钟前"
+notifications.hoursAgo: "{count} 小时前"
+notifications.decisionRequired: 需处理
+notifications.approvalTitle: 需要权限审批
+notifications.approvalBody: 有一个会话正在等待你批准工具操作。
+notifications.approvalAction: 前往审批
+notifications.automationCompleted: 自动化任务已完成
+notifications.automationAction: 查看运行
+notifications.threadCompleted: 会话回复已完成
+notifications.threadFailed: 会话执行失败
+notifications.openThread: 打开
+notifications.backendDisconnected: 后端服务已断开
+notifications.backendDisconnectedBody: 无法连接到 tobi-app-server。
+notifications.reconnect: 重启后端
+
+# ---- appMenu (12) ----
+appMenu.label: Tobi 菜单
+appMenu.file: 文件
+appMenu.newConversation: 新建会话
+appMenu.openProject: 打开项目
+appMenu.commandPalette: 打开命令面板
+appMenu.zoom: 缩放
+appMenu.zoomIn: 放大
+appMenu.zoomOut: 缩小
+appMenu.zoomReset: 重置缩放
+appMenu.version: 版本 {version}
+appMenu.checkUpdates: 检查更新
+appMenu.checkingUpdates: 正在检查更新…
+appMenu.upToDate: Tobi Desktop v{version} 已是最新版本。
+appMenu.updateAvailable: 发现新版本：v{latest}（当前 v{version}）
+appMenu.viewRelease: 前往下载
+appMenu.noReleases: Tobi Desktop v{version}（{channel}）—— 暂无已发布的在线更新。
+appMenu.updateCheckFailed: 暂时无法连接到更新服务器，请稍后重试。
+
+# ---- desktopCmd (29) ----
+desktopCmd.collapseFolders: 全部折叠文件夹
+desktopCmd.expandFolders: 全部展开文件夹
+desktopCmd.nextThread: 选择下一会话
+desktopCmd.prevThread: 选择上一会话
+desktopCmd.goBack: 后退
+desktopCmd.goForward: 前进
+desktopCmd.newConversation: 新建会话
+desktopCmd.newTab: 新建标签页
+desktopCmd.nextTab: 下一个侧面板标签页
+desktopCmd.prevTab: 上一个侧面板标签页
+desktopCmd.toggleSidebar: 切换侧边栏
+desktopCmd.toggleInspector: 切换侧面板
+desktopCmd.toggleTerminal: 切换终端显示
+desktopCmd.openReview: 打开变更审查
+desktopCmd.openBrowser: 打开内置浏览器
+desktopCmd.openSideQuestion: 打开旁路提问
+desktopCmd.focusComposer: 聚焦输入框
+desktopCmd.openSettings: 打开设置
+desktopCmd.openKeybindings: 打开快捷键设置
+desktopCmd.toggleTheme: 切换浅色/深色主题
+desktopCmd.openAutomations: 自动化
+desktopCmd.openPlugins: 插件与 MCP
+desktopCmd.connectRemote: 连接到远程服务器...
+desktopCmd.downloadDiagnostics: 下载诊断日志
+desktopCmd.restartBackend: 重启后端服务
+desktopCmd.pinThread: 置顶此会话
+desktopCmd.unpinThread: 取消置顶此会话
+desktopCmd.markUnread: 将此会话标为未读
+desktopCmd.archiveThread: 归档此会话
+desktopCmd.openArchived: 已归档会话
+desktopCmd.installCliPath: "Shell 命令：将 'tobi' 安装到 PATH"
+desktopCmd.uninstallCliPath: "Shell 命令：从 PATH 移除 'tobi'"
+
+# ---- remote (8) ----
+remote.title: 连接到远程 tobi-app-server
+remote.subtitle: 通过 HTTP + WebSocket 接入远程无头服务守护进程。
+remote.serverUrl: 服务器 URL
+remote.pairingToken: 配对令牌（可选）
+remote.useLocal: 切换回本地进程
+remote.cancel: 取消
+remote.connect: 连接
+remote.connecting: 连接中…
+
+# ---- server (6) ----
+server.reloadedWatch: 后端已自动热重载（{file}）
+server.reloadedManual: 后端服务已重启。
+server.restarting: 正在重启…
+server.restartBackend: 重启后端
+server.runtimeTitle: 后端运行态
+server.runtimeDesc: 无需关闭桌面端即可重载 Python 后端进程，当前会话会自动无感续接。
+
+# ---- errorBoundary (10) ----
+errorBoundary.title: 界面渲染出现异常
+errorBoundary.subtitle: 你可以在重新加载前导出或复制已脱敏的崩溃报告。
+errorBoundary.exportReport: 导出崩溃报告
+errorBoundary.exported: 已导出报告
+errorBoundary.copyReport: 复制崩溃报告
+errorBoundary.copied: 已复制
+errorBoundary.reload: 重新加载窗口
+errorBoundary.tryRecover: 尝试恢复
+errorBoundary.reportIssue: 反馈问题
+errorBoundary.detailsSummary: 技术详情（堆栈信息）

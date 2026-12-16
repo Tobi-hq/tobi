@@ -1,0 +1,212 @@
+# ---- plugins (181) ----
+plugins.title: 插件
+plugins.subtitleMarketplace: 从联邦 Git 插件市场发现并安装 Python 插件、沙箱后端、UI 扩展与技能。
+plugins.subtitleInstalled: 管理已安装的 Stable 与 Kernel 插件、密钥、设置以及 MCP 服务连接。
+plugins.tabMarketplace: 插件市场
+plugins.tabInstalled: 已安装
+plugins.addMenuLabel: 安装插件或添加市场源
+plugins.installFromUrl: 从 Git / Wheel URL 安装
+plugins.installFromLocal: 从本地目录安装
+plugins.manageSources: 管理插件市场源
+plugins.frozenNoticeChanged: 插件变更将在新建会话后生效，或点击「应用到当前会话」（保留对话历史与压缩上下文）。
+plugins.frozenNoticeDefault: 每会话冻结工具集：热重载插件对当前会话零 KV 缓存损耗；如需立即生效可点「应用到当前会话」。
+plugins.ttlExpiredHint: KV 缓存 TTL 已过期（零 KV 损耗）。
+plugins.ttlWarmHint: 重新冻结前将保持当前 KV 前缀命中。
+plugins.applyToThread: 应用到当前会话
+plugins.applyingToThread: 应用中…
+plugins.appliedToThread: 已应用到续接会话 {threadId}（对话历史已保留）。{kvNote}
+plugins.kvFreeTtl: KV 缓存 TTL 已过期（零 KV 损耗）。
+plugins.kvFreeUnchanged: 工具集与静态前缀摘要未变化（零 KV 损耗）。
+plugins.kvRefrozen: 已在续接会话中重新冻结工具集与静态前缀。
+plugins.applyFailed: 应用到当前会话失败：{error}
+plugins.searchMarketplace: 搜索插件市场
+plugins.searchMarketplacePlaceholder: 搜索插件、沙箱、UI 扩展或技能…
+plugins.sourcesCount: 市场源 ({count})
+plugins.sync: 同步
+plugins.syncing: 同步中…
+plugins.syncedNotice: 已同步 {count} 个插件市场源。
+plugins.capAll: 全部
+plugins.capBackend: 后端工具
+plugins.capSandbox: 沙箱
+plugins.capFrontend: 前端 UI
+plugins.capThemes: 主题
+plugins.capSkills: 技能
+plugins.loadingMarketplace: 正在加载插件市场目录…
+plugins.noSourcesTitle: 尚未配置插件市场源
+plugins.noMatchTitle: 未找到匹配的插件
+plugins.noSourcesDesc: 请先添加或同步 Git 插件市场索引，或直接从 Git URL / 本地目录安装插件。
+plugins.noMatchSearchDesc: 请尝试更换搜索关键词或能力筛选条件。
+plugins.noMatchUnsyncedDesc: 已配置的市场源尚未同步，点击「同步」拉取 index.json。
+plugins.syncMarketplace: 同步插件市场
+plugins.installedBadge: 已安装
+plugins.details: 详情
+plugins.update: 更新
+plugins.install: 安装
+plugins.configure: 配置
+plugins.filterInstalled: 筛选已安装的插件和 MCP 服务
+plugins.filterInstalledPlaceholder: 筛选已安装的插件和 MCP 服务…
+plugins.refresh: 刷新
+plugins.hotReload: 热重载插件
+plugins.reloading: 重载中…
+plugins.reloadedNotice: 已热重载 {count} 个插件（新工具集对新建会话生效）。
+plugins.reloadedErrors: 已热重载 {count} 个插件，其中 {errors} 个加载失败。
+plugins.reloadFailed: 插件热重载失败：{error}
+plugins.installedSection: 已安装插件
+plugins.installPathOrUrl: 安装路径 / URL
+plugins.noInstalledTitle: 暂未安装任何插件
+plugins.noInstalledDesc: 前往插件市场浏览，或从本地插件目录安装即可开始使用。
+plugins.browseMarketplace: 浏览插件市场
+plugins.uninstall: 卸载
+plugins.uninstallLabel: 卸载 {name}
+plugins.toggleLabel: 启用或停用 {name}
+plugins.mcpSection: MCP 服务
+plugins.noMcp: 暂未配置或连接任何 MCP 服务，可在此添加或在 ~/.tobi/config.toml 中配置。
+plugins.mcpConnected: 已连接
+plugins.mcpDisconnected: 未连接
+plugins.mcpAdd: 添加 MCP 服务
+plugins.mcpAddTitle: 添加 MCP 服务
+plugins.mcpAddSubtitle: 写入 config.toml，并在新线程中生效以保持工具集冻结稳定。
+plugins.mcpName: 服务名称
+plugins.mcpNamePlaceholder: 例如 context7
+plugins.mcpNameError: 服务名称只能包含字母、数字、点 (.)、下划线 (_) 和短横线 (-)。
+plugins.mcpTransport: 传输协议
+plugins.mcpCommand: 启动命令
+plugins.mcpCommandPlaceholder: 例如 npx
+plugins.mcpArgs: 命令参数（空格分隔）
+plugins.mcpArgsPlaceholder: 例如 -y @upstash/context7-mcp
+plugins.mcpUrl: 服务地址 URL
+plugins.mcpUrlPlaceholder: https://mcp.example.com/sse
+plugins.mcpEnv: 环境变量（每行 KEY=VALUE 或 JSON 对象，可选）
+plugins.mcpEnvPlaceholder: API_KEY=...
+plugins.mcpEnvInvalid: 环境变量格式无效：请每行填写 KEY=VALUE 或提供合法 JSON 对象。
+plugins.mcpScope: 配置作用域
+plugins.mcpScopeUser: 用户级 (~/.tobi/config.toml)
+plugins.mcpScopeProject: 项目级 (.tobi/config.toml)
+plugins.mcpSave: 保存 MCP 服务
+plugins.mcpSaving: 保存中…
+plugins.mcpCancel: 取消
+plugins.mcpRemove: 移除
+plugins.mcpRemoveTitle: 移除 MCP 服务
+plugins.mcpRemoveConfirm: 确认从 config.toml 中移除「{name}」？当前会话的工具集将在重载前保持不变。
+plugins.mcpStatusConfigured: 已配置
+plugins.mcpStatusDisabled: 已禁用
+plugins.mcpEnvKeys: 环境变量：{keys}
+plugins.mcpToggleLabel: 启用或停用 {name}
+plugins.mcpMissingCommand: stdio 传输协议必须填写启动命令。
+plugins.mcpMissingUrl: http/sse 传输协议必须填写服务地址 URL。
+plugins.mcpRuntimeOnlyHint: 运行时内置服务
+plugins.toggledNotice: "{id} 已{state}，将在新建会话中生效。"
+plugins.stateEnabled: 启用
+plugins.stateDisabled: 停用
+plugins.uninstalledNotice: 已卸载 {id}。现有会话仍保留其已冻结的工具集。
+plugins.uninstallFailed: 卸载失败：{error}
+plugins.detailFailed: 获取插件详情失败：{error}
+plugins.uninstallTitle: 卸载插件
+plugins.uninstallConfirm: 确定卸载「{name}」吗？现有会话在关闭前仍保留其已冻结的工具集。
+plugins.trust.official: 官方
+plugins.trust.verified: 已认证
+plugins.trust.community: 社区
+plugins.trust.local: 本地
+plugins.trust.unverified: 未验证
+plugins.tier.stable: 稳定层
+plugins.tier.kernel: 内核层
+plugins.perm.fsRead: 读取工作区文件 (fs_read)
+plugins.perm.fsWrite: 修改工作区文件 (fs_write)
+plugins.perm.network: 网络访问：{hosts}
+plugins.perm.spawn: 启动本地子进程 (spawn_subprocesses)
+plugins.perm.sandboxExec: 在沙箱中执行命令 (sandbox_exec)
+plugins.perm.rpcRead: 读取会话元数据 (rpc_read_thread)
+plugins.perm.rpcWrite: 修改会话状态 (rpc_write_thread)
+plugins.perm.kernel: 在内核进程内运行 (kernel_in_process)
+plugins.detail.updateTo: 更新至 v{version}
+plugins.detail.tabOverview: 概览
+plugins.detail.tabPermissions: 权限
+plugins.detail.tabConfigure: 设置与密钥
+plugins.detail.about: 简介
+plugins.detail.noDescription: 暂无说明。
+plugins.detail.capabilities: 声明能力
+plugins.detail.registeredTools: 注册的工具
+plugins.detail.declaredPermissions: 声明的权限
+plugins.detail.noElevatedPermissions: 该插件未请求文件系统、网络、子进程或内核级高危权限。
+plugins.detail.metaTitle: 详细信息
+plugins.detail.metaId: 插件 ID
+plugins.detail.metaVersion: 版本
+plugins.detail.metaTier: 运行层级
+plugins.detail.metaApi: 插件 API
+plugins.detail.metaTrust: 信任等级
+plugins.detail.metaLicense: 开源协议
+plugins.detail.licenseUnspecified: 未指定
+plugins.config.settingsTitle: 插件配置
+plugins.config.settingsDesc: 保存在 ~/.tobi/config.toml 中（绝不存储密钥）。
+plugins.config.saveSettings: 保存设置
+plugins.config.saving: 保存中…
+plugins.config.settingsSaved: 设置已保存。
+plugins.config.noSettings: 该插件未声明可配置项。
+plugins.config.secretsTitle: 密钥管理（只写）
+plugins.config.secretsDesc: 保存在 0600 权限凭据文件中，仅按白名单注入给当前插件，已保存的值绝不会回显。
+plugins.config.noSecrets: 该插件未声明任何密钥。
+plugins.config.required: 必填
+plugins.config.configured: 已配置
+plugins.config.notSet: 未设置
+plugins.config.rotatePlaceholder: 输入新密钥以替换…
+plugins.config.enterPlaceholder: 输入密钥值…
+plugins.config.setSecret: 设置
+plugins.config.clearSecret: 清除
+plugins.config.secretSaved: 已保存密钥 {key}（只写 0600 存储）。
+plugins.config.secretRemoved: 已清除密钥 {key}。
+plugins.installModal.titleNamed: 安装 {name}
+plugins.installModal.titleGeneric: 安装插件
+plugins.installModal.subtitle: 安装前请核对信任等级、运行层级与请求权限
+plugins.installModal.urlLabel: Git 仓库或 Wheel / Tarball 下载地址
+plugins.installModal.localPathLabel: 本地插件目录路径（包含 tobi-plugin.toml）
+plugins.installModal.browse: 浏览文件夹
+plugins.installModal.inspect: 检查清单
+plugins.installModal.inspecting: 正在读取插件清单与权限…
+plugins.installModal.copyDest: 安装时将自动复制到 {path}
+plugins.installModal.secretsDeclared: "声明的密钥项：{keys}"
+plugins.installModal.kernelWarning: 内核层（Kernel Tier）插件将直接运行在 tobi-app-server 进程内部，而不是隔离的 tobi-plugin-host 子进程。
+plugins.installModal.permChanges: 权限变更 ({prev} → {next})
+plugins.installModal.permRequested: 请求的权限
+plugins.installModal.noElevated: 未请求高危权限。
+plugins.installModal.verifyAtInstall: 安装时将由 tobi-app-server 从 tobi-plugin.toml 校验清单权限。
+plugins.installModal.acceptCheckbox: 我已核对信任等级，并同意授予上述权限
+plugins.installModal.confirm: 确认并安装
+plugins.installModal.installing: 安装中…
+plugins.installedModal.title: 已安装 {id}
+plugins.installedModal.versionLine: 已安装版本 v{version}
+plugins.installedModal.frozenLine: 将在新建会话后生效（当前会话冻结工具集保持不变）
+plugins.installedModal.configureBtn: 配置设置与密钥
+plugins.installedModal.done: 完成
+plugins.sourcesModal.title: 插件市场源
+plugins.sourcesModal.subtitle: 浅克隆至 ~/.tobi/marketplaces/ 的联邦 Git 索引仓库
+plugins.sourcesModal.empty: 尚未注册任何插件市场源。
+plugins.sourcesModal.pluginCount: "{count} 个插件"
+plugins.sourcesModal.addTitle: 添加 Git 插件市场源
+plugins.sourcesModal.aliasPlaceholder: 别名（如 corp）
+plugins.sourcesModal.addBtn: 添加源
+plugins.sourcesModal.removeLabel: 移除 {alias}
+
+# ---- pluginUi (23) ----
+pluginUi.loadingView: 正在加载插件视图…
+pluginUi.loadingWebview: 正在加载沙箱化插件视图…
+pluginUi.dismissError: 关闭错误提示
+pluginUi.dismissNotice: 关闭提示
+pluginUi.dismissNotification: 关闭通知
+pluginUi.emptyTitle: 暂无视图内容
+pluginUi.emptyDesc: 插件 {pluginId} ({viewId}) 返回了空 UI 树。
+pluginUi.emptyLabel: 暂无内容
+pluginUi.working: "{label}…"
+pluginUi.copy: 复制
+pluginUi.copied: 已复制
+pluginUi.retry: 重试
+pluginUi.httpHostRequired: 作用域插件资源 URL 需要活跃的 HTTP 资源服务（收到 {url}）。
+pluginUi.openExternalTitle: 打开外部链接？
+pluginUi.openExternalDesc: 插件 {pluginId} 请求在系统浏览器中打开：{url}
+pluginUi.openExternalConfirm: 在浏览器中打开
+pluginUi.slotConflict: 已解决插槽冲突
+pluginUi.slotConflictDesc: 插槽 {slot} 存在冲突：已屏蔽 {count} 个低优先级处理器
+pluginUi.sidePanelTitle: 插件侧边面板
+pluginUi.pinSidePanel: 固定侧边面板
+pluginUi.unpinSidePanel: 取消固定侧边面板
+pluginUi.closeSidePanel: 关闭侧边面板
+pluginUi.sidePanelsNav: 插件侧边栏

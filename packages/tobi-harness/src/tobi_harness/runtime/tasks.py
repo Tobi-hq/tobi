@@ -1,0 +1,390 @@
+"""Background shell task manager for single-agent async execution.
+
+Lets the coding agent start long-running commands (builds, test suites, dev
+servers) in the background or auto-detach after a ``wait_ms`` timeout, inspect
+tailed logs, send stdin input, wait for completion, or terminate the full
+process tree cleanly via ``tobi_harness.sandbox.process_tree``.
+
+Respects ``AGENTS.md`` invariants:
+  * All subprocesses spawn via ``tobi_harness.sandbox.subproc.spawn_async``
+    (``CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`` on Windows,
+    ``start_new_session=True`` on POSIX; blacklisted shells rejected).
+  * Sandbox policy (``read-only`` / ``workspace-write`` /
+    ``danger-full-access``) and ``command_allowed`` checks run before spawn.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..sandbox.process_tree import kill_process_tree
+from ..sandbox.shell_resolver import is_blacklisted
+from ..sandbox.subproc import spawn_async
+
+MAX_LOG_LINES = 2000
+MAX_LOG_BYTES = 512 * 1024
+
+
+def _task_uid() -> str:
+    return f"tsk_{uuid.uuid4().hex[:12]}"
+
+
+@dataclass
+class BackgroundTask:
+    """In-memory handle + ring buffer for one background shell task."""
+
+    task_id: str
+    thread_id: str
+    command: str
+    cwd: str
+    policy: str
+    label: str | None = None
+    is_daemon: bool = False
+    status: str = "running"  # running | completed | failed | killed
+    pid: int | None = None
+    exit_code: int | None = None
+    error: str | None = None
+    started_at: float = field(default_factory=time.time)
+    started_mono: float = field(default_factory=time.monotonic)
+    ended_at: float | None = None
+    ended_mono: float | None = None
+    process: asyncio.subprocess.Process | None = None
+    lines: deque[tuple[str, str]] = field(default_factory=lambda: deque(maxlen=MAX_LOG_LINES))
+    total_lines: int = 0
+    _total_bytes: int = 0
+    _reader_tasks: list[asyncio.Task[Any]] = field(default_factory=list)
+    _wait_task: asyncio.Task[Any] | None = None
+    done_event: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def duration_s(self) -> float:
+        end = self.ended_mono if self.ended_mono is not None else time.monotonic()
+        return round(max(0.0, end - self.started_mono), 3)
+
+    def append_line(self, stream_name: str, text: str) -> None:
+        clean = text.rstrip("\r\n")
+        self.lines.append((stream_name, clean))
+        self.total_lines += 1
+        self._total_bytes += len(clean.encode("utf-8", errors="replace"))
+        while self._total_bytes > MAX_LOG_BYTES and len(self.lines) > 1:
+            _, dropped = self.lines.popleft()
+            self._total_bytes -= len(dropped.encode("utf-8", errors="replace"))
+
+    def format_logs(self, *, tail_lines: int = 100, offset: int | None = None) -> dict[str, Any]:
+        all_items = list(self.lines)
+        start_idx = max(0, self.total_lines - len(all_items))
+        if offset is not None and offset >= start_idx:
+            rel = offset - start_idx
+            sliced = all_items[rel:]
+        else:
+            count = max(1, int(tail_lines))
+            sliced = all_items[-count:]
+        formatted = [
+            f"[{stream}] {line}" if stream == "stderr" else line for stream, line in sliced
+        ]
+        return {
+            "task_id": self.task_id,
+            "status": self.status,
+            "exit_code": self.exit_code,
+            "total_lines": self.total_lines,
+            "returned_lines": len(sliced),
+            "next_offset": self.total_lines,
+            "output": "\n".join(formatted),
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        tail_preview = [line for _, line in list(self.lines)[-3:]]
+        return {
+            "task_id": self.task_id,
+            "thread_id": self.thread_id,
+            "command": self.command,
+            "label": self.label or self.command[:48],
+            "cwd": self.cwd,
+            "policy": self.policy,
+            "is_daemon": self.is_daemon,
+            "status": self.status,
+            "pid": self.pid,
+            "exit_code": self.exit_code,
+            "error": self.error,
+            "started_at": self.started_at,
+            "ended_at": self.ended_at,
+            "duration_s": self.duration_s(),
+            "total_lines": self.total_lines,
+            "tail_preview": "\n".join(tail_preview),
+        }
+
+
+class BackgroundTaskManager:
+    """Manages per-thread background shell processes & real-time log streaming."""
+
+    def __init__(
+        self,
+        *,
+        on_update: Callable[[str, dict[str, Any]], Any] | None = None,
+    ) -> None:
+        self._tasks: dict[str, BackgroundTask] = {}
+        self._on_update = on_update
+
+    def _notify(self, task: BackgroundTask) -> None:
+        if self._on_update is None:
+            return
+        try:
+            res = self._on_update(task.thread_id, task.to_dict())
+            if asyncio.iscoroutine(res):
+                asyncio.create_task(res)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def start(
+        self,
+        thread_id: str,
+        command: str,
+        *,
+        sandbox: Any,
+        cwd: str | None = None,
+        is_daemon: bool = False,
+        wait_ms: int | None = None,
+        label: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Start a command inside ``sandbox`` in the background (or wait up to ``wait_ms``)."""
+        cmd = str(command or "").strip()
+        if not cmd:
+            return {"ok": False, "blocked": True, "exit_code": 2, "error": "empty command"}
+
+        # Check sandbox policy on both SandboxLauncher and SandboxSession.
+        if hasattr(sandbox, "command_allowed"):
+            allowed, reason = sandbox.command_allowed(cmd)
+            if not allowed:
+                return {"ok": False, "blocked": True, "exit_code": 126, "error": reason}
+
+        work_dir = cwd or getattr(sandbox, "workspace_root", None) or os.getcwd()
+        shell = getattr(sandbox, "shell", None)
+        if shell is not None and hasattr(shell, "wrap"):
+            argv = shell.wrap(cmd)
+        else:
+            from ..sandbox.shell_resolver import resolve_shell
+
+            resolved = resolve_shell()
+            argv = resolved.wrap(cmd)
+
+        if argv and is_blacklisted(argv[0]):
+            return {
+                "ok": False,
+                "blocked": True,
+                "exit_code": 126,
+                "error": f"blacklisted shell: {argv[0]}",
+            }
+
+        policy = getattr(sandbox, "policy", "workspace-write")
+        proc_env = {**os.environ, **(env or {})}
+        proc = await spawn_async(
+            argv,
+            cwd=work_dir,
+            env=proc_env,
+            stdin=asyncio.subprocess.PIPE,
+        )
+        task = BackgroundTask(
+            task_id=_task_uid(),
+            thread_id=thread_id,
+            command=cmd,
+            cwd=work_dir,
+            policy=str(policy),
+            label=label.strip() if isinstance(label, str) and label.strip() else None,
+            is_daemon=bool(is_daemon),
+            pid=proc.pid,
+            process=proc,
+        )
+        self._tasks[task.task_id] = task
+        task._reader_tasks = [
+            asyncio.create_task(self._pump_stream(task, proc.stdout, "stdout")),
+            asyncio.create_task(self._pump_stream(task, proc.stderr, "stderr")),
+        ]
+        task._wait_task = asyncio.create_task(self._wait_process(task))
+        self._notify(task)
+
+        # Optionally wait briefly to see if fast commands finish before backgrounding.
+        if wait_ms is not None and int(wait_ms) > 0:
+            wait_sec = max(0.05, float(wait_ms) / 1000.0)
+            try:
+                await asyncio.wait_for(task.done_event.wait(), timeout=wait_sec)
+            except TimeoutError:
+                logs = task.format_logs(tail_lines=40)
+                return {
+                    "ok": True,
+                    "backgrounded": True,
+                    "exit_code": 0,
+                    "task": task.to_dict(),
+                    "output": logs["output"],
+                }
+            logs = task.format_logs(tail_lines=200)
+            return {
+                "ok": task.status == "completed",
+                "backgrounded": False,
+                "exit_code": task.exit_code if task.exit_code is not None else 0,
+                "task": task.to_dict(),
+                "output": logs["output"],
+                "error": task.error,
+            }
+
+        return {
+            "ok": True,
+            "backgrounded": True,
+            "exit_code": 0,
+            "task": task.to_dict(),
+            "output": "",
+        }
+
+    async def _pump_stream(
+        self,
+        task: BackgroundTask,
+        stream: asyncio.StreamReader | None,
+        stream_name: str,
+    ) -> None:
+        if stream is None:
+            return
+        try:
+            while True:
+                raw = await stream.readline()
+                if not raw:
+                    break
+                text = raw.decode("utf-8", errors="replace")
+                task.append_line(stream_name, text)
+        except (asyncio.CancelledError, OSError):
+            pass
+
+    async def _wait_process(self, task: BackgroundTask) -> None:
+        proc = task.process
+        if proc is None:
+            task.done_event.set()
+            return
+        try:
+            rc = await proc.wait()
+            if task._reader_tasks:
+                await asyncio.gather(*task._reader_tasks, return_exceptions=True)
+            task.exit_code = int(rc)
+            if task.status != "killed":
+                task.status = "completed" if rc == 0 else "failed"
+                if rc != 0 and not task.error:
+                    task.error = f"process exited with code {rc}"
+        except asyncio.CancelledError:
+            if task.pid is not None and task.status == "running":
+                kill_process_tree(task.pid)
+                task.status = "killed"
+        except Exception as exc:  # noqa: BLE001
+            task.status = "failed"
+            task.error = str(exc)
+        finally:
+            task.ended_at = time.time()
+            task.ended_mono = time.monotonic()
+            task.done_event.set()
+            self._notify(task)
+
+    def get_task(self, task_id: str) -> BackgroundTask | None:
+        return self._tasks.get(task_id)
+
+    def list_tasks(
+        self, thread_id: str | None = None, *, include_finished: bool = True
+    ) -> list[dict[str, Any]]:
+        items = list(self._tasks.values())
+        if thread_id:
+            items = [t for t in items if t.thread_id == thread_id]
+        if not include_finished:
+            items = [t for t in items if t.status == "running"]
+        items.sort(key=lambda t: t.started_at, reverse=True)
+        return [t.to_dict() for t in items]
+
+    def read_logs(
+        self,
+        task_id: str,
+        *,
+        tail_lines: int = 100,
+        offset: int | None = None,
+    ) -> dict[str, Any]:
+        task = self._tasks.get(task_id)
+        if task is None:
+            raise KeyError(f"unknown task_id: {task_id}")
+        return task.format_logs(tail_lines=tail_lines, offset=offset)
+
+    async def wait_task(self, task_id: str, *, timeout_s: float = 30.0) -> dict[str, Any]:
+        task = self._tasks.get(task_id)
+        if task is None:
+            raise KeyError(f"unknown task_id: {task_id}")
+        timed_out = False
+        if not task.done_event.is_set():
+            try:
+                await asyncio.wait_for(task.done_event.wait(), timeout=max(0.1, float(timeout_s)))
+            except TimeoutError:
+                timed_out = True
+        logs = task.format_logs(tail_lines=120)
+        return {
+            "task": task.to_dict(),
+            "timed_out": timed_out,
+            "logs": logs,
+        }
+
+    async def send_input(self, task_id: str, text: str) -> dict[str, Any]:
+        task = self._tasks.get(task_id)
+        if task is None:
+            raise KeyError(f"unknown task_id: {task_id}")
+        proc = task.process
+        if task.status != "running" or proc is None or proc.stdin is None:
+            return {"ok": False, "error": f"task {task_id} is not running or has closed stdin"}
+        payload = text if text.endswith("\n") else f"{text}\n"
+        try:
+            proc.stdin.write(payload.encode("utf-8"))
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "task_id": task_id, "bytes_written": len(payload.encode("utf-8"))}
+
+    async def kill_task(self, task_id: str) -> dict[str, Any]:
+        task = self._tasks.get(task_id)
+        if task is None:
+            raise KeyError(f"unknown task_id: {task_id}")
+        if task.status == "running":
+            task.status = "killed"
+            if task.pid is not None:
+                kill_process_tree(task.pid)
+            if task.process is not None and task.process.stdin is not None:
+                try:
+                    task.process.stdin.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                await asyncio.wait_for(task.done_event.wait(), timeout=3.0)
+            except TimeoutError:
+                if task._wait_task is not None and not task._wait_task.done():
+                    task._wait_task.cancel()
+                task.ended_at = time.time()
+                task.ended_mono = time.monotonic()
+                task.done_event.set()
+                self._notify(task)
+        return {"ok": True, "killed": True, "task": task.to_dict()}
+
+    async def cleanup_thread(self, thread_id: str, *, include_daemons: bool = False) -> int:
+        targets = [
+            t
+            for t in self._tasks.values()
+            if t.thread_id == thread_id
+            and t.status == "running"
+            and (include_daemons or not t.is_daemon)
+        ]
+        for t in targets:
+            await self.kill_task(t.task_id)
+        return len(targets)
+
+    async def shutdown(self) -> int:
+        running = [t for t in self._tasks.values() if t.status == "running"]
+        for t in running:
+            await self.kill_task(t.task_id)
+        return len(running)
+
+
+__all__ = ["BackgroundTask", "BackgroundTaskManager"]

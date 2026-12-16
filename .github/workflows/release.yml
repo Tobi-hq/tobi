@@ -1,0 +1,434 @@
+name: Release & Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_version:
+        description: "Base version (MAJOR.MINOR.PATCH, e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+        type: string
+      build_date:
+        description: "Optional build date override (YYYYMMDD, defaults to current UTC date)"
+        required: false
+        default: ""
+        type: string
+      channel:
+        description: "Release channel"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - nightly
+          - prerelease
+      platforms:
+        description: "Target Desktop & native TUI platforms (use win-linux or win-only to save private-repo macOS minutes)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - win-linux
+          - win-only
+          - mac-only
+      draft:
+        description: "Create GitHub Release as a draft"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Build & upload workflow artifacts without creating a Git tag or GitHub Release"
+        required: false
+        default: false
+        type: boolean
+      skip_tests:
+        description: "Skip verification tests before packaging (emergency hotfix only)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Version (${{ inputs.base_version }}.YYYYMMDD)
+    runs-on: ubuntu-latest
+    outputs:
+      base_version: ${{ steps.ver.outputs.base_version }}
+      build_date: ${{ steps.ver.outputs.build_date }}
+      channel: ${{ steps.ver.outputs.channel }}
+      short_sha: ${{ steps.ver.outputs.short_sha }}
+      numeric_version: ${{ steps.ver.outputs.numeric_version }}
+      python_version: ${{ steps.ver.outputs.python_version }}
+      release_version: ${{ steps.ver.outputs.release_version }}
+      tag_name: ${{ steps.ver.outputs.tag_name }}
+      desktop_semver: ${{ steps.ver.outputs.desktop_semver }}
+      win_build_number: ${{ steps.ver.outputs.win_build_number }}
+      is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
+      release_title: ${{ steps.ver.outputs.release_title }}
+      platform_matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Resolve x.x.x.YYYYMMDD release metadata
+        id: ver
+        run: |
+          python scripts/release_version.py resolve \
+            --base-version "${{ inputs.base_version }}" \
+            --build-date "${{ inputs.build_date }}" \
+            --channel "${{ inputs.channel }}" \
+            --commit "${{ github.sha }}" \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Resolve target platform matrix
+        id: matrix
+        run: |
+          case "${{ inputs.platforms }}" in
+            win-only)
+              MATRIX='[{"os":"windows-latest","platform":"win-x64"}]'
+              ;;
+            mac-only)
+              MATRIX='[{"os":"macos-latest","platform":"mac-arm64"}]'
+              ;;
+            win-linux)
+              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"ubuntu-latest","platform":"linux-x64"}]'
+              ;;
+            *)
+              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"ubuntu-latest","platform":"linux-x64"},{"os":"macos-latest","platform":"mac-arm64"}]'
+              ;;
+          esac
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+      - name: Ensure tag does not already exist on origin
+        if: ${{ !inputs.dry_run }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag_name }}"
+          if git ls-remote --tags origin "refs/tags/$TAG" | grep -q "refs/tags/$TAG"; then
+            echo "::error::Tag $TAG already exists on origin. Bump base_version or build_date."
+            exit 1
+          fi
+      - name: Write job summary
+        run: |
+          {
+            echo "### Release Metadata"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Version (\`x.x.x.YYYYMMDD\`) | \`${{ steps.ver.outputs.release_version }}\` |"
+            echo "| Python Version (PEP 440) | \`${{ steps.ver.outputs.python_version }}\` |"
+            echo "| Short Commit | \`${{ steps.ver.outputs.short_sha }}\` |"
+            echo "| Git Tag | \`${{ steps.ver.outputs.tag_name }}\` |"
+            echo "| Channel | \`${{ steps.ver.outputs.channel }}\` |"
+            echo "| Platforms | \`${{ inputs.platforms }}\` |"
+            echo "| Desktop SemVer | \`${{ steps.ver.outputs.desktop_semver }}\` |"
+            echo "| Windows PE Build Number | \`${{ steps.ver.outputs.win_build_number }}\` |"
+            echo "| Pre-release | \`${{ steps.ver.outputs.is_prerelease }}\` |"
+            echo "| Draft | \`${{ inputs.draft }}\` |"
+            echo "| Dry Run | \`${{ inputs.dry_run }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Pre-Release Verification
+    needs: prepare
+    if: ${{ !inputs.skip_tests }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install Python verification deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pydantic>=2.0" "textual>=1.0.0" psutil pytest ruff
+      - name: Run Python lint, format, and verification suite
+        run: |
+          ruff check packages/ plugins/
+          ruff format --check packages/ plugins/
+          python scripts/verify.py
+      - name: Verify Tobi Desktop
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run verify
+          npm run typecheck
+
+  build-python:
+    name: Build Python Packages (wheels + sdists)
+    needs: [prepare, verify]
+    if: ${{ always() && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stamp x.x.x.YYYYMMDD version
+        shell: bash
+        run: |
+          python scripts/release_version.py stamp \
+            --version "${{ needs.prepare.outputs.release_version }}" \
+            --channel "${{ needs.prepare.outputs.channel }}" \
+            --commit "${{ github.sha }}"
+      - name: Build Python wheels and sdists
+        run: |
+          python -m pip install --upgrade pip build
+          mkdir -p dist-python
+          for pkg in \
+            packages/tobi-core \
+            packages/tobi-harness \
+            packages/tobi-cli \
+            packages/tobi-plugin-sdk \
+            plugins/plan-mode \
+            plugins/subagent; do
+            python -m build --outdir dist-python "$pkg"
+          done
+      - name: Smoke-test stamped wheels in isolated venv
+        run: |
+          python -m venv .release-venv
+          .release-venv/bin/python -m pip install --upgrade pip
+          .release-venv/bin/python -m pip install dist-python/*.whl psutil
+          ACTUAL_VER="$(.release-venv/bin/tobi --version)"
+          echo "CLI reported: $ACTUAL_VER"
+          if [ "$ACTUAL_VER" != "tobi ${{ needs.prepare.outputs.python_version }}" ]; then
+            echo "::error::Expected 'tobi ${{ needs.prepare.outputs.python_version }}', got '$ACTUAL_VER'"
+            exit 1
+          fi
+      - name: Upload Python distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist-python/*
+          if-no-files-found: error
+
+  build-tui-native:
+    name: Build Native C++20 TUI (${{ matrix.platform }})
+    needs: [prepare, verify]
+    if: ${{ always() && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.platform_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile tobi-tui-native
+        run: python plugins/tui-native-cpp/build.py --clean
+      - name: Archive native TUI bundle
+        shell: bash
+        run: |
+          VER="${{ needs.prepare.outputs.release_version }}"
+          STAGE="tui-stage/tobi-tui-native-${VER}-${{ matrix.platform }}"
+          mkdir -p "$STAGE" dist-tui
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp plugins/tui-native-cpp/bin/tobi-tui-native.exe "$STAGE/"
+          else
+            cp plugins/tui-native-cpp/bin/tobi-tui-native "$STAGE/"
+          fi
+          cp plugins/tui-native-cpp/README.md plugins/tui-native-cpp/tobi-plugin.toml LICENSE NOTICE "$STAGE/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            python -c "import shutil; shutil.make_archive('dist-tui/tobi-tui-native-${VER}-${{ matrix.platform }}', 'zip', 'tui-stage', 'tobi-tui-native-${VER}-${{ matrix.platform }}')"
+          else
+            tar -C tui-stage -czf "dist-tui/tobi-tui-native-${VER}-${{ matrix.platform }}.tar.gz" "tobi-tui-native-${VER}-${{ matrix.platform }}"
+          fi
+      - name: Upload native TUI archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-native-${{ matrix.platform }}
+          path: dist-tui/*
+          if-no-files-found: error
+
+  build-desktop:
+    name: Build Tobi Desktop (${{ matrix.platform }})
+    needs: [prepare, verify]
+    if: ${{ always() && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.platform_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Stamp x.x.x.YYYYMMDD version
+        shell: bash
+        run: |
+          python scripts/release_version.py stamp \
+            --version "${{ needs.prepare.outputs.release_version }}" \
+            --channel "${{ needs.prepare.outputs.channel }}" \
+            --commit "${{ github.sha }}"
+      - name: Install PyInstaller and bundle tobi-app-server
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip setuptools
+          python -m pip install "pydantic>=2.0" "textual>=1.0.0" psutil truststore pyinstaller
+          python -m pip install --no-deps --no-build-isolation \
+            ./packages/tobi-core \
+            ./packages/tobi-harness \
+            ./packages/tobi-cli \
+            ./packages/tobi-plugin-sdk \
+            ./plugins/plan-mode \
+            ./plugins/subagent
+          python scripts/build_backend_bundle.py --output apps/desktop/resources/backend
+      - name: Install, verify, and build Tobi Desktop renderer & main
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run verify
+          npm run typecheck
+          npm run build
+      - name: Package Tobi Desktop with electron-builder
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          TOBI_RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            BUILD_VER="${{ needs.prepare.outputs.win_build_number }}"
+          else
+            BUILD_VER="${{ needs.prepare.outputs.numeric_version }}"
+          fi
+          npx --yes electron-builder@25.1.8 \
+            --config electron-builder.yml \
+            --publish never \
+            "-c.buildVersion=${BUILD_VER}" \
+            "-c.extraMetadata.version=${{ needs.prepare.outputs.desktop_semver }}"
+      - name: Smoke-test macOS .dmg bundle
+        if: ${{ runner.os == 'macOS' }}
+        shell: bash
+        run: |
+          DMG_PATH="$(ls apps/desktop/release/*.dmg | head -n 1)"
+          test -f "$DMG_PATH"
+          cleanup() { hdiutil detach /tmp/tobi-dmg -force || true; }
+          trap cleanup EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/tobi-dmg "$DMG_PATH"
+          APP_DIR="/tmp/tobi-dmg/Tobi Desktop.app"
+          test -f "$APP_DIR/Contents/Info.plist"
+          test -f "$APP_DIR/Contents/Resources/icon.icns"
+          CLI_VER="$("$APP_DIR/Contents/Resources/backend/tobi" --version)"
+          echo "macOS bundled CLI reported: $CLI_VER"
+          if [ "$CLI_VER" != "tobi ${{ needs.prepare.outputs.python_version }}" ]; then
+            echo "::error::Expected 'tobi ${{ needs.prepare.outputs.python_version }}', got '$CLI_VER'"
+            exit 1
+          fi
+          echo '{"jsonrpc":"2.0","id":1,"method":"command.list","params":{}}' \
+            | "$APP_DIR/Contents/Resources/backend/tobi-app-server" --stdio \
+            | python3 -c "import json, sys; msgs = [json.loads(l) for l in sys.stdin if l.strip()]; assert any(m.get('id') == 1 and 'result' in m for m in msgs), msgs; print('macOS app-server stdio smoke OK')"
+      - name: Collect distributable Desktop packages
+        shell: bash
+        run: |
+          mkdir -p desktop-dist
+          find apps/desktop/release -maxdepth 1 -type f \
+            \( -name "*.exe" -o -name "*.zip" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.tar.gz" \) \
+            ! -name "*.blockmap" \
+            -exec cp {} desktop-dist/ \;
+          ls -lh desktop-dist/
+      - name: Upload Desktop packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: desktop-dist/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, build-python, build-tui-native, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-staging
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-staging
+        run: |
+          rm -f SHA256SUMS.txt
+          LC_ALL=C find . -maxdepth 1 -type f ! -name "SHA256SUMS.txt" -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Upload combined release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tobi-release-${{ needs.prepare.outputs.release_version }}
+          path: release-staging/*
+          retention-days: 14
+      - name: Create annotated Git tag & publish GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.prepare.outputs.tag_name }}"
+          VER="${{ needs.prepare.outputs.release_version }}"
+          CHANNEL="${{ needs.prepare.outputs.channel }}"
+          TITLE="${{ needs.prepare.outputs.release_title }}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "${{ github.sha }}" -m "Release $VER ($CHANNEL)"
+          git push origin "$TAG"
+
+          NOTES_FILE="$(mktemp)"
+          {
+            echo "## Tobi \`$VER\`"
+            echo ""
+            echo "- **Version Format:** \`MAJOR.MINOR.PATCH.YYYYMMDD\` (\`${{ needs.prepare.outputs.base_version }}\` · \`${{ needs.prepare.outputs.build_date }}\`)"
+            echo "- **Channel:** \`$CHANNEL\`"
+            echo "- **Commit:** \`${{ github.sha }}\`"
+            echo "- **Desktop SemVer:** \`${{ needs.prepare.outputs.desktop_semver }}\`"
+            echo ""
+            echo "### Windows Installer"
+            echo "- Bundles **Tobi Desktop**, **`tobi` CLI**, and **`tobi-app-server`** (optionally added to \`PATH\` during installation)."
+            echo "- Uninstalling stops background \`tobi-app-server\` / \`tobi-plugin-host\` processes, removes \`PATH\` entries, and preserves \`%USERPROFILE%\\\\.tobi\` by default (with an opt-in prompt for clean removal)."
+            echo ""
+            echo "### macOS (Unsigned Build)"
+            echo "- Open-source builds are currently unsigned and unnotarized. After dragging \`Tobi Desktop.app\` into \`/Applications\`, clear the Gatekeeper quarantine attribute once:"
+            echo '```bash'
+            echo 'xattr -cr "/Applications/Tobi Desktop.app"'
+            echo '```'
+            echo ""
+            echo "### Checksums (\`SHA256SUMS.txt\`)"
+            echo ""
+            echo '```'
+            cat release-staging/SHA256SUMS.txt
+            echo '```'
+          } > "$NOTES_FILE"
+
+          GH_FLAGS=(
+            --title "$TITLE"
+            --generate-notes
+            --notes-file "$NOTES_FILE"
+            --target "${{ github.sha }}"
+          )
+          if [ "${{ needs.prepare.outputs.is_prerelease }}" = "true" ]; then
+            GH_FLAGS+=(--prerelease)
+          fi
+          if [ "${{ inputs.draft }}" = "true" ]; then
+            GH_FLAGS+=(--draft)
+          fi
+
+          gh release create "$TAG" release-staging/* "${GH_FLAGS[@]}"

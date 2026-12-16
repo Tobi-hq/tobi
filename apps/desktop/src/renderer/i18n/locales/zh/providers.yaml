@@ -1,0 +1,104 @@
+# ---- providers (18) ----
+providers.sectionTitle: 模型供应商
+providers.searchPlaceholder: 搜索供应商…
+providers.searchEmpty: 未找到匹配「{query}」的供应商
+providers.setDefault: 设为默认
+providers.remove: 移除
+providers.removeTitle: 移除供应商
+providers.removeConfirm: 确定从配置中移除「{name}」并删除已保存的 API 密钥吗？
+providers.removePresetConfirm: 确定将内置供应商「{name}」从列表中移除吗？后续可随时在「添加供应商」中恢复。
+providers.removePresetConfiguredConfirm: 确定移除「{name}」并删除其配置和已保存的 API 密钥吗？后续可随时在「添加供应商」中恢复。
+providers.restorePresets: 恢复已移除的内置供应商
+providers.restored: 已恢复 {name}。
+providers.save: 保存
+providers.saved: 已保存 {name}。
+providers.savedDefault: 已保存并将 {name} 设为默认供应商。
+providers.removed: 已移除 {name}。
+providers.connectedModels: 连接成功 —— 发现 {count} 个可用模型。
+providers.addModelPlaceholder: 输入模型 ID（例如 deepseek-chat）
+providers.defaultModelUpdated: 默认模型已设为 {model}。
+
+# ---- modelEdit (76) ----
+modelEdit.title: 编辑模型
+modelEdit.editAction: 编辑模型
+modelEdit.modelId: 模型 ID
+modelEdit.copyId: 复制模型 ID
+modelEdit.copied: 已复制
+modelEdit.displayName: 模型名称
+modelEdit.groupName: 分组名称
+modelEdit.moreSettings: 更多设置
+modelEdit.modelType: 模型类型
+modelEdit.typeText: 文本
+modelEdit.typeEmbedding: 嵌入
+modelEdit.typeRerank: 重排
+modelEdit.capabilities: 模型能力
+modelEdit.capReasoning: 推理
+modelEdit.capTools: 工具
+modelEdit.inputModalities: 输入模态
+modelEdit.modVision: 视觉
+modelEdit.modAudio: 音频
+modelEdit.modVideo: 视频
+modelEdit.capabilityHint: 自定义配置会按单个模型保存。请仅启用服务端实际支持的能力与输入模态。
+modelEdit.contextWindow: 上下文窗口
+modelEdit.maxInput: 最大输入 Token
+modelEdit.maxInputPlaceholder: 例如 128000
+modelEdit.maxOutput: 最大输出 Token
+modelEdit.maxOutputPlaceholder: 例如 16384
+modelEdit.reasoningEffort: 默认推理强度
+modelEdit.effortDefault: 默认
+modelEdit.effortOff: 关闭
+modelEdit.effortLow: 低
+modelEdit.effortMedium: 中
+modelEdit.effortHigh: 高
+modelEdit.effortMax: 最高
+modelEdit.streaming: 支持增量文本输出
+modelEdit.streamingHint: 开启后以流式增量输出回复；若网关不支持 SSE 流式可关闭。
+modelEdit.currency: 币种
+modelEdit.pricingUnit: 计价单位
+modelEdit.unit1M: 百万 Token
+modelEdit.unit1K: 千 Token
+modelEdit.pricingHint: 缓存价格留空时回退到本档输入价格；输入 0 表示免费。美元 Token 计价会同步写入 config.toml 供用量统计使用。
+modelEdit.tierTitle: 档位 {index}
+modelEdit.tierFromZero: 从 0 个输入 Token 起（含）
+modelEdit.tierFromTokens: 起始输入 Token（含）
+modelEdit.inputPrice: 输入价格
+modelEdit.outputPrice: 输出价格
+modelEdit.cacheReadPrice: 缓存读取价格
+modelEdit.cacheWritePrice: 缓存写入价格
+modelEdit.useInputPrice: 使用输入价格
+modelEdit.addTier: 添加价格档位
+modelEdit.removeTier: 删除档位
+modelEdit.resetDefaults: 恢复默认
+modelEdit.saved: 已保存模型 {model} 的配置。
+modelEdit.pricingSection: 模型价格
+modelEdit.syncPrice: 同步价格
+modelEdit.syncingPrice: 同步中…
+modelEdit.useSyncedPrice: 改用同步价
+modelEdit.sourceCustom: 自定义价格（优先）
+modelEdit.sourceSynced: 已同步（{source}）
+modelEdit.sourceUnsynced: 未同步
+modelEdit.syncedRef: 同步目录参考价（{source}）：输入 {input} · 输出 {output} · 缓存读 {cache} / 百万 Token
+modelEdit.syncSuccess: 已同步 {count} 个模型价格，已匹配当前模型。
+modelEdit.syncSuccessCustomKept: 已同步 {count} 个模型价格，当前保留你的自定义价格（优先级更高）。
+modelEdit.syncNoMatch: 已同步 {count} 个模型价格，目录中暂未匹配到该模型。
+modelEdit.syncFailed: 同步价格失败：{error}
+modelEdit.serverOutdated: 后台 tobi-app-server 尚未重启，请重启 Tobi Desktop 以加载最新价格同步接口。
+modelEdit.limitsSection: 上下文窗口与 Token 限额
+modelEdit.syncLimits: 同步规格
+modelEdit.useSyncedLimits: 改用同步值
+modelEdit.limitsSourceCustom: 自定义（优先）
+modelEdit.limitsSourceAuto: 自动
+modelEdit.sourceLabelProvider: 供应商接口
+modelEdit.sourceLabelCatalog: 模型目录
+modelEdit.sourceLabelWellKnown: 内置规格
+modelEdit.syncedLimitsRef: 后端同步规格（{source}）：上下文 {context} · 最大输出 {output}
+modelEdit.syncLimitsMatched: 已同步 {count} 个模型，已匹配当前模型的窗口规格。
+modelEdit.capabilitiesSection: 类型、能力与输入模态
+modelEdit.syncCaps: 同步能力
+modelEdit.useSyncedCaps: 改用同步值
+modelEdit.capsSourceCustom: 自定义（优先）
+modelEdit.capsSourceAuto: 自动推断
+modelEdit.sourceLabelModelsDev: models.dev
+modelEdit.sourceLabelOpenRouter: OpenRouter
+modelEdit.sourceLabelLiteLLM: LiteLLM
+modelEdit.syncCapsMatched: 已同步 {count} 个模型目录，已匹配当前模型能力。
