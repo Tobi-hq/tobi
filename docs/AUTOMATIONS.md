@@ -1,5 +1,7 @@
 # Tobi Automations & Background Daemon Specification
 
+> **Language:** English · [简体中文](zh-CN/AUTOMATIONS.md)
+
 This document specifies Tobi's **Automations** subsystem (`schedule`, `manual`, `file_watch`, `git_event`, HMAC-signed `webhook`, and `plugin_event` triggers, isolated Git worktree execution, Review Inbox, `.tobi/automations/*.toml` trust pinning, budget guardrails, plugin `[delivery].sinks`, and the cross-platform OS background daemon `tobi daemon`).
 
 Related documents:

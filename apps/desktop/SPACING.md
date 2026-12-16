@@ -1,73 +1,75 @@
-# Tobi Desktop 全局间距体系（4px 基准 · 格式塔语义 Token）
+# Tobi Desktop Global Spacing System (4px Baseline · Gestalt Semantic Tokens)
 
-Tobi Desktop (`apps/desktop`) 采用以 **4px 为严格基准步长** 的双层间距 Token 体系：
+> **Language:** English · [简体中文](SPACING.zh-CN.md)
 
-1. **原始步长层（Primitive Scale, `--space-*`）**：锁定 `4px` 倍数物理网格。
-2. **格式塔语义层（Gestalt Semantic Tokens）**：依据元素间的**逻辑关系**与**嵌套包含层级**赋值，而非机械按像素取整。
+Tobi Desktop (`apps/desktop`) adopts a two-tier spacing token architecture built on a **strict 4px baseline step**:
 
----
-
-## 1. 4px 原始步长刻度（Primitive Scale）
-
-定义位置：[tokens.css](src/renderer/styles/tokens.css)，映射位置：[tailwind.config.js](tailwind.config.js)。
-
-| CSS 变量 | Tailwind Key | 物理值 | 备注 |
-|---|---|---:|---|
-| `--space-0` | `space-0` | `0px` | 零间距 / 贴合 |
-| `--space-1` | `space-1` | `4px` | `1×4`，最小感知单位（旧 `gutter-2xs`） |
-| `--space-2` | `space-2` | `8px` | `2×4`，紧凑关联单元（旧 `gutter-xs`） |
-| `--space-3` | `space-3` | `12px` | `3×4`，同级子块间隔（旧 `gutter-sm`） |
-| `--space-4` | `space-4` | `16px` | `4×4`，标准卡片 / 逻辑组（旧 `gutter-md`） |
-| `--space-5` | `space-5` | `20px` | `5×4`，工作台 / Inspector 画布（旧 `pane-pad`） |
-| `--space-6` | `space-6` | `24px` | `6×4`，对话流画布 / 大分组（旧 `gutter-lg`） |
-| `--space-8` | `space-8` | `32px` | `8×4`，页面级大区域（旧 `gutter-xl` / `section`） |
-| `--space-10` | `space-10` | `40px` | `10×4`，空状态垂直留白 |
-| `--space-12` | `space-12` | `48px` | `12×4`，无边框标题栏 / 顶部 Chrome 高度（旧 `gutter-2xl`） |
-| `--space-16` | `space-16` | `64px` | `16×4`，页面英雄留白 |
+1. **Primitive Scale (`--space-*`)**: Locked to a physical grid of `4px` multiples.
+2. **Gestalt Semantic Tokens**: Assigned according to **logical relationships** and **nested containment hierarchy** between elements, rather than arbitrary pixel rounding.
 
 ---
 
-## 2. 格式塔原则与语义 Token 映射
+## 1. 4px Primitive Scale
 
-### 2.1 接近性原则（Proximity — `rel-*`）
-> **规则**：元素之间的逻辑耦合度越高，物理间距越小；`内部配对 < 同组元素 < 同级块 < 独立逻辑组 < 区块 < 页面级区域`。
+Defined in [tokens.css](src/renderer/styles/tokens.css) and mapped in [tailwind.config.js](tailwind.config.js).
 
-| CSS 变量 | Tailwind (`gap-*` / `mt-*` / `mb-*`) | 物理值 | 逻辑关系与典型场景 |
+| CSS Variable | Tailwind Key | Physical Value | Notes |
 |---|---|---:|---|
-| `--space-rel-tight` | `rel-tight` | `4px` | **原子配对**：Icon + 文本标签、标题 + 副标题、Label + Hint、徽章内图标与文字、行内芯片内部 |
-| `--space-rel-related` | `rel-related` | `8px` | **紧邻同级元素**：工具栏图标按钮组、标签列表、卡片标题区与状态徽章、列表项内图标与文案块 |
-| `--space-rel-sibling` | `rel-sibling` | `12px` | **同级子块**：卡片内相邻字段/表单行、弹窗 Header 标题组与关闭按钮、时间线消息条目 |
-| `--space-rel-group` | `rel-group` | `16px` | **独立逻辑组**：`StreamView` 消息块之间、Settings 行左右文案与控件之间、`Modal` 主体各块之间 |
-| `--space-rel-section` | `rel-section` | `24px` | **核心大区块**：Settings 页各分类卡片之间、`SwarmOverviewTab` 区块之间、空状态图与引导组 |
-| `--space-rel-region` | `rel-region` | `32px` | **页面级区域**：独立视图头部到正文区域、大型设置分组的强视觉分隔 |
-
-### 2.2 共同区域与嵌套包含法则（Common Region & Containment — `inset-*`）
-> **嵌套包含不等式（Containment Invariant）**：
-> - **外宽内紧**：`父级容器内边距 >= 子块间距 > 子容器内边距 >= 原子间距`
-> - 例如：Settings 页面边距 `32px` > 卡片间距 `24px` >= 卡片内边距 `16px` > 行间距 `12px` >= 嵌套子列表内边距 `8px` > 原子配对 `4px`。
-
-| CSS 变量 | Tailwind (`p-*` / `px-*` / `py-*`) | 物理值 | 容器层级与典型场景 |
-|---|---|---:|---|
-| `--space-inset-micro` | `inset-micro` | `4px` | **最内层微容器**：PopOver / 右键菜单外框、`tobi-inline-chip` 左右内边距、状态微标签、状态栏 Y 内边距 |
-| `--space-inset-xs` | `inset-xs` | `8px` | **紧凑容器 / 行**：下拉菜单项、文件树滚动画布、Alert 横幅 Y 内边距、左栏导航分组 |
-| `--space-inset-sm` | `inset-sm` | `12px` | **嵌套子卡 / 紧凑头部**：通知/队列子卡、Popover Header、Modal Header Y 内边距、`Button sm` 水平内边距 |
-| `--space-inset-md` | `inset-md` | `16px` | **标准容器 / 卡片**：`Modal` 主体、标准卡片、`Composer` 水平内边距、顶部栏 `px-inset-md`、`Button md` X |
-| `--space-inset-lg` | `inset-lg` | `20px` | **工作台容器**：Inspector / 侧边抽屉内部画布、`Composer` 底部视觉留白 |
-| `--space-inset-xl` | `inset-xl` | `24px` | **阅读与对话流画布**：`StreamView` 标准模式内边距、Settings 主体顶部栏 |
-| `--space-inset-2xl` | `inset-2xl` | `32px` | **宽屏画布边界**：Settings 内容区左右留白、宽屏对话流水平 gutter |
-
-### 2.3 主体-背景与浮层（Figure-Ground — `chrome-bar` / `float-*`）
-
-| CSS 变量 | Tailwind Key | 值 | 用途 |
-|---|---|---:|---|
-| `--space-chrome-bar` | `chrome-bar` | `48px` | 无边框窗口标题栏 / 视图头部高度（`h-12`） |
-| `--space-float-gap` | `float-gap` | `8px` | 触发器与浮层菜单/Tooltip 的安全间隙（同时满足 `top-14` = `48px + 8px = 56px`） |
-| `--space-float-edge` | `float-edge` | `16px` | Modal 遮罩与 Notification 浮层距离视口边缘的安全边距 |
-| `--space-float-top` | —（CSS） | `60px` | 顶部 Toast / 通知层距视口顶部偏移（`48px + 12px = 4×15`） |
+| `--space-0` | `space-0` | `0px` | Zero spacing / flush |
+| `--space-1` | `space-1` | `4px` | `1×4`, smallest perceptible unit (legacy `gutter-2xs`) |
+| `--space-2` | `space-2` | `8px` | `2×4`, tightly coupled unit (legacy `gutter-xs`) |
+| `--space-3` | `space-3` | `12px` | `3×4`, sibling sub-block gap (legacy `gutter-sm`) |
+| `--space-4` | `space-4` | `16px` | `4×4`, standard card / logical group (legacy `gutter-md`) |
+| `--space-5` | `space-5` | `20px` | `5×4`, workbench / Inspector canvas (legacy `pane-pad`) |
+| `--space-6` | `space-6` | `24px` | `6×4`, conversation stream canvas / major group (legacy `gutter-lg`) |
+| `--space-8` | `space-8` | `32px` | `8×4`, page-level region (legacy `gutter-xl` / `section`) |
+| `--space-10` | `space-10` | `40px` | `10×4`, empty-state vertical whitespace |
+| `--space-12` | `space-12` | `48px` | `12×4`, frameless title bar / top chrome height (legacy `gutter-2xl`) |
+| `--space-16` | `space-16` | `64px` | `16×4`, page hero whitespace |
 
 ---
 
-## 3. 产品核心视图嵌套矩阵（Nesting Matrix）
+## 2. Gestalt Principles & Semantic Token Mapping
+
+### 2.1 Proximity (`rel-*`)
+> **Rule**: The tighter the logical coupling between elements, the smaller the physical gap; `atomic pair < related siblings < sibling sub-blocks < independent logical groups < sections < page-level regions`.
+
+| CSS Variable | Tailwind (`gap-*` / `mt-*` / `mb-*`) | Physical Value | Logical Relationship & Typical Usage |
+|---|---|---:|---|
+| `--space-rel-tight` | `rel-tight` | `4px` | **Atomic pairing**: Icon + text label, title + subtitle, Label + Hint, icon and text inside a badge, inside inline chips |
+| `--space-rel-related` | `rel-related` | `8px` | **Adjacent related siblings**: Toolbar icon button groups, tag lists, card header title & status badge, icon & copy block inside list items |
+| `--space-rel-sibling` | `rel-sibling` | `12px` | **Sibling sub-blocks**: Adjacent fields/form rows inside a card, modal header title group & close button, timeline message entries |
+| `--space-rel-group` | `rel-group` | `16px` | **Independent logical groups**: Between `StreamView` message blocks, between left copy & right controls in Settings rows, between blocks inside a `Modal` body |
+| `--space-rel-section` | `rel-section` | `24px` | **Core sections**: Between category cards on the Settings page, between `SwarmOverviewTab` sections, empty-state illustration & onboarding group |
+| `--space-rel-region` | `rel-region` | `32px` | **Page-level regions**: Standalone view header to main content area, strong visual separation between major settings groups |
+
+### 2.2 Common Region & Containment (`inset-*`)
+> **Containment Invariant**:
+> - **Wider outside, tighter inside**: `parent container padding >= child block gap > child container padding >= atomic gap`
+> - Example: Settings page margin `32px` > card gap `24px` >= card padding `16px` > row gap `12px` >= nested sub-list padding `8px` > atomic pair `4px`.
+
+| CSS Variable | Tailwind (`p-*` / `px-*` / `py-*`) | Physical Value | Container Tier & Typical Usage |
+|---|---|---:|---|
+| `--space-inset-micro` | `inset-micro` | `4px` | **Innermost micro-container**: Popover / context menu outer frame, `tobi-inline-chip` horizontal padding, status micro-badges, status bar vertical padding |
+| `--space-inset-xs` | `inset-xs` | `8px` | **Compact container / row**: Dropdown menu items, file tree scroll canvas, Alert banner vertical padding, left rail navigation groups |
+| `--space-inset-sm` | `inset-sm` | `12px` | **Nested sub-card / compact header**: Notification/queue sub-cards, Popover header, Modal header vertical padding, `Button sm` horizontal padding |
+| `--space-inset-md` | `inset-md` | `16px` | **Standard container / card**: `Modal` body, standard cards, `Composer` horizontal padding, top bar `px-inset-md`, `Button md` horizontal padding |
+| `--space-inset-lg` | `inset-lg` | `20px` | **Workbench container**: Inspector / side drawer inner canvas, `Composer` bottom visual breathing room |
+| `--space-inset-xl` | `inset-xl` | `24px` | **Reading & stream canvas**: `StreamView` standard-mode padding, Settings main top bar |
+| `--space-inset-2xl` | `inset-2xl` | `32px` | **Widescreen canvas boundary**: Settings content horizontal margins, widescreen conversation stream horizontal gutter |
+
+### 2.3 Figure-Ground & Overlays (`chrome-bar` / `float-*`)
+
+| CSS Variable | Tailwind Key | Value | Purpose |
+|---|---|---:|---|
+| `--space-chrome-bar` | `chrome-bar` | `48px` | Frameless window title bar / view header height (`h-12`) |
+| `--space-float-gap` | `float-gap` | `8px` | Safe gap between trigger and floating menu/Tooltip (also satisfies `top-14` = `48px + 8px = 56px`) |
+| `--space-float-edge` | `float-edge` | `16px` | Safe viewport edge margin for Modal backdrops and Notification overlays |
+| `--space-float-top` | — (CSS) | `60px` | Top Toast / notification layer offset from viewport top (`48px + 12px = 4×15`) |
+
+---
+
+## 3. Core Product View Nesting Matrix
 
 ```text
 Window Shell
@@ -91,20 +93,20 @@ Window Shell
     └── Modal Header (px-inset-md py-inset-sm = 16x12) · Modal Body (p-inset-md = 16px, gap-rel-group = 16px)
 ```
 
-> **相似性原则（Similarity）**：全应用所有行内状态徽章（Pill/Tag）统一使用 `px-inset-xs py-0 leading-4`（`16px` 高）或 `leading-5`（`20px` 高），多行代码块与 Diff 行统一使用 `leading-5`（`20px` 行高），Icon 与首行文本统一使用 `inline-flex h-5 items-center` 进行垂直光学居中对齐，彻底消除 `mt-0.5` / `py-[1px]` 等 1px/2px 像素补丁。
+> **Similarity Principle**: All inline status badges (Pill/Tag) across the application consistently use `px-inset-xs py-0 leading-4` (`16px` height) or `leading-5` (`20px` height); multi-line code blocks and Diff rows consistently use `leading-5` (`20px` line height); and icons paired with first-line text consistently use `inline-flex h-5 items-center` for vertical optical centering—completely eliminating 1px/2px pixel patches such as `mt-0.5` and `py-[1px]`.
 
 ---
 
-## 4. 自动化静态守卫
+## 4. Automated Static Guard
 
-每次执行以下任一命令时都会自动校验 4px 网格与 Token 完整性：
+Every run of either command below automatically validates 4px grid compliance and token integrity:
 
 ```bash
 npm --prefix apps/desktop run verify:spacing
 npm --prefix apps/desktop run verify
 ```
 
-[check-spacing.mjs](scripts/check-spacing.mjs) 会自动拦截：
-- `tokens.css` 与 `tailwind.config.js` 中缺失或不满足 `4px` 倍数的 Token；
-- `src/renderer/**/*.{ts,tsx}` 中任意 `0.5` / `1.5` / `2.5` / `3.5` / `-px` 间距 class 及非 4px 倍数 `[Npx]` 任意值；
-- `src/renderer/styles/*.css` 中非 4px 倍数的 `padding` / `margin` / `gap` 字面像素值。
+[check-spacing.mjs](scripts/check-spacing.mjs) automatically blocks:
+- Missing tokens or tokens in `tokens.css` and `tailwind.config.js` that are not multiples of `4px`;
+- Any `0.5` / `1.5` / `2.5` / `3.5` / `-px` spacing classes or non-4px-multiple `[Npx]` arbitrary values in `src/renderer/**/*.{ts,tsx}`;
+- Literal pixel values for `padding` / `margin` / `gap` in `src/renderer/styles/*.css` that are not multiples of `4px`.

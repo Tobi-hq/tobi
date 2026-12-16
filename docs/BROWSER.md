@@ -1,5 +1,7 @@
 # Tobi Embedded & Headless Browser Automation Specification
 
+> **Language:** English · [简体中文](zh-CN/BROWSER.md)
+
 This document specifies Tobi's **Browser Automation** subsystem, enabling agents to inspect, interact with, and debug live web applications through a unified `BrowserSession` seam backed by both **Electron's native `WebContentsView` + CDP** (in `Tobi Desktop`) and a **pure-Python headless CDP driver** over system Edge/Chrome/Chromium (for `tobi` CLI, background `Automations`, Remote-Control, and CI).
 
 Related documents:

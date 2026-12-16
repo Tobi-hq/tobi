@@ -1,5 +1,7 @@
 # `tobi-app-server` JSON-RPC 2.0 Protocol Specification
 
+> **Language:** English · [简体中文](zh-CN/PROTOCOL.md)
+
 This document specifies the bidirectional **JSON-RPC 2.0** wire protocol exposed by `tobi-app-server` (`packages/tobi-harness`) for all Tobi clients:
 - `apps/desktop` (**Tobi Desktop**, Electron + React)
 - `packages/tobi-cli` (`tobi` CLI & headless benchmark runner)

@@ -34,9 +34,22 @@
 
 ## 3. 5 分钟上手：从零跑通第一个任务
 
-### 第 1 步：启动 Tobi
+### 第 1 步：安装并启动 Tobi
 
-如果你是从源码仓库本地运行（需要 **Python >= 3.11** 和 **Node.js** 来启动桌面端）：
+#### 推荐方式：直接下载 Tobi Desktop 安装包
+
+前往 [**GitHub Releases**](https://github.com/Tobi-hq/tobi/releases) 下载对应系统的桌面端安装包即可开箱使用——内置 `tobi-app-server` 运行时，**无需单独安装 Python 或 Node.js**：
+
+- **Windows（`x64`）**：下载 `*-win-x64-setup.exe` 安装（或解压 `*-win-x64-portable.zip` 便携版）。
+- **macOS（`arm64` Apple Silicon）**：打开 `*-mac-arm64.dmg` 并将 **Tobi Desktop** 拖入 **应用程序**；若首次打开未签名 Nightly 版本遇到系统拦截提示，可在终端执行一次 `xattr -cr "/Applications/Tobi Desktop.app"` 后再打开。
+- **Linux（`x64`）**：按发行版选择 `*-linux-x86_64.AppImage`、`*-linux-amd64.deb` 或 `*-linux-x64.tar.gz`。
+
+> [!TIP]
+> 装好桌面端后，如果想顺便在终端里用 `tobi` 命令：**Windows** 请在安装向导（Setup）里勾选“将 `tobi` CLI 添加到 PATH”；**macOS / Linux** 可在桌面端的 **设置 → 终端 Shell** 中点击「将 `tobi` 安装到 PATH」，均无需另搭 Python 环境。
+
+#### 进阶 / 开发者方式：从源码运行
+
+如果你是从源码仓库本地开发调试（桌面端需要 **Python >= 3.11** 和 **Node.js >= 20**）：
 
 ```bash
 # 1. 进入桌面端目录并安装依赖（首次需要）
@@ -47,7 +60,7 @@ npm install
 npm run dev
 ```
 
-如果你只想在终端里先试用 **`tobi` CLI**（不需要安装 Node.js）：
+如果你只想在终端里从源码试用 **`tobi` CLI**（不需要安装 Node.js）：
 
 ```bash
 # 在仓库根目录执行（Linux / macOS / Git Bash）

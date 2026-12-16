@@ -1,7 +1,7 @@
 # Tobi 使用指南（User Guide）
 
-> **语言版本：** 简体中文 · 面向日常使用 **Tobi Desktop** 与 **`tobi` CLI** 的开发者与初学者  
-> **想开发插件或对接协议？** 可继续查看 [插件开发指南](../plugins/index.md)、[CLI 与斜杠命令全表](../../COMMANDS.md)、[自动化规范](../../AUTOMATIONS.md) 与 [系统架构](../../../ARCHITECTURE.md)
+> **语言版本：** 简体中文 · [English](../../guide/index.md) · 面向日常使用 **Tobi Desktop** 与 **`tobi` CLI** 的开发者与初学者  
+> **想开发插件或对接协议？** 可继续查看 [插件开发指南](../plugins/index.md)、[CLI 与斜杠命令全表](../COMMANDS.md)、[自动化规范](../AUTOMATIONS.md) 与 [系统架构](../ARCHITECTURE.md)
 
 **Tobi（黑耳鸢 / 鳶，*Milvus migrans lineatus*）** 是一个开源、模型无关的 **Coding Agent Harness（编程智能体工作台）**。它把 AI 对话、代码读写、命令执行、Diff 审查、沙箱隔离和上下文管理整合到同一套本地微内核里，你既可以在桌面端 **Tobi Desktop** 里可视化点选操作，也可以在终端用 **`tobi` CLI** 驱动，甚至让外部 IDE（如 Zed、JetBrains、Neovim）通过 `tobi acp` 直接接入。
 
@@ -15,7 +15,7 @@
 |---|---|---|
 | **初次接触 Harness 类产品**<br>平时只用过网页聊天（如 ChatGPT/Claude 网页版）或编辑器自动补全，没用过终端/桌面编程 Agent | **[路线 A：新手入门指南（零门槛）→](beginners.md)** | 30 秒看懂 Harness 是什么、Desktop 首次 4 步引导、界面三栏认路、3 档安全护栏、一键回滚与防踩坑技巧 |
 | **已经用过 Harness 类产品**<br>用过 Claude Code、Codex CLI/Desktop、OpenCode、Cursor / Windsurf Agent 等同类产品 | **[路线 B：老玩家快速迁移指南 →](migrating.md)** | 1 分钟概念对照、Tobi 独有的 KV 前缀冻结与可逆归档机制、诚实沙箱与费用遥测、无配置文件 GUI 全量设置、ACP 与 Worktree 实战 |
-| **已经会用了，只想临时查一下** | **[一页速查卡（Cheatsheet）→](cheatsheet.md)** | Desktop 快捷键、高频斜杠命令、Settings 11 大分类定位、CLI 参数表 |
+| **已经会用了，只想临时查一下** | **[一页速查卡（Cheatsheet）→](cheatsheet.md)** | Desktop 快捷键、高频斜杠命令、Settings 12 大分类定位、CLI 参数表 |
 
 ---
 
@@ -38,5 +38,5 @@ Tobi 的桌面端、终端客户端和外部 IDE 插件共享同一个本地后�
 ## 延伸阅读
 
 - **写插件 / 扩展 Tobi：** [Tobi 插件开发中文教程](../plugins/index.md) · [插件参考手册](../plugins/reference.md)
-- **完整技术规范：** [CLI 与命令参考 (`COMMANDS.md`)](../../COMMANDS.md) · [通信协议 (`PROTOCOL.md`)](../../PROTOCOL.md) · [自动化与守护进程 (`AUTOMATIONS.md`)](../../AUTOMATIONS.md) · [内置浏览器安全 (`BROWSER.md`)](../../BROWSER.md)
-- **项目设计理念：** [README](../../../README.md) · [ARCHITECTURE](../../../ARCHITECTURE.md)
+- **完整技术规范：** [CLI 与命令参考 (`COMMANDS.md`)](../COMMANDS.md) · [通信协议 (`PROTOCOL.md`)](../PROTOCOL.md) · [自动化与守护进程 (`AUTOMATIONS.md`)](../AUTOMATIONS.md) · [内置浏览器安全 (`BROWSER.md`)](../BROWSER.md)
+- **项目设计理念：** [README](../../../README.zh-CN.md) · [ARCHITECTURE](../ARCHITECTURE.md)

@@ -1,5 +1,7 @@
 # Tobi Architecture
 
+> **Language:** English · [简体中文](docs/zh-CN/ARCHITECTURE.md)
+
 **Tobi** (*Black-eared Kite* / 黑耳鸢 · `github.com/tobi-hq/tobi`) is an agent harness and desktop/CLI workbench built around a Python microkernel, a bidirectional JSON-RPC 2.0 app server (`tobi-app-server`), Codex-style sandboxed execution, and the built-in `CompactContextEngine`.
 
 Related documents:

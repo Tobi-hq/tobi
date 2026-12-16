@@ -1,5 +1,7 @@
 # Tobi CLI & Slash Command Reference
 
+> **Language:** English · [简体中文](zh-CN/COMMANDS.md)
+
 This document specifies Tobi's **Claude Code-compatible CLI (`tobi`) and slash-command surface**, along with Tobi-exclusive Context, Archive, and Worktree commands.
 
 Related documents:

@@ -1,5 +1,7 @@
 # Tobi Plugin, Sandbox, UI & Marketplace Specification
 
+> **Language:** English · [简体中文](zh-CN/PLUGINS.md)
+
 This document specifies Tobi's unified extension architecture across **Backend Plugins**, **Sandbox Plugins** (local OS, local containers, and remote/cloud execution environments), **Frontend UI Plugins** (pure-Python Declarative UI and sandboxed `iframe` WebViews), and the **Federated Git-Hosted Plugin Marketplace**.
 
 Related documents:

@@ -13,8 +13,13 @@
   </p>
 
   <p>
+    <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+  </p>
+
+  <p>
     <a href="#quick-start">Quick Start</a> ·
-    <a href="docs/zh-CN/guide/index.md">使用指南 (User Guide)</a> ·
+    <a href="https://github.com/Tobi-hq/tobi/releases">Releases</a> ·
+    <a href="docs/guide/index.md">User Guide</a> ·
     <a href="ARCHITECTURE.md">Architecture</a> ·
     <a href="docs/PROTOCOL.md">Protocol</a> ·
     <a href="docs/COMMANDS.md">CLI &amp; Commands</a> ·
@@ -47,7 +52,21 @@ Most coding agents bundle UI, tool execution, provider quirks, and prompt trunca
 
 ## Quick Start
 
-### Python Microkernel & CLI (Python >= 3.11, No Node Required)
+### Install Tobi Desktop (Recommended)
+
+Download the pre-built desktop package for your OS from [**GitHub Releases**](https://github.com/Tobi-hq/tobi/releases). `Tobi Desktop` bundles the `tobi-app-server` runtime and requires **no Python or Node.js installation**:
+
+| Platform | Architecture | Package(s) | Notes |
+|---|---|---|---|
+| **Windows** | `x64` | `*-win-x64-setup.exe`, `*-win-x64-portable.zip` | Run the NSIS installer or extract the portable archive |
+| **macOS** | `arm64` (Apple Silicon) | `*-mac-arm64.dmg` | Drag **Tobi Desktop** into **Applications**. For unsigned Nightly builds, run `xattr -cr "/Applications/Tobi Desktop.app"` if Gatekeeper warns on first launch |
+| **Linux** | `x64` | `*-linux-x86_64.AppImage`, `*-linux-amd64.deb`, `*-linux-x64.tar.gz` | Run the AppImage (`chmod +x`), install the `.deb`, or extract the tarball |
+
+On first launch, follow the onboarding wizard to connect a model provider. To also use the `tobi` command in your terminal, check **Add `tobi` CLI to PATH** during Windows Setup, or open **Settings → Shell → Install `tobi` to PATH** on macOS and Linux.
+
+### Run from Source (Development)
+
+#### Python Microkernel & CLI (Python >= 3.11, No Node Required)
 
 ```bash
 # Run from the repository root; each package uses a src-layout.
@@ -73,7 +92,7 @@ python -m tobi_cli acp
 
 > **No live LLM key is required to boot or test the harness.** `ServerKernel` accepts an injectable `agent_runner`; when none is supplied it uses a deterministic fallback that exercises the full turn lifecycle, telemetry, compaction, and protocol seams.
 
-### Tobi Desktop (`apps/desktop`)
+#### Tobi Desktop Development (`apps/desktop`, Node.js >= 20)
 
 ```bash
 cd apps/desktop
@@ -84,7 +103,7 @@ npm run typecheck  # TypeScript check across renderer & main/preload
 npm run build      # Production Electron/Vite bundle
 ```
 
-### Verification Commands
+#### Verification Commands
 
 | Command | Scope |
 |---|---|
@@ -150,7 +169,7 @@ See [Command Reference](docs/COMMANDS.md) for full CLI flags and RPC mappings.
 
 ## Documentation
 
-- [用户使用指南（新手入门 & 进阶迁移）(`docs/zh-CN/guide/index.md`)](docs/zh-CN/guide/index.md) — **初次接触 Harness**（[新手入门](docs/zh-CN/guide/beginners.md)）、**已用过同类产品**（[迁移指南](docs/zh-CN/guide/migrating.md)）与 [一页速查卡](docs/zh-CN/guide/cheatsheet.md)。
+- [User Guide (`docs/guide/index.md`)](docs/guide/index.md) · [简体中文指南 (`docs/zh-CN/guide/index.md`)](docs/zh-CN/guide/index.md) — **New to harnesses** ([Beginners Guide](docs/guide/beginners.md)), **Switching from another agent** ([Migration Guide](docs/guide/migrating.md)), and [One-Page Cheatsheet](docs/guide/cheatsheet.md).
 - [Architecture Specification (`ARCHITECTURE.md`)](ARCHITECTURE.md) — System topology, `Protocol` seams, `CompactContextEngine`, `CostModel`, security model, and roadmap.
 - [App-Server Protocol (`docs/PROTOCOL.md`)](docs/PROTOCOL.md) — `tobi-app-server` JSON-RPC 2.0 specification (`Thread`/`Turn`/`Item`, `seq_id` replay, approvals, workspace & context RPCs).
 - [Command Reference (`docs/COMMANDS.md`)](docs/COMMANDS.md) — CLI flags, server-side command registry, and slash commands.
