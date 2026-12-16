@@ -17,11 +17,15 @@ It performs, in order:
 
 from __future__ import annotations
 
+import argparse
 import ast
+import concurrent.futures
+import importlib.util
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,11 +102,103 @@ def verify_ruff() -> None:
     check("ruff check packages/ plugins/", rc == 0, out)
 
 
-def verify_pytest() -> None:
+def _resolve_workers(cli_workers: int | None) -> int:
+    if cli_workers is not None:
+        return max(1, cli_workers)
+    env_val = os.environ.get("TOBI_VERIFY_WORKERS")
+    if env_val:
+        try:
+            return max(1, int(env_val))
+        except ValueError:
+            pass
+    return max(1, min(os.cpu_count() or 4, 6))
+
+
+def _collect_test_files() -> list[Path]:
+    files = list((ROOT / "packages").rglob("test_*.py")) + list((ROOT / "plugins").rglob("test_*.py"))
+    return sorted(files, key=lambda p: p.stat().st_size, reverse=True)
+
+
+def _tally_summary(out: str, totals: dict[str, int]) -> None:
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    summary_line = lines[-1] if lines else ""
+    for key in ("passed", "failed", "skipped", "error", "errors", "warnings"):
+        m = re.search(rf"(\d+)\s+{key}\b", summary_line)
+        if m:
+            norm = "error" if key == "errors" else key
+            totals[norm] = totals.get(norm, 0) + int(m.group(1))
+
+
+def verify_pytest(workers: int) -> None:
+    t0 = time.monotonic()
+    if workers > 1 and importlib.util.find_spec("xdist") is not None:
+        rc, out = sh(
+            [
+                PY,
+                "-m",
+                "pytest",
+                "packages",
+                "plugins",
+                "-q",
+                "-n",
+                str(workers),
+                "--dist",
+                "loadscope",
+                "-p",
+                "no:cacheprovider",
+                "-p",
+                "no:tmpdir",
+            ]
+        )
+        elapsed = time.monotonic() - t0
+        check(f"pytest packages/ plugins/ (xdist x{workers}, {elapsed:.1f}s)", rc == 0, out)
+        print(out[-1500:])
+        return
+
+    test_files = _collect_test_files() if workers > 1 else []
+    if workers > 1 and len(test_files) > 1:
+        num_buckets = min(workers, len(test_files))
+        buckets: list[list[Path]] = [[] for _ in range(num_buckets)]
+        for idx, path in enumerate(test_files):
+            buckets[idx % num_buckets].append(path)
+
+        def _run_bucket(bucket: list[Path]) -> tuple[int, str]:
+            args = [str(f.relative_to(ROOT)) for f in bucket]
+            return sh(
+                [PY, "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "-p", "no:tmpdir"]
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=num_buckets) as pool:
+            results = list(pool.map(_run_bucket, buckets))
+
+        elapsed = time.monotonic() - t0
+        totals: dict[str, int] = {}
+        failed_outputs: list[str] = []
+        for rc, out in results:
+            _tally_summary(out, totals)
+            if rc != 0:
+                failed_outputs.append(out[-1500:])
+
+        all_ok = all(rc == 0 for rc, _ in results)
+        parts = [f"{totals[k]} {k}" for k in ("passed", "failed", "error", "skipped") if totals.get(k)]
+        summary = ", ".join(parts) or "completed"
+        check(
+            f"pytest packages/ plugins/ ({num_buckets} workers, {summary}, {elapsed:.1f}s)",
+            all_ok,
+            "\n---\n".join(failed_outputs),
+        )
+        if failed_outputs:
+            for block in failed_outputs:
+                print(block)
+        else:
+            print(f"{summary} across {num_buckets} workers in {elapsed:.1f}s")
+        return
+
     rc, out = sh(
         [PY, "-m", "pytest", "packages", "plugins", "-q", "-p", "no:cacheprovider", "-p", "no:tmpdir"]
     )
-    check("pytest packages/ plugins/", rc == 0, out)
+    elapsed = time.monotonic() - t0
+    check(f"pytest packages/ plugins/ ({elapsed:.1f}s)", rc == 0, out)
     print(out[-1500:])
 
 
@@ -229,11 +325,22 @@ def verify_invariants() -> None:
         )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run Tobi verification suite.")
+    parser.add_argument(
+        "-j",
+        "--workers",
+        type=int,
+        default=None,
+        help="Number of parallel pytest workers (default: min(cpu_count, 6)).",
+    )
+    args = parser.parse_args(argv)
+    workers = _resolve_workers(args.workers)
+
     print("=== Tobi verification ===")
     verify_imports()
     verify_ruff()
-    verify_pytest()
+    verify_pytest(workers)
     verify_invariants()
     print("\n=== SUMMARY ===")
     if FAILURES:

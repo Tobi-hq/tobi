@@ -17,7 +17,6 @@ import type {
   SandboxEnforcementInfo,
   SlotConflict,
   SubagentRunRecord,
-  Telemetry,
   Thread,
   ThreadSummary,
   TurnAttachment,

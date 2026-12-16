@@ -76,7 +76,7 @@ export function useSplitPaneThread({
   const [prompt, setPrompt] = useState('');
   const [composerError, setComposerError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
-  const [tier, setTier] = useState<SecurityTier>('workspace-auto');
+  const [tier, setTier] = useState<SecurityTier>('sandbox');
   const [env, setEnv] = useState<ExecEnv>('local');
   const [reasoningEffort, setReasoningEffort] = useState<Effort | 'default'>('default');
   const [planMode, setPlanMode] = useState(false);
@@ -240,8 +240,12 @@ export function useSplitPaneThread({
           await refreshRecentThreads();
           onSelectThread(nextTid);
         },
-        onUiAction: (action) => {
-          if (action.type === 'open_tab') openInspectorTab(action.tab);
+        onUiAction: (action, res) => {
+          if (action.type === 'open_inspector') openInspectorTab(action.tab);
+          else if (action.type === 'open_telemetry') {
+            if (res.telemetry) setTelemetry(res.telemetry);
+            setTelemetryOpen(true);
+          }
         },
         onAfterExecute: (cmd) => {
           if (cmd === 'reload' || cmd === 'reload-plugins') {
@@ -427,8 +431,8 @@ export function useSplitPaneThread({
     async (mode: 'current' | 'worktree', fromTurnId?: string) => {
       const res = await client.call('thread.fork', {
         thread_id: threadId,
-        mode,
-        ...(fromTurnId ? { from_turn_id: fromTurnId } : {}),
+        from_turn_id: fromTurnId || undefined,
+        worktree: mode === 'worktree' || undefined,
       });
       await refreshRecentThreads();
       if (res?.thread_id) onSelectThread(res.thread_id);
