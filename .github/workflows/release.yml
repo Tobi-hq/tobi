@@ -229,7 +229,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile tobi-tui-native
-        run: python plugins/tui-native-cpp/build.py --clean
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            python plugins/tui-native-cpp/build.py --compiler msvc --clean
+          else
+            python plugins/tui-native-cpp/build.py --compiler g++ --clean
+          fi
       - name: Archive native TUI bundle
         shell: bash
         run: |

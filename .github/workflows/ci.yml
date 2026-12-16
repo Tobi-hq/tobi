@@ -155,7 +155,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build tobi-tui-native
-        run: python plugins/tui-native-cpp/build.py
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            python plugins/tui-native-cpp/build.py --compiler msvc
+          else
+            python plugins/tui-native-cpp/build.py --compiler g++
+          fi
       - name: Verify native binary output
         shell: bash
         run: |

@@ -4,11 +4,9 @@
 """Cross-platform zero-dependency builder for plugins/tui-native-cpp.
 
 Detects available C++20 toolchains:
-- Windows MinGW g++ (PATH or D:\\Program Files\\RedPanda-Cpp\\mingw64\\bin\\g++.exe)
-  with full static linking (-static -static-libgcc -static-libstdc++)
-- Windows MSVC cl.exe (via active env, vcvars64.bat under VS 18/2026/2022, or vswhere)
-  with static CRT (/MT)
-- POSIX / Windows clang++ or g++
+- Windows: MSVC cl.exe (via active env, vcvars64.bat under VS 18/2026/2022, or vswhere)
+  with static CRT (/MT) preferred, falling back to MinGW g++ (-static) or clang++
+- macOS / Linux: g++ preferred, falling back to clang++
 """
 
 from __future__ import annotations
@@ -218,6 +216,7 @@ def _build_with_msvc(clean: bool = False) -> int:
         cmd = [
             cl_on_path,
             "/nologo",
+            "/MP",
             "/std:c++20",
             "/O2",
             "/EHsc",
@@ -243,7 +242,7 @@ def _build_with_msvc(clean: bool = False) -> int:
     src_args = " ".join(f'"{s}"' for s in SOURCES)
     raw_cmd = (
         f'cmd.exe /d /s /c ""{vcvars}" >nul && '
-        f"cl.exe /nologo /std:c++20 /O2 /EHsc /MT /utf-8 /W4 "
+        f"cl.exe /nologo /MP /std:c++20 /O2 /EHsc /MT /utf-8 /W4 "
         f'/I"{SRC_DIR}" /Fo"{obj_dir_arg}" /Fe"{TARGET}" {src_args} user32.lib ws2_32.lib"'
     )
     print(f"[build] compiling with MSVC ({vcvars}) -> {TARGET}")
@@ -295,19 +294,30 @@ def main(argv: list[str] | None = None) -> int:
             print("[build] clang++ not found", file=sys.stderr)
             return 1
         rc = _build_with_clangxx(cxx, clean=args.clean)
+    elif sys.platform == "win32":
+        if shutil.which("cl.exe") or _find_vcvars64():
+            rc = _build_with_msvc(clean=args.clean)
+        elif gxx := _find_gxx():
+            rc = _build_with_gxx(gxx, clean=args.clean)
+        elif clangxx := _find_clangxx():
+            rc = _build_with_clangxx(clangxx, clean=args.clean)
+        else:
+            print(
+                "[build] No supported C++20 compiler found (checked MSVC, g++, clang++)",
+                file=sys.stderr,
+            )
+            return 1
     else:
         gxx = _find_gxx()
         if gxx:
             rc = _build_with_gxx(gxx, clean=args.clean)
-        elif sys.platform == "win32" and (shutil.which("cl.exe") or _find_vcvars64()):
-            rc = _build_with_msvc(clean=args.clean)
         else:
             clangxx = _find_clangxx()
             if clangxx:
                 rc = _build_with_clangxx(clangxx, clean=args.clean)
             else:
                 print(
-                    "[build] No supported C++20 compiler found (checked g++, MSVC, clang++)",
+                    "[build] No supported C++20 compiler found (checked g++, clang++)",
                     file=sys.stderr,
                 )
                 return 1
