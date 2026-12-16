@@ -6,6 +6,7 @@
  */
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -15,6 +16,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import type { TobiRpcClient } from '../../../rpc/client';
 import type { TurnAttachment } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import {
@@ -22,6 +24,8 @@ import {
   iconForMentionKind,
   sanitizeQuoteLabel,
 } from '../InlineComposerEditor';
+import { ImageLightbox, type LightboxImageItem } from '../composer/ImageLightbox';
+import { SkillChipHoverCard } from '../composer/SkillChipHoverCard';
 import { Icon, Tooltip, cx, isFlightActive, landMessageFlight } from '../ui';
 
 // ---------------------------------------------------------------------------
@@ -81,35 +85,97 @@ export const StreamMenuItem = memo(function StreamMenuItem({
 const PromptChip = memo(function PromptChip({
   att,
   fallbackQuoteLabel,
+  client,
+  threadId,
+  onOpenFile,
 }: {
   att?: TurnAttachment;
   fallbackQuoteLabel?: string;
+  client?: TobiRpcClient;
+  threadId?: string;
+  onOpenFile?: (path: string) => void;
 }) {
   const { t } = useI18n();
   const isQuote = att ? att.kind === 'quote' : true;
+  const isSkill = att?.kind === 'skill';
   const displayLabel = att
     ? att.kind === 'quote'
       ? `${t('mention.quotePrefix')}: ${sanitizeQuoteLabel(att.label || att.content || '')}`
-      : att.prefix
-        ? `@${att.prefix}:${att.label || att.ref}`
-        : `@${att.label || att.ref}`
+      : isSkill
+        ? att.label || att.ref
+        : att.prefix
+          ? `@${att.prefix}:${att.label || att.ref}`
+          : `@${att.label || att.ref}`
     : `${t('mention.quotePrefix')}: ${fallbackQuoteLabel ?? ''}`;
   const preview = att?.content
     ? sanitizeQuoteLabel(att.content, 120)
     : att?.ref || att?.label || fallbackQuoteLabel || '';
-  const title = isQuote ? t('mention.quoteChipTitle', { preview }) : preview;
+  const title = isSkill ? undefined : isQuote ? t('mention.quoteChipTitle', { preview }) : preview;
   const icon = att?.icon || iconForMentionKind(att?.kind ?? 'quote');
+
+  const chipRef = useRef<HTMLSpanElement>(null);
+  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const cancelClose = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setHoverRect(null);
+    }, 140);
+  }, [cancelClose]);
+
+  useEffect(() => () => cancelClose(), [cancelClose]);
+
+  const meta = att?.metadata as Record<string, unknown> | undefined;
+  const skillPath = typeof meta?.path === 'string' ? meta.path : undefined;
+  const skillDesc = typeof meta?.description === 'string' ? meta.description : undefined;
 
   return (
     <span
+      ref={isSkill ? chipRef : undefined}
       title={title}
+      onMouseEnter={
+        isSkill
+          ? () => {
+              cancelClose();
+              if (chipRef.current) setHoverRect(chipRef.current.getBoundingClientRect());
+            }
+          : undefined
+      }
+      onMouseLeave={isSkill ? scheduleClose : undefined}
       className={cx(
         'tobi-inline-chip tobi-inline-chip--prompt',
         isQuote && 'tobi-inline-chip--quote',
+        isSkill && 'tobi-inline-chip--skill',
       )}
     >
       <Icon name={icon} size={13} animated={false} className="tobi-inline-chip__icon" />
       <span className="tobi-inline-chip__label">{displayLabel}</span>
+      {isSkill && hoverRect && (
+        <SkillChipHoverCard
+          name={att?.label || att?.ref || displayLabel}
+          description={skillDesc}
+          skillPath={skillPath}
+          anchorRect={hoverRect}
+          client={client}
+          threadId={threadId}
+          onOpenFile={onOpenFile}
+          onClose={() => {
+            cancelClose();
+            setHoverRect(null);
+          }}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+        />
+      )}
     </span>
   );
 });
@@ -125,21 +191,28 @@ export const PromptBubble = memo(function PromptBubble({
   blockId,
   turnId,
   flightId,
+  client,
+  threadId,
   highlighted = false,
   onContextMenu,
   onRequestUndo,
+  onOpenFile,
 }: {
   text: string;
   attachments?: TurnAttachment[];
   blockId?: string;
   turnId?: string;
   flightId?: string;
+  client?: TobiRpcClient;
+  threadId?: string;
   highlighted?: boolean;
   onContextMenu?: (e: React.MouseEvent) => void;
   onRequestUndo?: (turnId: string) => void;
+  onOpenFile?: (path: string) => void;
 }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [flightPhase, setFlightPhase] = useState<'idle' | 'hidden' | 'revealing'>(() =>
     flightId && isFlightActive(flightId) ? 'hidden' : 'idle',
@@ -223,7 +296,15 @@ export const PromptBubble = memo(function PromptBubble({
       const attIdx = tokenToAttIdx.get(matchedStr);
       if (attIdx !== undefined) {
         matchedIndices.add(attIdx);
-        out.push(<PromptChip key={`c-${matchIdx}`} att={atts[attIdx]} />);
+        out.push(
+          <PromptChip
+            key={`c-${matchIdx}`}
+            att={atts[attIdx]}
+            client={client}
+            threadId={threadId}
+            onOpenFile={onOpenFile}
+          />,
+        );
       } else {
         const quoteLbl = match[1]?.trim() ?? '';
         const fuzzyIdx = atts.findIndex(
@@ -234,7 +315,15 @@ export const PromptBubble = memo(function PromptBubble({
         );
         if (fuzzyIdx >= 0) {
           matchedIndices.add(fuzzyIdx);
-          out.push(<PromptChip key={`c-${matchIdx}`} att={atts[fuzzyIdx]} />);
+          out.push(
+            <PromptChip
+              key={`c-${matchIdx}`}
+              att={atts[fuzzyIdx]}
+              client={client}
+              threadId={threadId}
+              onOpenFile={onOpenFile}
+            />,
+          );
         } else {
           out.push(<PromptChip key={`c-${matchIdx}`} fallbackQuoteLabel={quoteLbl} />);
         }
@@ -251,43 +340,136 @@ export const PromptBubble = memo(function PromptBubble({
       nodes: out,
       unmatched: atts.filter((_, idx) => !matchedIndices.has(idx)),
     };
-  }, [attachments, text]);
+  }, [attachments, client, onOpenFile, text, threadId]);
 
   const hasCopyableText = text.trim().length > 0;
+  const imageAtts = useMemo(
+    () => (attachments ?? EMPTY_ATTACHMENTS).filter((att) => att.kind === 'image'),
+    [attachments],
+  );
+  const chipAtts = useMemo(
+    () => unmatched.filter((att) => att.kind !== 'image'),
+    [unmatched],
+  );
+  const showTextBubble = hasCopyableText || chipAtts.length > 0;
+
+  const lightboxItems = useMemo<LightboxImageItem[]>(
+    () =>
+      imageAtts.map((att, idx) => {
+        const meta = att.metadata as Record<string, unknown> | undefined;
+        const previewSrc =
+          typeof meta?.preview_data_url === 'string' &&
+          meta.preview_data_url.startsWith('data:image/')
+            ? meta.preview_data_url
+            : undefined;
+        const dataUrl =
+          typeof meta?.data_url === 'string' && meta.data_url.startsWith('data:image/')
+            ? meta.data_url
+            : typeof att.content === 'string' && att.content.startsWith('data:image/')
+              ? att.content
+              : undefined;
+        return {
+          id: `${att.ref || idx}`,
+          label: att.label || 'image',
+          previewSrc: previewSrc || dataUrl,
+          fullSrc: dataUrl,
+          filePath: typeof meta?.path === 'string' ? meta.path : undefined,
+          mimeType: typeof meta?.mime_type === 'string' ? meta.mime_type : undefined,
+        };
+      }),
+    [imageAtts],
+  );
+
+  const flightStyleClass = cx(
+    !handledFlightRef.current && 'tobi-bubble-in',
+    flightPhase === 'hidden' && 'opacity-0',
+    flightPhase === 'revealing' && 'opacity-100 transition-opacity duration-100 ease-out',
+  );
 
   return (
     <div
       data-turn-block-id={blockId}
       data-turn-id={turnId}
       onContextMenu={onContextMenu}
-      className="group self-end first:mt-0 mt-2 flex max-w-[80%] min-w-0 flex-col items-end gap-1"
+      className="group self-end first:mt-0 mt-2 flex max-w-[80%] min-w-0 flex-col items-end gap-2"
     >
-      <div
-        ref={bubbleRef}
-        className={cx(
-          !handledFlightRef.current && 'tobi-bubble-in',
-          'w-full min-w-0 overflow-hidden rounded-xl border border-hairline/70 bg-surface-container px-4 py-3',
-          flightPhase === 'hidden' && 'opacity-0',
-          flightPhase === 'revealing' && 'opacity-100 transition-opacity duration-100 ease-out',
-          highlighted && 'ring-2 ring-status-running/45 transition-shadow duration-300',
-        )}
-      >
-        {unmatched.length > 0 && (
-          <div
-            aria-label={t('mention.attachmentsLabel')}
-            className="mb-2 flex flex-wrap items-center gap-1"
-          >
-            {unmatched.map((att, idx) => (
-              <PromptChip key={`${att.kind}:${att.ref}:${idx}`} att={att} />
-            ))}
-          </div>
-        )}
-        {hasCopyableText && (
-          <p className="font-body text-body-lg text-on-surface selectable whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
-            {nodes}
-          </p>
-        )}
-      </div>
+      {lightboxItems.length > 0 && (
+        <div
+          ref={!showTextBubble ? bubbleRef : undefined}
+          aria-label={t('mention.attachmentsLabel')}
+          className={cx(
+            'flex max-w-full flex-wrap justify-end gap-2',
+            !showTextBubble && flightStyleClass,
+          )}
+        >
+          {lightboxItems.map((img, idx) => {
+            const thumbSrc = img.previewSrc || img.fullSrc;
+            return (
+              <button
+                key={`${img.id}:${idx}`}
+                type="button"
+                aria-label={t('composer.imagePreview', { name: img.label })}
+                onClick={() => setLightboxIndex(idx)}
+                className="group/img relative h-24 w-24 shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-hairline bg-surface-container-lowest shadow-sm transition-colors hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                {thumbSrc ? (
+                  <img
+                    src={thumbSrc}
+                    alt={img.label}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-on-surface-variant">
+                    <Icon name="image" size={20} />
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {showTextBubble && (
+        <div
+          ref={bubbleRef}
+          className={cx(
+            flightStyleClass,
+            'w-full min-w-0 overflow-hidden rounded-xl border border-hairline/70 bg-surface-container px-4 py-3',
+            highlighted && 'ring-2 ring-status-running/45 transition-shadow duration-300',
+          )}
+        >
+          {chipAtts.length > 0 && (
+            <div
+              aria-label={t('mention.attachmentsLabel')}
+              className={cx('flex flex-wrap items-center gap-1', hasCopyableText && 'mb-2')}
+            >
+              {chipAtts.map((att, idx) => (
+                <PromptChip
+                  key={`${att.kind}:${att.ref}:${idx}`}
+                  att={att}
+                  client={client}
+                  threadId={threadId}
+                  onOpenFile={onOpenFile}
+                />
+              ))}
+            </div>
+          )}
+          {hasCopyableText && (
+            <p className="font-body text-body-lg text-on-surface selectable whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
+              {nodes}
+            </p>
+          )}
+        </div>
+      )}
+
+      <ImageLightbox
+        images={lightboxItems}
+        activeIndex={lightboxIndex}
+        onChangeIndex={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        client={client}
+        threadId={threadId}
+      />
 
       {(hasCopyableText || (turnId && onRequestUndo)) && (
         <div className="flex items-center gap-1 px-1 opacity-0 transition-opacity duration-state-change group-hover:opacity-100 group-focus-within:opacity-100 tobi-touch-visible">

@@ -249,6 +249,9 @@ class MentionResolveMethodsMixin:
                 header_lines.append("Related files: " + ", ".join(siblings))
             header_block = "\n".join(header_lines)
             meta = dict(match["metadata"])
+            desc = str(match.get("description") or "").strip()
+            if desc and "description" not in meta:
+                meta["description"] = desc
             meta["skill_dir"] = str(skill_dir)
             if siblings:
                 meta["sibling_files"] = siblings

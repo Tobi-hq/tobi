@@ -119,8 +119,11 @@ export const StreamBlockItem = memo(function StreamBlockItem({
           blockId={block.id}
           turnId={block.turnId}
           flightId={block.flightId}
+          client={client}
+          threadId={threadId}
           highlighted={highlighted}
           onRequestUndo={onRequestUndo}
+          onOpenFile={onOpenFile}
           onContextMenu={handlePromptMenu}
         />
       );

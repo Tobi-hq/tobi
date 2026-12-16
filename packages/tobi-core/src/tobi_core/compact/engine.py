@@ -457,11 +457,16 @@ class CompactContextEngine:
         total = 0
         for m in self.render():
             c = m.get("content", "")
-            total += (
-                len(str(c)) // 4
-                if not isinstance(c, list)
-                else sum(len(str(x.get("text", ""))) for x in c if isinstance(x, dict)) // 4
-            )
+            if not isinstance(c, list):
+                total += len(str(c)) // 4
+            else:
+                for x in c:
+                    if not isinstance(x, dict):
+                        continue
+                    if x.get("type") == "image":
+                        total += 1000
+                    else:
+                        total += len(str(x.get("text", ""))) // 4
         return total
 
 

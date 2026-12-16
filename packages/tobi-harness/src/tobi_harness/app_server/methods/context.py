@@ -42,14 +42,17 @@ class ContextMethodsMixin:
         question = str(params.get("question") or "").strip()
         raw_attachments = params.get("attachments")
         llm_prompt = question
+        image_blocks: list[dict[str, Any]] = []
         if raw_attachments is not None:
             if not isinstance(raw_attachments, list):
                 raise invalid_params("attachments must be a list of attachment objects")
             if raw_attachments:
-                _, att_block = await self._resolve_turn_attachments(st, raw_attachments)
+                _, att_block, image_blocks = await self._resolve_turn_attachments(
+                    st, raw_attachments
+                )
                 if att_block:
                     llm_prompt = f"{question}\n\n{att_block}" if question else att_block
-        if not llm_prompt.strip():
+        if not llm_prompt.strip() and not image_blocks:
             raise invalid_params("question or attachments is required")
 
         btw_id = str(params.get("btw_id") or "").strip() or f"btw_{uuid.uuid4().hex[:12]}"
@@ -153,7 +156,10 @@ class ContextMethodsMixin:
             workspace_root=st.workspace_root,
         )
 
-        ephemeral_turn_msgs: list[dict[str, Any]] = [{"role": "user", "content": llm_prompt}]
+        from ...runtime.agent_loop import build_user_message_content
+
+        user_content = build_user_message_content(llm_prompt, image_blocks)
+        ephemeral_turn_msgs: list[dict[str, Any]] = [{"role": "user", "content": user_content}]
         task = asyncio.current_task()
         btw_tasks = getattr(self, "_btw_tasks", None)
         if btw_tasks is not None and task is not None:

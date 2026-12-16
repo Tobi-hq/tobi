@@ -47,6 +47,29 @@ def _to_openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _serialize_openai_chat_content(content: Any) -> Any:
+    if not isinstance(content, list):
+        return content
+    parts: list[dict[str, Any]] = []
+    for blk in content:
+        if not isinstance(blk, dict):
+            parts.append({"type": "text", "text": str(blk)})
+            continue
+        btype = blk.get("type")
+        b64_data = blk.get("base64")
+        if btype == "image" and b64_data:
+            mime = str(blk.get("mime_type") or "image/png")
+            parts.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{mime};base64,{b64_data}"},
+                }
+            )
+        else:
+            parts.append(dict(blk))
+    return parts
+
+
 def build_openai_chat_payload(req: ProviderRequest) -> dict[str, Any]:
     model = req.model[7:] if req.model.startswith("openai/") else req.model
     msgs: list[dict[str, Any]] = []
@@ -58,6 +81,8 @@ def build_openai_chat_payload(req: ProviderRequest) -> dict[str, Any]:
             for k in ("role", "content", "tool_calls", "tool_call_id", "name", "reasoning_content")
             if k in m
         }
+        if "content" in clean:
+            clean["content"] = _serialize_openai_chat_content(clean["content"])
         msgs.append(clean)
     if req.prefill_text:
         msgs.append({"role": "assistant", "content": req.prefill_text})

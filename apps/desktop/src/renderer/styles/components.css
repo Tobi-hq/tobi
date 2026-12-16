@@ -208,6 +208,20 @@ code {
   color: var(--on-tertiary-container);
 }
 
+.tobi-inline-chip--skill {
+  background: var(--surface-container-low);
+  border-color: var(--outline-variant);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .tobi-inline-chip--skill:hover {
+    border-color: var(--outline);
+    background: var(--surface-container);
+  }
+}
+
 .tobi-inline-chip__icon {
   display: inline-flex;
   align-items: center;

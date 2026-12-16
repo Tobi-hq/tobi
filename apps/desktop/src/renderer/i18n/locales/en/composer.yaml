@@ -65,6 +65,25 @@ composer.effortMax: Max
 composer.planMode: Plan
 composer.planModeOnHint: Plan Mode ON (read-only planning until approved)
 composer.planModeOffHint: Enable Plan Mode (read-only planning before editing)
+composer.removeImage: Remove image {name}
+composer.imageTooLarge: "Image exceeds 10 MB limit: {name}"
+composer.imageUnsupported: "Unsupported image format: {name}"
+composer.imageLimitReached: Up to 6 images can be attached per message.
+composer.imageReadFailed: "Failed to read pasted image: {name}"
+composer.openSkillFile: Open SKILL.md
+composer.slashGroupCommands: Commands
+composer.slashGroupSkills: Skills
+composer.slashSkillBadge: Skill
+composer.imagePreview: "Preview image {name}"
+composer.closePreview: Close preview
+composer.prevImage: Previous image
+composer.nextImage: Next image
+composer.copyImage: Copy image
+composer.copiedImage: Image copied
+composer.downloadImage: Download image
+composer.zoomIn: Zoom in
+composer.zoomOut: Zoom out
+composer.resetZoom: Reset zoom
 
 # ---- mention (32) ----
 mention.hint: ↑↓ navigate · Enter select · Backspace back · Esc close
@@ -89,6 +108,7 @@ mention.kind.archive_step: Step
 mention.kind.plugin: Plugin
 mention.kind.plugin_item: Plugin
 mention.kind.quote: Quote
+mention.kind.image: Image
 mention.quotePrefix: Quote
 mention.quoteChipTitle: "Quoted excerpt: {preview}"
 mention.loading: Searching mentions…

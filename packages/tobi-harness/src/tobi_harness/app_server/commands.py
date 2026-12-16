@@ -51,6 +51,13 @@ def core_commands() -> list[dict[str, Any]]:
         _cmd("btw", "Ephemeral KV-warm side-channel query.", category="context"),
         _cmd("export", "Export canonical transcript + telemetry.", category="inspection"),
         _cmd("plan", "Toggle plan-mode structured planning.", category="model"),
+        _cmd(
+            "grill-me",
+            "Relentless interactive interview to stress-test a plan or design.",
+            aliases=["grill"],
+            category="model",
+            scope="global",
+        ),
         _cmd("model", "Update active model / profile.", category="model"),
         _cmd("effort", "Adjust reasoning effort.", category="model"),
         _cmd("fast", "Toggle fast-tier profile.", category="model"),
@@ -64,7 +71,9 @@ def core_commands() -> list[dict[str, Any]]:
             scope="global",
         ),
         _cmd("config", "Read or update persistent configuration.", category="settings"),
-        _cmd("init", "Generate starter AGENTS.md / .tobi/rules/ templates.", category="settings"),
+        _cmd(
+            "init", "Generate or refine repository AGENTS.md.", category="settings", scope="global"
+        ),
         _cmd("memory", "Inspect or edit AGENTS.md / rules / memory.", category="settings"),
         _cmd("mcp", "List/toggle MCP servers.", category="extensions", scope="global"),
         _cmd(
@@ -102,7 +111,12 @@ def core_commands() -> list[dict[str, Any]]:
         ),
         _cmd("hooks", "Inspect registered middleware hooks.", category="extensions"),
         _cmd("diff", "Show current workspace diff.", category="inspection"),
-        _cmd("review", "Structured code review over working tree diff.", category="inspection"),
+        _cmd(
+            "review",
+            "Structured code review over working tree diff.",
+            category="inspection",
+            scope="global",
+        ),
         _cmd(
             "cost",
             "Complete token accounting + USD spend.",

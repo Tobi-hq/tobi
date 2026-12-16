@@ -38,6 +38,27 @@ class CommandCoreMethodsMixin:
                     "plugin_id": pc.get("plugin_id"),
                 }
             )
+        ws = self._resolve_command_workspace(params)
+        for sk in self._mention_discover_skills(ws):
+            meta = sk.get("metadata") if isinstance(sk.get("metadata"), dict) else {}
+            if meta.get("user_invocable", True) is False:
+                continue
+            sname = str(sk.get("label") or "").strip()
+            if not sname or sname in seen:
+                continue
+            seen.add(sname)
+            skill_path = str(meta.get("path") or "").strip()
+            entry: dict[str, Any] = {
+                "name": sname,
+                "aliases": [],
+                "args_schema": {"type": "object", "properties": {}},
+                "description": str(sk.get("description") or f"Run {sname} skill"),
+                "scope": "global",
+                "category": "skill",
+            }
+            if skill_path:
+                entry["skill_path"] = skill_path
+            cmds.append(entry)
         return {"commands": cmds}
 
     async def _rpc_command_execute(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -76,6 +97,28 @@ class CommandCoreMethodsMixin:
                     thread_id=tid,
                     workspace_root=ws,
                 )
+        ws = self._resolve_command_workspace(params)
+        needle = name.lower()
+        for sk in self._mention_discover_skills(ws):
+            meta = sk.get("metadata") if isinstance(sk.get("metadata"), dict) else {}
+            if meta.get("user_invocable", True) is False:
+                continue
+            sname = str(sk.get("label") or "").strip()
+            sref = str(sk.get("ref") or "").strip()
+            if not sname or (sname.lower() != needle and sref.lower() != needle):
+                continue
+            from ...prompts import render_command_prompt
+
+            args = str(params.get("args") or "").strip()
+            user_args_block = f"\n\nUser request:\n{args}" if args else ""
+            prompt = render_command_prompt(
+                "cmd_skill_invoke",
+                skill_name=sname,
+                skill_path=str(meta.get("path") or ""),
+                user_args_block=user_args_block,
+            )
+            disp = f"/{sname} {args}".strip()
+            return {"kind": "prompt", "prompt": prompt, "display_prompt": disp, "output": disp}
         raise invalid_params(f"unknown command: {name}")
 
     def _cmd_status(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -329,23 +372,48 @@ class CommandCoreMethodsMixin:
             "ephemeral": True,
         }
 
+    def _resolve_command_workspace(self, params: dict[str, Any]) -> str:
+        raw_ws = str(params.get("workspace_root") or "").strip()
+        if raw_ws:
+            return raw_ws
+        tid = params.get("thread_id")
+        if tid:
+            threads = getattr(self, "threads", {})
+            st = threads.get(str(tid)) if isinstance(threads, dict) else None
+            if st is not None and getattr(st, "workspace_root", None):
+                return str(st.workspace_root)
+        return str(self.default_workspace or "")
+
     def _cmd_init(self, params: dict[str, Any]) -> dict[str, Any]:
-        st = self._require_thread(params["thread_id"])
+        ws = self._resolve_command_workspace(params)
         from ...prompts import render_command_prompt
 
-        prompt = render_command_prompt("cmd_init", workspace_root=st.workspace_root)
-        return {"kind": "prompt", "prompt": prompt, "display_prompt": "/init", "output": "/init"}
+        args = str(params.get("args") or "").strip()
+        extra_instructions = f"\n\nAdditional user guidance: {args}" if args else ""
+        prompt = render_command_prompt(
+            "cmd_init", workspace_root=ws, extra_instructions=extra_instructions
+        )
+        disp = f"/init {args}".strip()
+        return {"kind": "prompt", "prompt": prompt, "display_prompt": disp, "output": disp}
 
     def _cmd_review(self, params: dict[str, Any]) -> dict[str, Any]:
-        st = self._require_thread(params["thread_id"])
+        ws = self._resolve_command_workspace(params)
         from ...prompts import render_command_prompt
 
         args = str(params.get("args") or "").strip()
         scope_clause = f" (scope: {args})" if args else ""
-        prompt = render_command_prompt(
-            "cmd_review", workspace_root=st.workspace_root, scope_clause=scope_clause
-        )
+        prompt = render_command_prompt("cmd_review", workspace_root=ws, scope_clause=scope_clause)
         disp = f"/review {args}".strip()
+        return {"kind": "prompt", "prompt": prompt, "display_prompt": disp, "output": disp}
+
+    def _cmd_grill_me(self, params: dict[str, Any]) -> dict[str, Any]:
+        ws = self._resolve_command_workspace(params)
+        from ...prompts import render_command_prompt
+
+        args = str(params.get("args") or "").strip()
+        topic_clause = f" focusing on: {args}" if args else ""
+        prompt = render_command_prompt("cmd_grill_me", workspace_root=ws, topic_clause=topic_clause)
+        disp = f"/grill-me {args}".strip()
         return {"kind": "prompt", "prompt": prompt, "display_prompt": disp, "output": disp}
 
     async def _cmd_automations(self, params: dict[str, Any]) -> dict[str, Any]:

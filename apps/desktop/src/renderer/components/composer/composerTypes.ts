@@ -60,6 +60,7 @@ export interface ComposerProps {
   workspaceRoot?: string | null;
   onOpenBrowser?: () => void;
   onOpenPlugins?: () => void;
+  onOpenFile?: (path: string) => void;
   statusHudViews?: PluginUiViewDescriptor[];
   slotEntries?: PluginUiViewDescriptor[];
   slotConflicts?: SlotConflict[];

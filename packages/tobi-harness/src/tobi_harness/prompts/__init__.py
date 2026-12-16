@@ -60,10 +60,15 @@ def render_memory_prompt(*, project_memory_dir: str, global_memory_dir: str) -> 
     ).strip()
 
 
+class _DefaultEmpty(dict[str, str]):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
 def render_command_prompt(name: str, **kwargs: str) -> str:
-    """Render a command prompt template (``cmd_init`` / ``cmd_review``)."""
+    """Render a command prompt template (``cmd_init`` / ``cmd_review`` / ``cmd_grill_me``)."""
     tpl = load_prompt(name)
-    return tpl.format(**kwargs).strip()
+    return tpl.format_map(_DefaultEmpty(**kwargs)).strip()
 
 
 __all__ = [

@@ -78,6 +78,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
   isCollapsed,
   onToggle,
   activeThreadId,
+  openThreadSet,
   pinnedThreadSet,
   unreadSet,
   menuOpenThreadId,
@@ -98,6 +99,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
   isCollapsed: boolean;
   onToggle: () => void;
   activeThreadId: string | null;
+  openThreadSet?: Set<string>;
   pinnedThreadSet: Set<string>;
   unreadSet: Set<string>;
   menuOpenThreadId: string | null;
@@ -321,6 +323,9 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
                 key={th.thread_id}
                 thread={th}
                 active={th.thread_id === activeThreadId}
+                openInSplit={Boolean(
+                  openThreadSet?.has(th.thread_id) && th.thread_id !== activeThreadId,
+                )}
                 pinned={pinnedThreadSet.has(th.thread_id)}
                 unread={unreadSet.has(th.thread_id)}
                 menuOpen={menuOpenThreadId === th.thread_id}

@@ -6,12 +6,14 @@ import { memo, useEffect, useState } from 'react';
 import type { ThreadSummary } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { Delta, Icon, OverflowTooltip, Tooltip, cx } from '../ui';
+import { TOBI_THREAD_DRAG_MIME } from '../app/useSplitPanes';
 import type { ThreadMeta } from '../LeftRail';
 import { relativeTime } from './railHelpers';
 
 export interface ThreadRowProps {
   thread: ThreadSummary;
   active: boolean;
+  openInSplit?: boolean;
   pinned: boolean;
   unread: boolean;
   menuOpen: boolean;
@@ -28,6 +30,7 @@ export interface ThreadRowProps {
 export const ThreadRow = memo(function ThreadRow({
   thread,
   active,
+  openInSplit = false,
   pinned,
   unread,
   menuOpen,
@@ -73,6 +76,15 @@ export const ThreadRow = memo(function ThreadRow({
 
   return (
     <div
+      draggable={!editing}
+      onDragStart={(e) => {
+        if (editing) return;
+        e.dataTransfer.setData(
+          TOBI_THREAD_DRAG_MIME,
+          JSON.stringify({ threadId: thread.thread_id, title: thread.title || '' }),
+        );
+        e.dataTransfer.effectAllowed = 'copyMove';
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -82,11 +94,19 @@ export const ThreadRow = memo(function ThreadRow({
         'group relative flex h-8 items-center justify-between gap-1 rounded-md px-2 transition-colors duration-state-change ease-state-change',
         active
           ? 'bg-surface-container text-on-surface'
-          : menuOpen
-            ? 'bg-surface-container text-on-surface'
-            : 'text-on-surface hover:bg-surface-container',
+          : openInSplit
+            ? 'bg-surface-container/60 text-on-surface'
+            : menuOpen
+              ? 'bg-surface-container text-on-surface'
+              : 'text-on-surface hover:bg-surface-container',
       )}
     >
+      {openInSplit && !active && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 left-0 w-0.5 rounded-full bg-primary/60"
+        />
+      )}
       <button
         type="button"
         onClick={onSelect}

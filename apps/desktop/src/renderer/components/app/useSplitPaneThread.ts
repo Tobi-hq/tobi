@@ -1,0 +1,495 @@
+/**
+ * Self-contained controller hook for a secondary split conversation pane.
+ *
+ * Isolates its own `StreamStore`, event subscription, telemetry, prompt draft,
+ * tier/model/effort controls, and turn/slash actions so two live conversations
+ * stream and execute concurrently without colliding.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TobiRpcClient } from '../../../rpc/client';
+import type {
+  CommandDescriptor,
+  CommandExecuteResult,
+  Effort,
+  PendingApproval,
+  Telemetry,
+  Thread,
+  ThreadEventParams,
+  TurnAttachment,
+} from '../../../rpc/protocol';
+import { useI18n } from '../../i18n';
+import {
+  appendOptimisticPrompt,
+  createStreamStore,
+  rollbackOptimisticPrompt,
+  useStreamShell,
+} from '../../state/stream';
+import { executeSlashCommand, resolveSlashCommand, type LocalCommandContext } from '../CommandPalette';
+import { policiesToTier, tierToPolicies, type ExecEnv, type SecurityTier } from '../Composer';
+import type { InspectorTabRequest } from '../Inspector';
+import { cancelMessageFlight, claimPendingFlight, nextOptimisticClientKey, useFeedback } from '../ui';
+import { seedStreamFromAttach } from './seedStream';
+
+export interface UseSplitPaneThreadParams {
+  client: TobiRpcClient;
+  threadId: string;
+  serverReloadSeq: number;
+  allCommands: CommandDescriptor[];
+  isThreadOpenElsewhere: (tid: string, exclude: 'primary' | 'secondary') => boolean;
+  onSelectThread: (threadId: string) => void;
+  onThreadLoaded: (thread: Thread | null) => void;
+  onPendingApprovalChange: (approval: PendingApproval | null) => void;
+  openInspectorTab: (kind: InspectorTabRequest['kind'], prefill?: string, filePath?: string, autoSubmit?: boolean) => void;
+  refreshRecentThreads: () => Promise<void>;
+  refreshExtensions: () => Promise<void>;
+  onServerReloadNeeded: () => void;
+  onDiffRefreshNeeded: () => void;
+  onTasksRefreshNeeded: () => void;
+}
+
+/** Attach and manage live RPC state for a single secondary split thread pane. */
+export function useSplitPaneThread({
+  client,
+  threadId,
+  serverReloadSeq,
+  allCommands,
+  isThreadOpenElsewhere,
+  onSelectThread,
+  onThreadLoaded,
+  onPendingApprovalChange,
+  openInspectorTab,
+  refreshRecentThreads,
+  refreshExtensions,
+  onServerReloadNeeded,
+  onDiffRefreshNeeded,
+  onTasksRefreshNeeded,
+}: UseSplitPaneThreadParams) {
+  const { t } = useI18n();
+  const { toast } = useFeedback();
+
+  const streamStore = useMemo(() => createStreamStore(), []);
+  const shell = useStreamShell(streamStore);
+
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
+  const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const [prompt, setPrompt] = useState('');
+  const [composerError, setComposerError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+  const [tier, setTier] = useState<SecurityTier>('workspace-auto');
+  const [env, setEnv] = useState<ExecEnv>('local');
+  const [reasoningEffort, setReasoningEffort] = useState<Effort | 'default'>('default');
+  const [planMode, setPlanMode] = useState(false);
+  const [pendingQuote, setPendingQuote] = useState<{ nonce: number; text: string } | null>(null);
+  const [composerFocusSeq, setComposerFocusSeq] = useState(0);
+
+  const isThreadOpenElsewhereRef = useRef(isThreadOpenElsewhere);
+  isThreadOpenElsewhereRef.current = isThreadOpenElsewhere;
+
+  const loadThread = useCallback(async () => {
+    const attached = await client.attachThread(threadId, 0);
+    const { threadSnap, seeded, latestTelemetry } = seedStreamFromAttach(attached);
+    client.advanceSeq(threadSnap.thread_id, seeded.headSeq);
+    streamStore.setState(seeded);
+    setThread(threadSnap);
+    setTelemetry(latestTelemetry);
+    setTier(policiesToTier(threadSnap.sandbox_policy, threadSnap.approval_policy));
+    setReasoningEffort(threadSnap.reasoning_effort ?? 'default');
+    setPlanMode(Boolean(threadSnap.plan_mode));
+    setComposerError(null);
+    onThreadLoaded(threadSnap);
+  }, [client, onThreadLoaded, streamStore, threadId]);
+
+  useEffect(() => {
+    let active = true;
+    void loadThread().catch((e) => {
+      if (!active) return;
+      setComposerError(e instanceof Error ? e.message : String(e));
+    });
+    return () => {
+      active = false;
+      streamStore.destroy();
+      if (!isThreadOpenElsewhereRef.current(threadId, 'secondary')) {
+        void client.call('thread.detach', { thread_id: threadId }).catch(() => undefined);
+      }
+    };
+  }, [client, loadThread, serverReloadSeq, streamStore, threadId]);
+
+  useEffect(() => {
+    const unsub = client.onThreadEventBatch((events) => {
+      const matching: ThreadEventParams[] = [];
+      for (let i = 0; i < events.length; i += 1) {
+        if (events[i].thread_id === threadId) matching.push(events[i]);
+      }
+      if (matching.length === 0) return;
+
+      streamStore.enqueueEvents(matching);
+      for (const evt of matching) {
+        if (evt.event === 'item.delta') continue;
+        const p = evt.payload as Record<string, unknown>;
+        if (evt.event === 'item.completed' || evt.event === 'item.started') {
+          const rawItem = (p.item as Record<string, unknown> | undefined) ?? p;
+          if (rawItem.kind === 'telemetry' && rawItem.telemetry) {
+            setTelemetry(rawItem.telemetry as Telemetry);
+          }
+        } else if (evt.event === 'thread.renamed' && typeof p.title === 'string') {
+          const nextTitle = p.title;
+          setThread((prev) => (prev ? { ...prev, title: nextTitle } : prev));
+        } else if (evt.event === 'thread.configured') {
+          const settings = p.settings as Record<string, unknown> | undefined;
+          if (settings && typeof settings.plan_mode === 'boolean') {
+            setPlanMode(settings.plan_mode);
+            setThread((prev) => (prev ? { ...prev, plan_mode: settings.plan_mode as boolean } : prev));
+          }
+        } else if (evt.event === 'plan.mode_changed' && typeof p.plan_mode === 'boolean') {
+          const pm = p.plan_mode;
+          setPlanMode(pm);
+          setThread((prev) => (prev ? { ...prev, plan_mode: pm } : prev));
+        } else if (
+          evt.event === 'turn.completed' ||
+          evt.event === 'turn.cancelled' ||
+          evt.event === 'turn.failed' ||
+          evt.event === 'error'
+        ) {
+          onDiffRefreshNeeded();
+          onTasksRefreshNeeded();
+          void refreshRecentThreads();
+        } else if (evt.event === 'turn.started') {
+          void refreshRecentThreads();
+        }
+      }
+    });
+    return unsub;
+  }, [
+    client,
+    onDiffRefreshNeeded,
+    onTasksRefreshNeeded,
+    refreshRecentThreads,
+    streamStore,
+    threadId,
+  ]);
+
+  const firstApproval = useMemo(
+    () => Object.values(shell.pendingApprovals)[0] ?? null,
+    [shell.pendingApprovals],
+  );
+
+  useEffect(() => {
+    onPendingApprovalChange(firstApproval);
+  }, [firstApproval, onPendingApprovalChange]);
+
+  const localCommands: LocalCommandContext = useMemo(
+    () => ({
+      openHelp: () =>
+        setBanner(
+          'Desktop slash menu: /compact /btw /review /init /memory /plan /reload /export (plus plugin commands).',
+        ),
+    }),
+    [],
+  );
+
+  const handleCommandResult = useCallback(
+    (text: string, res?: CommandExecuteResult, command?: string) => {
+      if (text.includes('\n') || text.length > 140) {
+        const cmdName = command ?? 'command';
+        streamStore.setState((prev) => ({
+          ...prev,
+          rows: [
+            ...prev.rows,
+            {
+              type: 'command_output',
+              command: cmdName,
+              text,
+              data: res,
+              id: `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            },
+          ],
+        }));
+        return;
+      }
+      toast(text, { tone: 'info' });
+    },
+    [streamStore, toast],
+  );
+
+  const runSlashCommand = useCallback(
+    async (rawInput: string) => {
+      const parsed = resolveSlashCommand(rawInput, allCommands);
+      if (parsed?.name === 'btw') {
+        openInspectorTab('btw', parsed.args.trim() || undefined, undefined, Boolean(parsed.args.trim()));
+        return;
+      }
+      await executeSlashCommand({
+        rawInput,
+        catalog: allCommands,
+        client,
+        threadId,
+        workspaceRoot: thread?.workspace_root ?? null,
+        local: localCommands,
+        onResult: handleCommandResult,
+        onPrompt: async (expandedPrompt, meta) => {
+          if (meta?.planMode !== undefined) setPlanMode(meta.planMode);
+          await client.call('turn.start', {
+            thread_id: threadId,
+            prompt: expandedPrompt,
+            ...(meta?.displayPrompt ? { display_prompt: meta.displayPrompt } : {}),
+            ...(meta?.planMode !== undefined ? { plan_mode: meta.planMode } : {}),
+          });
+        },
+        onSwitchThread: async (nextTid) => {
+          await refreshRecentThreads();
+          onSelectThread(nextTid);
+        },
+        onUiAction: (action) => {
+          if (action.type === 'open_tab') openInspectorTab(action.tab);
+        },
+        onAfterExecute: (cmd) => {
+          if (cmd === 'reload' || cmd === 'reload-plugins') {
+            onServerReloadNeeded();
+            void refreshExtensions();
+          }
+        },
+        requiresThreadMessage: t('composer.slashNeedsThread'),
+        formatApplyHint: (hint) => t('stream.reloadApplyHint', { hint }),
+      });
+    },
+    [
+      allCommands,
+      client,
+      handleCommandResult,
+      localCommands,
+      onSelectThread,
+      onServerReloadNeeded,
+      openInspectorTab,
+      refreshExtensions,
+      refreshRecentThreads,
+      t,
+      thread?.workspace_root,
+      threadId,
+    ],
+  );
+
+  const sendTurn = useCallback(
+    async (raw?: string, attachments?: TurnAttachment[]) => {
+      const text = (raw ?? prompt).trim();
+      const hasAtts = Boolean(attachments && attachments.length > 0);
+      if (!text && !hasAtts) return;
+      if (text.startsWith('/')) {
+        setPrompt('');
+        await runSlashCommand(text);
+        return;
+      }
+      const flightId = claimPendingFlight();
+      const clientKey = nextOptimisticClientKey();
+      setPrompt('');
+      setComposerError(null);
+      streamStore.setState((prev) =>
+        appendOptimisticPrompt(prev, {
+          clientKey,
+          text,
+          attachments: hasAtts ? attachments : undefined,
+          flightId: flightId ?? undefined,
+        }),
+      );
+      try {
+        await client.call('turn.start', {
+          thread_id: threadId,
+          prompt: text,
+          ...(hasAtts ? { attachments } : {}),
+        });
+      } catch (e) {
+        cancelMessageFlight(flightId);
+        streamStore.setState((prev) => rollbackOptimisticPrompt(prev, clientKey));
+        setPrompt(text);
+        setComposerError(`turn.start failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [client, prompt, runSlashCommand, streamStore, threadId],
+  );
+
+  const cancelTurn = useCallback(async () => {
+    try {
+      await client.call('turn.cancel', { thread_id: threadId });
+    } catch (e) {
+      setComposerError(`turn.cancel failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, [client, threadId]);
+
+  const changeTier = useCallback(
+    async (next: SecurityTier) => {
+      const prevTier = tier;
+      setTier(next);
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: threadId,
+          ...tierToPolicies(next),
+        });
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                sandbox_policy: updated.sandbox_policy ?? prev.sandbox_policy,
+                approval_policy: updated.approval_policy ?? prev.approval_policy,
+              }
+            : prev,
+        );
+      } catch (e) {
+        setTier(prevTier);
+        setComposerError(`Security tier unchanged: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [client, threadId, tier],
+  );
+
+  const selectModel = useCallback(
+    async (provName: string | undefined, modelName: string) => {
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: threadId,
+          provider: provName,
+          model: modelName,
+        });
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                provider: updated.provider ?? provName,
+                model: updated.model ?? modelName,
+              }
+            : prev,
+        );
+      } catch (e) {
+        setComposerError(`Model switch failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [client, threadId],
+  );
+
+  const selectReasoningEffort = useCallback(
+    async (next: Effort | 'default') => {
+      const prevEff = reasoningEffort;
+      setReasoningEffort(next);
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: threadId,
+          reasoning_effort: next,
+        });
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                reasoning_effort: updated.reasoning_effort ?? (next === 'default' ? null : next),
+              }
+            : prev,
+        );
+      } catch (e) {
+        setReasoningEffort(prevEff);
+        setComposerError(`Reasoning effort unchanged: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [client, reasoningEffort, threadId],
+  );
+
+  const togglePlanMode = useCallback(async () => {
+    const next = !planMode;
+    setPlanMode(next);
+    try {
+      const updated = await client.call('thread.configure', {
+        thread_id: threadId,
+        plan_mode: next,
+      });
+      const resolved = Boolean(updated.plan_mode ?? next);
+      setPlanMode(resolved);
+      setThread((prev) => (prev ? { ...prev, plan_mode: resolved } : prev));
+    } catch (e) {
+      setPlanMode(!next);
+      setComposerError(`Plan mode unchanged: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, [client, planMode, threadId]);
+
+  const onPin = useCallback(
+    async (segmentId: string, pinned: boolean) => {
+      await client.call('context.pin', { thread_id: threadId, segment_id: segmentId, pinned });
+    },
+    [client, threadId],
+  );
+
+  const onRenameTitle = useCallback(
+    async (nextTitle: string) => {
+      await client.call('thread.rename', { thread_id: threadId, title: nextTitle });
+      setThread((prev) => (prev ? { ...prev, title: nextTitle } : prev));
+      void refreshRecentThreads();
+    },
+    [client, refreshRecentThreads, threadId],
+  );
+
+  const onFork = useCallback(
+    async (mode: 'current' | 'worktree', fromTurnId?: string) => {
+      const res = await client.call('thread.fork', {
+        thread_id: threadId,
+        mode,
+        ...(fromTurnId ? { from_turn_id: fromTurnId } : {}),
+      });
+      await refreshRecentThreads();
+      if (res?.thread_id) onSelectThread(res.thread_id);
+    },
+    [client, onSelectThread, refreshRecentThreads, threadId],
+  );
+
+  const quoteIntoPrompt = useCallback((quotedText: string) => {
+    const clean = quotedText.trim();
+    if (!clean) return;
+    setPendingQuote((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, text: clean }));
+    setComposerFocusSeq((n) => n + 1);
+  }, []);
+
+  const dismissCommandOutput = useCallback(
+    (id: string) => {
+      streamStore.setState((prev) => ({
+        ...prev,
+        rows: prev.rows.filter((r) => !(r.type === 'command_output' && r.id === id)),
+      }));
+    },
+    [streamStore],
+  );
+
+  const running =
+    shell.activeTurn !== null
+      ? shell.activeTurn.status === 'running'
+      : Boolean(thread?.active_turn && thread.active_turn.status === 'running');
+
+  return {
+    streamStore,
+    shell,
+    thread,
+    telemetry,
+    telemetryOpen,
+    setTelemetryOpen,
+    prompt,
+    setPrompt,
+    composerError,
+    setComposerError,
+    banner,
+    setBanner,
+    tier,
+    env,
+    setEnv,
+    reasoningEffort,
+    planMode,
+    pendingQuote,
+    composerFocusSeq,
+    running,
+    sendTurn,
+    cancelTurn,
+    changeTier,
+    selectModel,
+    selectReasoningEffort,
+    togglePlanMode,
+    onPin,
+    onRenameTitle,
+    onFork,
+    quoteIntoPrompt,
+    runSlashCommand,
+    dismissCommandOutput,
+  };
+}

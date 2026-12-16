@@ -3,7 +3,7 @@
  * selector popover, security tier & execution environment selector, live
  * KV/TPS badges, and slash command autocomplete.
  */
-import { memo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type {
   CommandDescriptor,
   PluginUiViewDescriptor,
@@ -23,6 +23,8 @@ import { ComposerAddCtxPopover } from './composer/ComposerAddCtxPopover';
 import { ComposerModelPopover } from './composer/ComposerModelPopover';
 import { ComposerRightControls } from './composer/ComposerRightControls';
 import { ComposerSlashPopover } from './composer/ComposerSlashPopover';
+import { ImageLightbox, type LightboxImageItem } from './composer/ImageLightbox';
+import { extractClipboardImages } from './composer/imagePaste';
 import { useComposerActions } from './composer/useComposerActions';
 import { useComposerModels } from './composer/useComposerModels';
 import { useComposerState } from './composer/useComposerState';
@@ -88,6 +90,7 @@ export const Composer = memo(function Composer({
   workspaceRoot,
   onOpenBrowser,
   onOpenPlugins,
+  onOpenFile,
   statusHudViews,
   slotEntries = EMPTY_SLOTS,
   slotConflicts = EMPTY_CONFLICTS,
@@ -99,6 +102,7 @@ export const Composer = memo(function Composer({
   compact = false,
 }: ComposerProps) {
   const { t } = useI18n();
+  const [previewImageIdx, setPreviewImageIdx] = useState<number | null>(null);
   const st = useComposerState({
     value,
     focusTrigger,
@@ -129,11 +133,14 @@ export const Composer = memo(function Composer({
     hasActiveThread,
     attachments: st.attachments,
     setAttachments: st.setAttachments,
+    pendingImages: st.pendingImages,
+    setPendingImages: st.setPendingImages,
     slashDismissed: st.slashDismissed,
     setSlashDismissed: st.setSlashDismissed,
     slashIndex: st.slashIndex,
     setSlashIndex: st.setSlashIndex,
     slashQuery: st.slashQuery,
+    slashAtStart: st.slashAtStart,
     mentionDismissed: st.mentionDismissed,
     setMentionDismissed: st.setMentionDismissed,
     setMentionDrill: st.setMentionDrill,
@@ -151,7 +158,35 @@ export const Composer = memo(function Composer({
     onRunSlashCommand,
   });
 
-  const canSend = (value.trim().length > 0 || st.attachments.length > 0) && !disabled;
+  const pendingLightboxItems = useMemo<LightboxImageItem[]>(
+    () =>
+      st.pendingImages.map((img, idx) => {
+        const meta = img.metadata as Record<string, unknown> | undefined;
+        const previewSrc =
+          typeof meta?.preview_data_url === 'string' &&
+          meta.preview_data_url.startsWith('data:image/')
+            ? meta.preview_data_url
+            : undefined;
+        const dataUrl =
+          typeof meta?.data_url === 'string' && meta.data_url.startsWith('data:image/')
+            ? meta.data_url
+            : typeof img.content === 'string' && img.content.startsWith('data:image/')
+              ? img.content
+              : undefined;
+        return {
+          id: img.ref || String(idx),
+          label: img.label || 'image',
+          previewSrc: previewSrc || dataUrl,
+          fullSrc: dataUrl,
+          mimeType: typeof meta?.mime_type === 'string' ? meta.mime_type : undefined,
+        };
+      }),
+    [st.pendingImages],
+  );
+
+  const canSend =
+    (value.trim().length > 0 || st.attachments.length > 0 || st.pendingImages.length > 0) &&
+    !disabled;
   const activeTier = TIERS.find((item) => item.value === tier) ?? TIERS[1];
   const activeEnv = ENVS.find((item) => item.value === env) ?? ENVS[0];
   const activeModelLabel = models.activeModelId
@@ -217,12 +252,78 @@ export const Composer = memo(function Composer({
       />
 
       <div
+        onDragOver={(e) => {
+          if (disabled) return;
+          if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+            e.preventDefault();
+            st.setIsDragOverImages(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            st.setIsDragOverImages(false);
+          }
+        }}
+        onDrop={(e) => {
+          st.setIsDragOverImages(false);
+          if (disabled) return;
+          const images = extractClipboardImages(e.dataTransfer);
+          if (images.length > 0) {
+            e.preventDefault();
+            void actions.handleAddImages(images);
+          }
+        }}
         className={cx(
           'relative rounded-xl border border-outline-variant bg-surface-container-lowest px-inset-md pt-inset-sm pb-inset-xs',
           'flex flex-col gap-rel-related shadow-composer transition-colors duration-state-change ease-state-change',
-          'focus-within:border-outline',
+          st.isDragOverImages ? 'border-primary ring-2 ring-primary/20' : 'focus-within:border-outline',
         )}
       >
+        {st.pendingImages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {st.pendingImages.map((img, idx) => {
+              const item = pendingLightboxItems[idx];
+              const previewSrc = item?.previewSrc || item?.fullSrc;
+              const imgLabel = img.label || 'image';
+              return (
+                <div
+                  key={img.ref}
+                  className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-hairline bg-surface-container transition-colors hover:border-outline"
+                >
+                  <button
+                    type="button"
+                    aria-label={t('composer.imagePreview', { name: imgLabel })}
+                    onClick={() => setPreviewImageIdx(idx)}
+                    className="h-full w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    {previewSrc ? (
+                      <img
+                        src={previewSrc}
+                        alt={imgLabel}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-on-surface-variant">
+                        <Icon name="image" size={18} />
+                      </div>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t('composer.removeImage', { name: imgLabel })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      actions.handleRemoveImage(img.ref);
+                    }}
+                    className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface-container-lowest/90 text-on-surface shadow-sm transition-opacity hover:bg-surface-container focus:opacity-100"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
         <InlineComposerEditor
           ref={st.editorRef}
           value={value}
@@ -232,8 +333,12 @@ export const Composer = memo(function Composer({
           className={rows >= 3 ? '[&_.tobi-inline-editor]:min-h-[76px]' : undefined}
           onChange={onChange}
           onAttachmentsChange={st.setAttachments}
+          onPasteImages={(files) => void actions.handleAddImages(files)}
           onMentionMatchChange={st.setMentionMatch}
-          onSlashQueryChange={st.setSlashQuery}
+          onSlashMatchChange={st.setSlashMatch}
+          client={client}
+          threadId={threadId}
+          onOpenFile={onOpenFile}
           onSubmit={actions.submitComposer}
           onSpecialKeyDown={actions.handleSpecialKeyDown}
         />
@@ -408,6 +513,15 @@ export const Composer = memo(function Composer({
       </div>
 
       {error && <p className="mt-rel-tight font-body text-body-sm text-error">{error}</p>}
+
+      <ImageLightbox
+        images={pendingLightboxItems}
+        activeIndex={previewImageIdx}
+        onChangeIndex={setPreviewImageIdx}
+        onClose={() => setPreviewImageIdx(null)}
+        client={client}
+        threadId={threadId ?? undefined}
+      />
     </div>
   );
 });

@@ -126,6 +126,12 @@ export const ThreadView = memo(function ThreadView({
   onOpenPlanDoc,
   onOpenFile,
   showWindowControls = true,
+  isSplitPane = false,
+  isFocusedPane = true,
+  onSplitRight,
+  onSplitDown,
+  onReplaceWithNew,
+  onClosePane,
   slotEntries = [],
   slotConflicts = [],
   activity,
@@ -171,6 +177,7 @@ export const ThreadView = memo(function ThreadView({
     onOpenCommands,
     onOpenBrowser,
     onOpenPlugins,
+    onOpenFile,
     onOpenTelemetry,
     telemetryOpen,
     onCloseTelemetry,
@@ -193,7 +200,7 @@ export const ThreadView = memo(function ThreadView({
   };
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-surface-container-lowest">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-container-lowest">
       <ThreadHeader
         project={project}
         title={title}
@@ -213,6 +220,12 @@ export const ThreadView = memo(function ThreadView({
         threadTitlesById={threadTitlesById}
         inspectorOpen={inspectorOpen}
         showWindowControls={showWindowControls}
+        isSplitPane={isSplitPane}
+        isFocusedPane={isFocusedPane}
+        onSplitRight={onSplitRight}
+        onSplitDown={onSplitDown}
+        onReplaceWithNew={onReplaceWithNew}
+        onClosePane={onClosePane}
         onSelectRunningThread={onSelectRunningThread}
         onStopRunningThread={onStopRunningThread}
         onOpenSubagent={onOpenSubagent}

@@ -29,6 +29,7 @@ import type { PlanDocument } from '../inspector/FilesPanes';
 import type { NavView } from '../LeftRail';
 import type { WorkspaceOption } from '../NewConversationView';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
+import type { useSplitPanes } from './useSplitPanes';
 
 export interface AppMainContentProps {
   view: NavView;
@@ -147,5 +148,8 @@ export interface AppMainContentProps {
   selectedSandboxBackend: string | undefined;
   setSelectedSandboxBackend: Dispatch<SetStateAction<string | undefined>>;
   sandboxEnforcement?: SandboxEnforcementInfo | null;
+  managedProjects: ProjectSummary[];
+  goNewConversation: (recordHistory?: boolean, targetWorkspaceRoot?: string, projectId?: string) => void;
+  split: ReturnType<typeof useSplitPanes>;
   onOpenAutomationSettings?: () => void;
 }

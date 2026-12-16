@@ -86,6 +86,7 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
   onTogglePinThread,
   onTogglePinProject,
   onToggleUnread,
+  onOpenInSplit,
   onFork,
   onArchive,
   onDelete,
@@ -99,20 +100,24 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
   onTogglePinThread: () => void;
   onTogglePinProject: () => void;
   onToggleUnread: () => void;
+  onOpenInSplit?: (direction: 'horizontal' | 'vertical') => void;
   onFork: (mode: 'current' | 'worktree') => void;
   onArchive: () => void;
   onDelete: () => void;
 }) {
   const { t } = useI18n();
   const rootRef = useRef<HTMLDivElement>(null);
+  const splitSubmenu = useSafeSubmenu();
   const copySubmenu = useSafeSubmenu();
   const forkSubmenu = useSafeSubmenu();
 
   const onSiblingEnter = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    splitSubmenu.onSiblingEnter(e);
     copySubmenu.onSiblingEnter(e);
     forkSubmenu.onSiblingEnter(e);
   };
   const onSiblingMove = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    splitSubmenu.onSiblingMove(e);
     copySubmenu.onSiblingMove(e);
     forkSubmenu.onSiblingMove(e);
   };
@@ -202,15 +207,73 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
 
       <div className="my-1 border-t border-hairline" />
 
+      {onOpenInSplit && (
+        <div
+          ref={splitSubmenu.triggerProps.ref}
+          className="relative"
+          onMouseEnter={(e) => {
+            copySubmenu.onSiblingEnter(e);
+            forkSubmenu.onSiblingEnter(e);
+            splitSubmenu.triggerProps.onMouseEnter(e);
+          }}
+          onMouseMove={(e) => {
+            copySubmenu.onSiblingMove(e);
+            forkSubmenu.onSiblingMove(e);
+            splitSubmenu.triggerProps.onMouseMove(e);
+          }}
+          onMouseLeave={splitSubmenu.triggerProps.onMouseLeave}
+        >
+          <ContextMenuItem
+            icon="split_view"
+            label={t('threadMenu.openInSplit')}
+            hasSubmenu
+            active={splitSubmenu.open}
+            onKeyDown={(e) => splitSubmenu.onTriggerKeyDown(e, subOnLeft)}
+            onClick={() => {
+              copySubmenu.cancelAll();
+              forkSubmenu.cancelAll();
+              splitSubmenu.setOpen((cur) => !cur);
+            }}
+          />
+          {splitSubmenu.rendered && (
+            <div className={cx('app-no-drag absolute -top-1 z-[95]', subBridgeClass)}>
+              <div
+                {...splitSubmenu.submenuProps}
+                role="menu"
+                onKeyDown={(e) => splitSubmenu.onSubmenuKeyDown(e, subOnLeft)}
+                style={subAnimStyle}
+                className={cx(
+                  'w-52 rounded-lg border border-hairline bg-surface-container-lowest p-1 shadow-popover',
+                  splitSubmenu.closing ? 'tobi-submenu-out' : 'tobi-submenu-in',
+                )}
+              >
+                <ContextMenuItem
+                  icon="split_right"
+                  label={t('threadMenu.splitRight')}
+                  onClick={() => onOpenInSplit('horizontal')}
+                />
+                <ContextMenuItem
+                  icon="split_down"
+                  label={t('threadMenu.splitDown')}
+                  onClick={() => onOpenInSplit('vertical')}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Copy submenu */}
       <div
         ref={copySubmenu.triggerProps.ref}
         className="relative"
         onMouseEnter={(e) => {
+          splitSubmenu.onSiblingEnter(e);
           forkSubmenu.onSiblingEnter(e);
           copySubmenu.triggerProps.onMouseEnter(e);
         }}
         onMouseMove={(e) => {
+          splitSubmenu.onSiblingMove(e);
           forkSubmenu.onSiblingMove(e);
           copySubmenu.triggerProps.onMouseMove(e);
         }}
@@ -223,6 +286,7 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
           active={copySubmenu.open}
           onKeyDown={(e) => copySubmenu.onTriggerKeyDown(e, subOnLeft)}
           onClick={() => {
+            splitSubmenu.cancelAll();
             forkSubmenu.cancelAll();
             copySubmenu.setOpen((cur) => !cur);
           }}
@@ -264,10 +328,12 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
         ref={forkSubmenu.triggerProps.ref}
         className="relative"
         onMouseEnter={(e) => {
+          splitSubmenu.onSiblingEnter(e);
           copySubmenu.onSiblingEnter(e);
           forkSubmenu.triggerProps.onMouseEnter(e);
         }}
         onMouseMove={(e) => {
+          splitSubmenu.onSiblingMove(e);
           copySubmenu.onSiblingMove(e);
           forkSubmenu.triggerProps.onMouseMove(e);
         }}
@@ -280,6 +346,7 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
           active={forkSubmenu.open}
           onKeyDown={(e) => forkSubmenu.onTriggerKeyDown(e, subOnLeft)}
           onClick={() => {
+            splitSubmenu.cancelAll();
             copySubmenu.cancelAll();
             forkSubmenu.setOpen((cur) => !cur);
           }}

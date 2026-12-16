@@ -79,6 +79,7 @@ export interface UseAppWorkspaceParams {
   setEnv: Dispatch<SetStateAction<ExecEnv>>;
   refreshRecentThreads: () => Promise<void>;
   refreshProjects: () => Promise<void>;
+  isThreadOpenInSplit?: (tid: string) => boolean;
 }
 
 /** Manage thread opening/creation, history navigation, and workspace actions. */
@@ -130,6 +131,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
     setEnv,
     refreshRecentThreads,
     refreshProjects,
+    isThreadOpenInSplit,
   } = params;
 
   const { toast, notify } = useFeedback();
@@ -147,13 +149,13 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
 
   const detachCurrentThread = useCallback(async () => {
     const prevId = activeThreadIdRef.current;
-    if (!prevId) return;
+    if (!prevId || isThreadOpenInSplit?.(prevId)) return;
     try {
       await client.call('thread.detach', { thread_id: prevId });
     } catch {
       /* ignore detach failures */
     }
-  }, [activeThreadIdRef, client]);
+  }, [activeThreadIdRef, client, isThreadOpenInSplit]);
 
   const refreshBackgroundCount = useCallback(
     async (tid?: string | null) => {

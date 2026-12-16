@@ -10,6 +10,11 @@ export interface ActiveMentionMatch {
   query: string;
 }
 
+export interface ActiveSlashMatch {
+  query: string;
+  atStart: boolean;
+}
+
 export interface SavedMentionSpan {
   node: Text;
   startOffset: number;
@@ -34,6 +39,8 @@ export function iconForMentionKind(kind?: MentionKind): string {
       return 'extension';
     case 'quote':
       return 'format_quote';
+    case 'image':
+      return 'image';
     case 'plugin_item':
     default:
       return 'alternate_email';
@@ -200,8 +207,11 @@ export function buildChipDomElement(
   chip.className = cx(
     'tobi-inline-chip',
     att.kind === 'quote' && 'tobi-inline-chip--quote',
+    att.kind === 'skill' && 'tobi-inline-chip--skill',
   );
-  chip.title = att.kind === 'quote' ? quoteTitle : att.ref || displayLabel;
+  if (att.kind !== 'skill') {
+    chip.title = att.kind === 'quote' ? quoteTitle : att.ref || displayLabel;
+  }
 
   const icon = createInlineChipIconSvg(
     att.icon || iconForMentionKind(att.kind),
@@ -215,6 +225,8 @@ export function buildChipDomElement(
   labelSpan.className = 'tobi-inline-chip__label';
   if (att.kind === 'quote') {
     labelSpan.textContent = `${quotePrefixLabel}: ${sanitizeQuoteLabel(displayLabel || att.content || '')}`;
+  } else if (att.kind === 'skill') {
+    labelSpan.textContent = displayLabel;
   } else if (att.prefix) {
     labelSpan.textContent = `@${att.prefix}:${displayLabel}`;
   } else {

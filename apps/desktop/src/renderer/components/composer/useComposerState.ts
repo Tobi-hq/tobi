@@ -4,7 +4,11 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TurnAttachment } from '../../../rpc/protocol';
-import type { ActiveMentionMatch, InlineComposerEditorHandle } from '../InlineComposerEditor';
+import type {
+  ActiveMentionMatch,
+  ActiveSlashMatch,
+  InlineComposerEditorHandle,
+} from '../InlineComposerEditor';
 import type { MentionDrillState, MentionPaletteHandle } from '../MentionPalette';
 import { useDismiss } from '../ui';
 import { useAnchoredPopover } from './usePopoverPosition';
@@ -37,8 +41,12 @@ export function useComposerState({
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [mentionDrill, setMentionDrill] = useState<MentionDrillState | null>(null);
   const [mentionMatch, setMentionMatch] = useState<ActiveMentionMatch | null>(null);
-  const [slashQuery, setSlashQuery] = useState<string | null>(null);
+  const [slashMatch, setSlashMatch] = useState<ActiveSlashMatch | null>(null);
+  const slashQuery = slashMatch?.query ?? null;
+  const slashAtStart = slashMatch?.atStart ?? true;
   const [attachments, setAttachments] = useState<TurnAttachment[]>([]);
+  const [pendingImages, setPendingImages] = useState<TurnAttachment[]>([]);
+  const [isDragOverImages, setIsDragOverImages] = useState(false);
   const [addCtxOpen, setAddCtxOpen] = useState(false);
   const [addCtxMode, setAddCtxMode] = useState<'root' | 'files' | 'folders'>('root');
   const [addCtxQuery, setAddCtxQuery] = useState('');
@@ -128,9 +136,15 @@ export function useComposerState({
     mentionMatch,
     setMentionMatch,
     slashQuery,
-    setSlashQuery,
+    slashAtStart,
+    slashMatch,
+    setSlashMatch,
     attachments,
     setAttachments,
+    pendingImages,
+    setPendingImages,
+    isDragOverImages,
+    setIsDragOverImages,
     addCtxOpen,
     setAddCtxOpen,
     addCtxMode,

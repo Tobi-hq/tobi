@@ -35,6 +35,7 @@ _SRC_PATHS = (
 _ADD_DATA = (
     ("packages/tobi-core/src/tobi_core/compact/prompt.md", "tobi_core/compact"),
     ("packages/tobi-harness/src/tobi_harness/prompts", "tobi_harness/prompts"),
+    ("packages/tobi-harness/src/tobi_harness/builtin_skills", "tobi_harness/builtin_skills"),
     ("packages/tobi-cli/src/tobi_cli/man", "tobi_cli/man"),
 )
 
@@ -71,6 +72,14 @@ _REQUIRED_BUNDLED_FILES = (
     "tobi_harness/prompts/env.md",
     "tobi_harness/prompts/memory.md",
     "tobi_harness/prompts/tool_memory.md",
+    "tobi_harness/prompts/cmd_init.md",
+    "tobi_harness/prompts/cmd_review.md",
+    "tobi_harness/prompts/cmd_grill_me.md",
+    "tobi_harness/prompts/cmd_skill_invoke.md",
+    "tobi_harness/prompts/skills_index_header.md",
+    "tobi_harness/prompts/continuation_truncated.md",
+    "tobi_harness/prompts/wrapup_max_steps.md",
+    "tobi_harness/builtin_skills/tobi-plugin-dev/SKILL.md",
     "tobi_core/compact/prompt.md",
     "tobi_cli/man/help.md",
 )

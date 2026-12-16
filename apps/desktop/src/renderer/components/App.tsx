@@ -29,6 +29,7 @@ export function App() {
     queue,
     agents,
     derived,
+    split,
     pluginRailViews,
     statusText,
     restartBackend,
@@ -111,6 +112,24 @@ export function App() {
 
   const canGoBack = s.navHistory.index > 0;
   const canGoForward = s.navHistory.index < s.navHistory.items.length - 1;
+  const openThreadIds = [
+    s.thread?.thread_id,
+    split.secondaryPane?.threadId,
+  ].filter((id): id is string => Boolean(id));
+  const effectivePending = s.pending ?? split.secondaryPendingApproval;
+  const primaryActiveThreadId =
+    (!(
+      s.thread?.parent_thread_id &&
+      !s.thread?.subagent_meta &&
+      s.archivedThreads.includes(s.thread.parent_thread_id)
+    ) &&
+      s.thread?.parent_thread_id) ||
+    s.thread?.thread_id ||
+    null;
+  const railActiveThreadId =
+    split.focusedPane === 'secondary' && split.secondaryPane?.threadId
+      ? split.secondaryPane.threadId
+      : primaryActiveThreadId;
   const railControls = s.railCollapsed ? (
     <CollapsedRailBar
       onToggleCollapse={() => s.setRailCollapsed(false)}
@@ -134,20 +153,21 @@ export function App() {
           }
           s.setView(v);
         }}
-        onNewConversation={() => workspace.goNewConversation()}
+        onNewConversation={() => {
+          if (split.secondaryPane && split.focusedPane === 'secondary') {
+            split.setSecondaryThreadId(
+              null,
+              derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined,
+            );
+          } else {
+            workspace.goNewConversation();
+          }
+        }}
         threads={derived.visibleThreads}
         workspaces={derived.visibleWorkspaces}
         managedProjects={s.managedProjects}
-        activeThreadId={
-          (!(
-            s.thread?.parent_thread_id &&
-            !s.thread?.subagent_meta &&
-            s.archivedThreads.includes(s.thread.parent_thread_id)
-          ) &&
-            s.thread?.parent_thread_id) ||
-          s.thread?.thread_id ||
-          null
-        }
+        activeThreadId={railActiveThreadId}
+        openThreadIds={openThreadIds}
         appVersion={APP_VERSION}
         onZoom={bootstrap.handleZoom}
         onCheckUpdates={bootstrap.handleCheckUpdates}
@@ -155,7 +175,24 @@ export function App() {
         pinnedProjects={s.pinnedProjects}
         unreadThreadIds={s.unreadThreads}
         archivedThreads={derived.archivedThreadItems}
-        onSelectThread={(id) => void workspace.resumeThread(id)}
+        onSelectThread={(id) => {
+          if (id === s.thread?.thread_id) {
+            s.setView('conversation');
+            split.setFocusedPane('primary');
+            return;
+          }
+          if (split.secondaryPane && id === split.secondaryPane.threadId) {
+            s.setView('conversation');
+            split.setFocusedPane('secondary');
+            return;
+          }
+          if (split.secondaryPane && split.focusedPane === 'secondary') {
+            split.setSecondaryThreadId(id);
+            return;
+          }
+          void workspace.resumeThread(id);
+        }}
+        onOpenThreadInSplit={(id, dir) => split.openInSplit(id, dir)}
         onNewConversationInProject={(wsRoot, projId) => workspace.goNewConversation(true, wsRoot, projId)}
         onOpenProjectSettings={workspace.openProjectSettings}
         onRemoveProject={workspace.removeProjectFromSidebar}
@@ -305,6 +342,9 @@ export function App() {
         selectedSandboxBackend={s.selectedSandboxBackend}
         setSelectedSandboxBackend={s.setSelectedSandboxBackend}
         sandboxEnforcement={s.sandboxEnforcement}
+        managedProjects={s.managedProjects}
+        goNewConversation={workspace.goNewConversation}
+        split={split}
         onOpenAutomationSettings={() => {
           s.setSettingsScope('user');
           s.setSettingsProjectKey(null);
@@ -317,9 +357,13 @@ export function App() {
         client={s.client}
         slotEntries={s.slotEntries}
         slotConflicts={s.slotConflicts}
-        thread={s.thread}
+        thread={
+          split.focusedPane === 'secondary' && split.secondaryThread
+            ? split.secondaryThread
+            : s.thread
+        }
         activity={derived.activity}
-        pending={s.pending}
+        pending={effectivePending}
         paletteOpen={s.paletteOpen}
         paletteScope={s.paletteScope}
         setPaletteOpen={s.setPaletteOpen}

@@ -290,3 +290,50 @@ export function mimeForImagePath(filePath: string): string | null {
   if (dot < 0) return null;
   return IMAGE_MIME_MAP[clean.slice(dot)] ?? null;
 }
+
+/** Parse leading YAML frontmatter (`--- ... ---`) into display entries + remaining Markdown body. */
+export function extractYamlFrontmatter(raw: string): {
+  entries: Array<{ key: string; value: string }>;
+  body: string;
+} {
+  const clean = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const m = /^---\n([\s\S]*?)\n---(?:\n+|$)/.exec(clean);
+  if (!m) return { entries: [], body: raw };
+
+  const yamlBlock = m[1];
+  const entries: Array<{ key: string; value: string }> = [];
+  let curKey = '';
+  let curLines: string[] = [];
+
+  const flush = () => {
+    if (!curKey) return;
+    const joined = curLines.join(' ').trim().replace(/^["']|["']$/g, '');
+    if (joined) entries.push({ key: curKey, value: joined });
+    curKey = '';
+    curLines = [];
+  };
+
+  for (const line of yamlBlock.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (/^\s+/.test(line) && curKey) {
+      curLines.push(trimmed);
+      continue;
+    }
+    const kv = /^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/.exec(line);
+    if (kv) {
+      flush();
+      curKey = kv[1].trim();
+      const rhs = kv[2].trim();
+      if (rhs && rhs !== '|' && rhs !== '>') {
+        curLines.push(rhs);
+      }
+    } else if (curKey) {
+      curLines.push(trimmed);
+    }
+  }
+  flush();
+
+  if (entries.length === 0) return { entries: [], body: raw };
+  return { entries, body: clean.slice(m[0].length) };
+}

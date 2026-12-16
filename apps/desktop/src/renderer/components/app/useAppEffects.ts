@@ -21,6 +21,7 @@ export interface UseAppEffectsParams {
   client: TobiRpcClient;
   streamStore: StreamStore;
   activeThreadIdRef: MutableRefObject<string | null>;
+  visibleThreadIdsRef?: MutableRefObject<Set<string>>;
   openThreadRef: MutableRefObject<(threadId: string, sinceSeq?: number | null, recordHistory?: boolean) => Promise<void>>;
   thread: Thread | null;
   transportStatus: TransportStatus;
@@ -54,6 +55,7 @@ export function useAppEffects({
   client,
   streamStore,
   activeThreadIdRef,
+  visibleThreadIdsRef,
   openThreadRef,
   thread,
   transportStatus,
@@ -208,7 +210,9 @@ export function useAppEffects({
       for (let i = 0; i < events.length; i += 1) {
         const evt = events[i];
         if (evt.thread_id !== activeTid) {
-          handleBackgroundEvent(evt);
+          if (!visibleThreadIdsRef?.current.has(evt.thread_id)) {
+            handleBackgroundEvent(evt);
+          }
         } else {
           activeBatch.push(evt);
         }

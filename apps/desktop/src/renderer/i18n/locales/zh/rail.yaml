@@ -46,6 +46,16 @@ thread.backgroundTasksCount: "{count} 个后台任务"
 thread.backToParent: 返回父会话
 thread.needsApproval: 等待审批
 thread.noActivity: 暂无会话记录，在下方输入指令开始。
+thread.split: 分屏
+thread.splitRight: 向右拆分
+thread.splitDown: 向下拆分
+thread.replaceWithNew: 替换为新会话
+thread.closePane: 关闭分屏
+thread.dropSplitLeft: 拖放至左侧分屏
+thread.dropSplitRight: 拖放至右侧分屏
+thread.dropSplitTop: 拖放至上方分屏
+thread.dropSplitDown: 拖放至下方分屏
+thread.dropReplace: 拖放以替换当前会话
 
 # ---- threadMenu (21) ----
 threadMenu.rename: 重命名
@@ -62,6 +72,9 @@ threadMenu.copyPath: 复制项目路径
 threadMenu.fork: 派生会话
 threadMenu.forkCurrent: 在当前目录派生
 threadMenu.forkWorktree: 在新建 Worktree 中派生
+threadMenu.openInSplit: 分屏打开
+threadMenu.splitRight: 向右拆分
+threadMenu.splitDown: 向下拆分
 threadMenu.archive: 归档
 threadMenu.unarchive: 取消归档
 threadMenu.archivedSection: 已归档 ({count})

@@ -2,7 +2,7 @@
  * Root controller hook composing bootstrap, workspace, effects, actions,
  * queue, agents, derived state, commands, and keybindings for `App.tsx`.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CliPathStatus } from '../../../rpc/client';
 import { useI18n } from '../../i18n';
 import type { PlanDocument } from '../inspector/FilesPanes';
@@ -20,6 +20,7 @@ import { useAppKeybindings } from './useAppKeybindings';
 import { useAppQueue } from './useAppQueue';
 import { useAppShellState } from './useAppShellState';
 import { useAppWorkspace } from './useAppWorkspace';
+import { useSplitPanes } from './useSplitPanes';
 
 /** Wire all desktop application hooks and expose the unified controller state. */
 export function useAppController() {
@@ -27,6 +28,8 @@ export function useAppController() {
   const { setLocale, t } = useI18n();
   const { toast } = useFeedback();
   const [cliPathStatus, setCliPathStatus] = useState<CliPathStatus | null>(null);
+  const visibleThreadIdsRef = useRef<Set<string>>(new Set());
+  const secondaryThreadIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -169,12 +172,30 @@ export function useAppController() {
     setEnv: s.setEnv,
     refreshRecentThreads: bootstrap.refreshRecentThreads,
     refreshProjects: bootstrap.refreshProjects,
+    isThreadOpenInSplit: (tid) => secondaryThreadIdRef.current === tid,
   });
+
+  const split = useSplitPanes({
+    primaryThreadId: s.thread?.thread_id ?? null,
+    setView: s.setView,
+    openPrimaryThread: workspace.openThread,
+    goNewConversation: workspace.goNewConversation,
+    onSecondaryThreadIdSync: (tid) => {
+      secondaryThreadIdRef.current = tid;
+    },
+  });
+
+  secondaryThreadIdRef.current = split.secondaryPane?.threadId ?? null;
+  const nextVisible = new Set<string>();
+  if (s.thread?.thread_id) nextVisible.add(s.thread.thread_id);
+  if (split.secondaryPane?.threadId) nextVisible.add(split.secondaryPane.threadId);
+  visibleThreadIdsRef.current = nextVisible;
 
   const { restartBackend } = useAppEffects({
     client: s.client,
     streamStore: s.streamStore,
     activeThreadIdRef: s.activeThreadIdRef,
+    visibleThreadIdsRef,
     openThreadRef: s.openThreadRef,
     thread: s.thread,
     transportStatus: s.transportStatus,
@@ -449,6 +470,8 @@ export function useAppController() {
     togglePinThread: actions.togglePinThread,
     archiveThread: actions.archiveThread,
     handleZoom: bootstrap.handleZoom,
+    onSplitRight: () => split.splitRight(derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined),
+    onSplitDown: () => split.splitDown(derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined),
   });
 
   return {
@@ -459,6 +482,7 @@ export function useAppController() {
     queue,
     agents,
     derived,
+    split,
     pluginRailViews,
     statusText,
     restartBackend,

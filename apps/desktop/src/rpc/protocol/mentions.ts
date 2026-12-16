@@ -12,7 +12,8 @@ export type MentionKind =
   | 'archive_step'
   | 'plugin'
   | 'plugin_item'
-  | 'quote';
+  | 'quote'
+  | 'image';
 
 export type MentionScope =
   | 'all'

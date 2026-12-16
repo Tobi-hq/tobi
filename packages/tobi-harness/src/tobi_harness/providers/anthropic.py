@@ -63,12 +63,30 @@ def _to_anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+_ANTHROPIC_IMAGE_SOURCE_TYPE = "base64"
+
+
 def _normalize_anthropic_blocks(content: Any) -> list[dict[str, Any]]:
     if isinstance(content, list):
-        return [
-            dict(item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
-            for item in content
-        ]
+        blocks: list[dict[str, Any]] = []
+        for item in content:
+            if not isinstance(item, dict):
+                blocks.append({"type": "text", "text": str(item)})
+            elif item.get("type") == "image" and "source" not in item and item.get("base64"):
+                b64_data = str(item.get("base64") or "")
+                blocks.append(
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": _ANTHROPIC_IMAGE_SOURCE_TYPE,
+                            "media_type": str(item.get("mime_type") or "image/png"),
+                            "data": b64_data,
+                        },
+                    }
+                )
+            else:
+                blocks.append(dict(item))
+        return blocks
     text = str(content or "")
     return [{"type": "text", "text": text}] if text else []
 
@@ -146,7 +164,7 @@ def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any
             continue
         content = m.get("content")
         if isinstance(content, list):
-            _append_anthropic_message(out, "user", [dict(x) for x in content])
+            _append_anthropic_message(out, "user", _normalize_anthropic_blocks(content))
         else:
             _append_anthropic_message(out, "user", str(content or ""))
     return out

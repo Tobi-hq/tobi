@@ -65,6 +65,25 @@ composer.effortMax: 极高
 composer.planMode: 规划
 composer.planModeOnHint: 规划模式已开启（只读分析，待批准后再修改）
 composer.planModeOffHint: 开启规划模式（先只读制定计划并审批，再修改代码）
+composer.removeImage: 移除图片 {name}
+composer.imageTooLarge: 图片超过 10 MB 限制：{name}
+composer.imageUnsupported: 不支持的图片格式：{name}
+composer.imageLimitReached: 单条消息最多附加 6 张图片。
+composer.imageReadFailed: 读取粘贴图片失败：{name}
+composer.openSkillFile: 打开 SKILL.md
+composer.slashGroupCommands: 命令
+composer.slashGroupSkills: 技能
+composer.slashSkillBadge: 技能
+composer.imagePreview: 查看大图 {name}
+composer.closePreview: 关闭预览
+composer.prevImage: 上一张
+composer.nextImage: 下一张
+composer.copyImage: 复制图片
+composer.copiedImage: 已复制图片
+composer.downloadImage: 下载图片
+composer.zoomIn: 放大
+composer.zoomOut: 缩小
+composer.resetZoom: 重置缩放
 
 # ---- mention (32) ----
 mention.hint: ↑↓ 选择 · Enter 确认 · Backspace 返回 · Esc 关闭
@@ -89,6 +108,7 @@ mention.kind.archive_step: 步骤
 mention.kind.plugin: 插件
 mention.kind.plugin_item: 插件条目
 mention.kind.quote: 引用
+mention.kind.image: 图片
 mention.quotePrefix: 引用
 mention.quoteChipTitle: 引用片段：{preview}
 mention.loading: 正在搜索上下文…

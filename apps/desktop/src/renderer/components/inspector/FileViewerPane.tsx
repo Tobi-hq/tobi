@@ -25,6 +25,7 @@ import {
 } from '../ui';
 import {
   extractRelativeImagePaths,
+  extractYamlFrontmatter,
   mimeForImagePath,
   normalizeMarkdownDocument,
   resolveRelativeWorkspacePath,
@@ -115,9 +116,10 @@ export const FileViewerPane = memo(function FileViewerPane({
     return () => obs.disconnect();
   }, []);
 
-  const normalizedMd = useMemo(() => {
-    if (!markdownDoc || !fileData) return '';
-    return normalizeMarkdownDocument(fileData.content, isDark);
+  const { frontmatter, normalizedMd } = useMemo(() => {
+    if (!markdownDoc || !fileData) return { frontmatter: [], normalizedMd: '' };
+    const { entries, body } = extractYamlFrontmatter(fileData.content);
+    return { frontmatter: entries, normalizedMd: normalizeMarkdownDocument(body, isDark) };
   }, [fileData, isDark, markdownDoc]);
 
   useEffect(() => {
@@ -257,7 +259,7 @@ export const FileViewerPane = memo(function FileViewerPane({
     <div
       role="tabpanel"
       aria-label={title}
-      className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-container-lowest"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface-container-low px-gutter-md py-2">
         <OverflowTooltip
@@ -274,7 +276,7 @@ export const FileViewerPane = memo(function FileViewerPane({
           }
           className="min-w-[96px] flex-1 font-code text-code-sm text-on-surface"
         />
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {markdownDoc && fileData && (
             <Segmented
               size="sm"
@@ -314,6 +316,16 @@ export const FileViewerPane = memo(function FileViewerPane({
       <DelayedSkeleton loading={loading && !fileData} rows={10} variant="code" />
       {fileData && viewMode === 'preview' && markdownDoc && (
         <div className="tobi-scroll-stable min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          {frontmatter.length > 0 && (
+            <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-b border-hairline pb-3 font-body text-body-sm">
+              {frontmatter.map((item) => (
+                <div key={item.key} className="contents">
+                  <dt className="font-code text-code-sm text-on-surface-variant">{item.key}</dt>
+                  <dd className="min-w-0 break-words text-on-surface">{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           <AssistantMessage
             text={previewMd}
             streaming={false}

@@ -16,10 +16,16 @@ import {
 } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { CommandDescriptor, FsEntry, TurnAttachment } from '../../../rpc/protocol';
+import { useI18n } from '../../i18n';
 import { COMMAND_ARG_HINT, filterDesktopSlashCommands } from '../CommandPalette';
 import type { ActiveMentionMatch, InlineComposerEditorHandle } from '../InlineComposerEditor';
 import type { MentionDrillState, MentionPaletteHandle } from '../MentionPalette';
-import { launchMessageFlight } from '../ui';
+import { launchMessageFlight, useFeedback } from '../ui';
+import {
+  ImageValidationError,
+  MAX_PENDING_IMAGES,
+  fileToImageAttachment,
+} from './imagePaste';
 
 export interface UseComposerActionsParams {
   client?: TobiRpcClient;
@@ -32,11 +38,14 @@ export interface UseComposerActionsParams {
   hasActiveThread: boolean;
   attachments: TurnAttachment[];
   setAttachments: Dispatch<SetStateAction<TurnAttachment[]>>;
+  pendingImages: TurnAttachment[];
+  setPendingImages: Dispatch<SetStateAction<TurnAttachment[]>>;
   slashDismissed: boolean;
   setSlashDismissed: Dispatch<SetStateAction<boolean>>;
   slashIndex: number;
   setSlashIndex: Dispatch<SetStateAction<number>>;
   slashQuery: string | null;
+  slashAtStart: boolean;
   mentionDismissed: boolean;
   setMentionDismissed: Dispatch<SetStateAction<boolean>>;
   setMentionDrill: Dispatch<SetStateAction<MentionDrillState | null>>;
@@ -66,11 +75,14 @@ export function useComposerActions({
   hasActiveThread,
   attachments,
   setAttachments,
+  pendingImages,
+  setPendingImages,
   slashDismissed,
   setSlashDismissed,
   slashIndex,
   setSlashIndex,
   slashQuery,
+  slashAtStart,
   mentionDismissed,
   setMentionDismissed,
   setMentionDrill,
@@ -87,6 +99,8 @@ export function useComposerActions({
   onQueueMessage,
   onRunSlashCommand,
 }: UseComposerActionsParams) {
+  const { t } = useI18n();
+  const { toast } = useFeedback();
   const [ctxEntries, setCtxEntries] = useState<FsEntry[]>([]);
   const [ctxLoading, setCtxLoading] = useState(false);
   const [ctxError, setCtxError] = useState<string | null>(null);
@@ -132,7 +146,44 @@ export function useComposerActions({
   }, [ctxScopeKey]);
 
   const visibleCommands = useMemo(() => filterDesktopSlashCommands(commands), [commands]);
-  const slashOpen = !disabled && !slashDismissed && visibleCommands.length > 0 && slashQuery !== null;
+  const filteredCommands = useMemo(() => {
+    if (disabled || slashDismissed || slashQuery === null) return [];
+    const pool = slashAtStart
+      ? visibleCommands
+      : visibleCommands.filter((c) => c.category === 'skill');
+    const q = slashQuery.toLowerCase();
+    const matches = !q
+      ? pool
+      : pool.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.aliases.some((a) => a.toLowerCase().includes(q)) ||
+            c.description.toLowerCase().includes(q),
+        );
+    return [...matches].sort((a, b) => {
+      const aSkill = a.category === 'skill';
+      const bSkill = b.category === 'skill';
+      if (aSkill !== bSkill) return aSkill ? 1 : -1;
+      if (!hasActiveThread && a.scope !== b.scope) {
+        return a.scope === 'global' ? -1 : 1;
+      }
+      if (q) {
+        const aPrefix =
+          a.name.toLowerCase().startsWith(q) ||
+          a.aliases.some((al) => al.toLowerCase().startsWith(q));
+        const bPrefix =
+          b.name.toLowerCase().startsWith(q) ||
+          b.aliases.some((al) => al.toLowerCase().startsWith(q));
+        if (aPrefix !== bPrefix) return aPrefix ? -1 : 1;
+      }
+      return 0;
+    });
+  }, [disabled, hasActiveThread, slashAtStart, slashDismissed, slashQuery, visibleCommands]);
+  const slashOpen =
+    !disabled &&
+    !slashDismissed &&
+    slashQuery !== null &&
+    (slashAtStart ? visibleCommands.length > 0 : filteredCommands.length > 0);
   const mentionOpen = Boolean(!disabled && !slashOpen && !mentionDismissed && mentionMatch && client);
   const mentionQuery = mentionMatch?.query ?? '';
 
@@ -192,34 +243,6 @@ export function useComposerActions({
       .slice(0, 120);
   }, [addCtxMode, addCtxQuery, ctxEntries]);
 
-  const filteredCommands = useMemo(() => {
-    if (!slashOpen) return [];
-    const q = (slashQuery ?? '').toLowerCase();
-    const matches = !q
-      ? visibleCommands
-      : visibleCommands.filter(
-          (c) =>
-            c.name.toLowerCase().includes(q) ||
-            c.aliases.some((a) => a.toLowerCase().includes(q)) ||
-            c.description.toLowerCase().includes(q),
-        );
-    return [...matches].sort((a, b) => {
-      if (!hasActiveThread && a.scope !== b.scope) {
-        return a.scope === 'global' ? -1 : 1;
-      }
-      if (q) {
-        const aPrefix =
-          a.name.toLowerCase().startsWith(q) ||
-          a.aliases.some((al) => al.toLowerCase().startsWith(q));
-        const bPrefix =
-          b.name.toLowerCase().startsWith(q) ||
-          b.aliases.some((al) => al.toLowerCase().startsWith(q));
-        if (aPrefix !== bPrefix) return aPrefix ? -1 : 1;
-      }
-      return 0;
-    });
-  }, [hasActiveThread, slashOpen, slashQuery, visibleCommands]);
-
   const clampedSlashIndex =
     filteredCommands.length > 0 ? Math.min(slashIndex, filteredCommands.length - 1) : 0;
 
@@ -230,6 +253,26 @@ export function useComposerActions({
 
   const selectSlashCommand = useCallback(
     (cmd: CommandDescriptor) => {
+      if (cmd.category === 'skill') {
+        const skillAtt: TurnAttachment = {
+          kind: 'skill',
+          ref: cmd.name,
+          label: cmd.name,
+          icon: 'auto_stories',
+          metadata: {
+            ...(cmd.skill_path ? { path: cmd.skill_path } : {}),
+            ...(cmd.description ? { description: cmd.description } : {}),
+          },
+        };
+        const replaced = editorRef.current?.replaceActiveSlashQuery(skillAtt) ?? false;
+        if (!replaced) {
+          editorRef.current?.clear();
+          editorRef.current?.insertChip(skillAtt, { replaceActiveMention: false });
+        }
+        setSlashDismissed(false);
+        requestAnimationFrame(() => editorRef.current?.focus());
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(COMMAND_ARG_HINT, cmd.name)) {
         const next = `/${cmd.name} `;
         editorRef.current?.setText(next);
@@ -242,22 +285,71 @@ export function useComposerActions({
       if (onRunSlashCommand) onRunSlashCommand(`/${cmd.name}`);
       else onSend();
     },
-    [editorRef, onChange, onRunSlashCommand, onSend],
+    [editorRef, onChange, onRunSlashCommand, onSend, setSlashDismissed],
+  );
+
+  const handleAddImages = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0 || disabled) return;
+      const remaining = Math.max(0, MAX_PENDING_IMAGES - pendingImages.length);
+      if (remaining === 0) {
+        toast(t('composer.imageLimitReached'), { tone: 'error' });
+        return;
+      }
+      if (files.length > remaining) {
+        toast(t('composer.imageLimitReached'), { tone: 'error' });
+      }
+      const nextSlice = files.slice(0, remaining);
+      const added: TurnAttachment[] = [];
+      for (const file of nextSlice) {
+        try {
+          added.push(await fileToImageAttachment(file));
+        } catch (err) {
+          if (err instanceof ImageValidationError) {
+            toast(
+              t(err.code === 'too_large' ? 'composer.imageTooLarge' : 'composer.imageUnsupported', {
+                name: err.fileName,
+              }),
+              { tone: 'error' },
+            );
+          } else {
+            toast(
+              t('composer.imageReadFailed', { name: file.name || 'image' }),
+              { tone: 'error' },
+            );
+          }
+        }
+      }
+      if (added.length > 0) {
+        setPendingImages((prev) => [...prev, ...added].slice(0, MAX_PENDING_IMAGES));
+      }
+    },
+    [disabled, pendingImages.length, setPendingImages, t, toast],
+  );
+
+  const handleRemoveImage = useCallback(
+    (ref: string) => {
+      setPendingImages((prev) => prev.filter((item) => item.ref !== ref));
+    },
+    [setPendingImages],
   );
 
   const submitComposer = useCallback(() => {
     const serialized = editorRef.current?.getSerialized();
     const promptText = serialized ? serialized.text : value;
-    const nextAtts =
+    const inlineAtts =
       serialized && serialized.attachments.length > 0
         ? serialized.attachments
         : attachments.length > 0
           ? [...attachments]
-          : undefined;
+          : [];
+    const mergedAtts = [...inlineAtts, ...pendingImages];
+    const nextAtts = mergedAtts.length > 0 ? mergedAtts : undefined;
     const trimmed = promptText.trim();
     if ((!trimmed && !nextAtts) || disabled) return;
     if (trimmed.startsWith('/') && onRunSlashCommand) {
       editorRef.current?.clear();
+      setPendingImages([]);
       onChange('');
       onRunSlashCommand(trimmed);
       return;
@@ -268,6 +360,7 @@ export function useComposerActions({
     }
     editorRef.current?.clear();
     setAttachments([]);
+    setPendingImages([]);
     onChange('');
     if (running && onQueueMessage) {
       onQueueMessage(promptText, nextAtts);
@@ -282,8 +375,10 @@ export function useComposerActions({
     onQueueMessage,
     onRunSlashCommand,
     onSend,
+    pendingImages,
     running,
     setAttachments,
+    setPendingImages,
     value,
   ]);
 
@@ -308,7 +403,12 @@ export function useComposerActions({
           }
           if (e.key === 'Tab') {
             e.preventDefault();
-            const next = `/${filteredCommands[clampedSlashIndex].name} `;
+            const chosen = filteredCommands[clampedSlashIndex];
+            if (chosen.category === 'skill') {
+              selectSlashCommand(chosen);
+              return true;
+            }
+            const next = `/${chosen.name} `;
             editorRef.current?.setText(next);
             onChange(next);
             return true;
@@ -381,6 +481,8 @@ export function useComposerActions({
     filteredCommands,
     clampedSlashIndex,
     handleSelectMentionAttachment,
+    handleAddImages,
+    handleRemoveImage,
     insertMention,
     selectSlashCommand,
     submitComposer,

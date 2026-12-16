@@ -42,6 +42,7 @@ interface Props {
   workspaces: string[];
   managedProjects?: ProjectSummary[];
   activeThreadId: string | null;
+  openThreadIds?: string[];
   appVersion?: string;
   onZoom?: (action: 'in' | 'out' | 'reset') => void;
   onCheckUpdates?: () => void;
@@ -50,6 +51,7 @@ interface Props {
   unreadThreadIds?: string[];
   archivedThreads?: ThreadSummary[];
   onSelectThread: (threadId: string) => void;
+  onOpenThreadInSplit?: (threadId: string, direction: 'horizontal' | 'vertical') => void;
   onNewConversationInProject: (workspaceRoot: string, projectId?: string) => void;
   onOpenProjectSettings?: (workspaceRoot: string, projectId?: string) => void;
   onRemoveProject?: (workspaceRoot: string, projectId?: string) => void;
@@ -96,6 +98,7 @@ export const LeftRail = memo(function LeftRail({
   workspaces,
   managedProjects = EMPTY_MANAGED_PROJECTS,
   activeThreadId,
+  openThreadIds = EMPTY_STRING_LIST,
   appVersion = APP_VERSION,
   onZoom,
   onCheckUpdates,
@@ -104,6 +107,7 @@ export const LeftRail = memo(function LeftRail({
   unreadThreadIds = EMPTY_STRING_LIST,
   archivedThreads = EMPTY_ARCHIVED_THREADS,
   onSelectThread,
+  onOpenThreadInSplit,
   onNewConversationInProject,
   onOpenProjectSettings,
   onRemoveProject,
@@ -141,6 +145,7 @@ export const LeftRail = memo(function LeftRail({
   const [pendingDeleteThread, setPendingDeleteThread] = useState<ThreadSummary | null>(null);
 
   const pinnedThreadSet = useMemo(() => new Set(pinnedThreadIds), [pinnedThreadIds]);
+  const openThreadSet = useMemo(() => new Set(openThreadIds), [openThreadIds]);
   const pinnedProjectSet = useMemo(
     () => new Set(pinnedProjects.map(normKey)),
     [pinnedProjects],
@@ -319,6 +324,7 @@ export const LeftRail = memo(function LeftRail({
                   isCollapsed={Boolean(collapsedProjects[groupKey])}
                   onToggle={() => toggleProject(groupKey)}
                   activeThreadId={highlightedThreadId}
+                  openThreadSet={activeView === 'conversation' ? openThreadSet : undefined}
                   pinnedThreadSet={pinnedThreadSet}
                   unreadSet={unreadSet}
                   menuOpenThreadId={threadMenu?.thread.thread_id ?? null}
@@ -380,6 +386,14 @@ export const LeftRail = memo(function LeftRail({
               onToggleUnreadThread?.(threadMenu.thread.thread_id);
               setThreadMenu(null);
             }}
+            onOpenInSplit={
+              onOpenThreadInSplit
+                ? (dir) => {
+                    onOpenThreadInSplit(threadMenu.thread.thread_id, dir);
+                    setThreadMenu(null);
+                  }
+                : undefined
+            }
             onFork={(mode) => {
               onForkThread?.(threadMenu.thread.thread_id, mode);
               setThreadMenu(null);

@@ -46,6 +46,16 @@ thread.backgroundTasksCount: "{count} background"
 thread.backToParent: Back to parent
 thread.needsApproval: Needs approval
 thread.noActivity: No activity yet. Send a prompt below to start a turn.
+thread.split: Split view
+thread.splitRight: Split right
+thread.splitDown: Split down
+thread.replaceWithNew: Replace with new conversation
+thread.closePane: Close split pane
+thread.dropSplitLeft: Drop to split left
+thread.dropSplitRight: Drop to split right
+thread.dropSplitTop: Drop to split top
+thread.dropSplitDown: Drop to split down
+thread.dropReplace: Drop to open here
 
 # ---- threadMenu (21) ----
 threadMenu.rename: Rename
@@ -62,6 +72,9 @@ threadMenu.copyPath: Copy workspace path
 threadMenu.fork: Fork conversation
 threadMenu.forkCurrent: Fork in current folder
 threadMenu.forkWorktree: Fork in new git worktree
+threadMenu.openInSplit: Open in split view
+threadMenu.splitRight: Split right
+threadMenu.splitDown: Split down
 threadMenu.archive: Archive
 threadMenu.unarchive: Restore from archive
 threadMenu.archivedSection: Archived ({count})

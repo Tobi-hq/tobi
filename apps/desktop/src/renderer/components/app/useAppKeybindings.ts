@@ -32,6 +32,8 @@ export interface UseAppKeybindingsParams {
   togglePinThread: (threadId: string) => void;
   archiveThread: (threadId: string) => void;
   handleZoom: (action: 'in' | 'out' | 'reset') => void;
+  onSplitRight?: () => void;
+  onSplitDown?: () => void;
 }
 
 /** Register global window keydown handlers for desktop shortcuts. */
@@ -55,6 +57,8 @@ export function useAppKeybindings({
   togglePinThread,
   archiveThread,
   handleZoom,
+  onSplitRight,
+  onSplitDown,
 }: UseAppKeybindingsParams): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -159,6 +163,12 @@ export function useAppKeybindings({
       if (matchesChord(e, keybindings['ui.zoom.reset'])) {
         e.preventDefault();
         handleZoom('reset');
+        return;
+      }
+      if (!paletteOpen && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (e.shiftKey) onSplitDown?.();
+        else onSplitRight?.();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -170,6 +180,8 @@ export function useAppKeybindings({
     goNewConversation,
     handleZoom,
     keybindings,
+    onSplitDown,
+    onSplitRight,
     openInspectorTab,
     openPalette,
     paletteOpen,

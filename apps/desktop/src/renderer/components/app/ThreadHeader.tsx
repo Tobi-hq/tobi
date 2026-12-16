@@ -13,7 +13,7 @@ import type {
 import { useI18n } from '../../i18n';
 import { PluginSlotHost } from '../plugins/PluginSlotHost';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
-import { Icon, IconButton, WindowControls, useDismiss } from '../ui';
+import { Icon, IconButton, WindowControls, cx, useDismiss, useSafeSubmenu } from '../ui';
 
 const LazyRunningAgentsPopover = lazy(() =>
   import('../RunningAgentsPopover').then((m) => ({ default: m.RunningAgentsPopover })),
@@ -38,6 +38,12 @@ export interface ThreadHeaderProps {
   threadTitlesById: Record<string, string>;
   inspectorOpen?: boolean;
   showWindowControls: boolean;
+  isSplitPane?: boolean;
+  isFocusedPane?: boolean;
+  onSplitRight?: () => void;
+  onSplitDown?: () => void;
+  onReplaceWithNew?: () => void;
+  onClosePane?: () => void;
   onSelectRunningThread?: (threadId: string) => void;
   onStopRunningThread?: (threadId: string, turnId?: string | null) => Promise<void> | void;
   onOpenSubagent?: (threadId: string) => void;
@@ -55,21 +61,42 @@ export interface ThreadHeaderProps {
 function MenuAction({
   icon,
   label,
+  shortcut,
+  hasSubmenu = false,
+  active = false,
+  onMouseEnter,
+  onMouseMove,
   onClick,
 }: {
   icon: string;
   label: string;
+  shortcut?: string;
+  hasSubmenu?: boolean;
+  active?: boolean;
+  onMouseEnter?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onMouseMove?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       role="menuitem"
+      onMouseEnter={onMouseEnter}
+      onMouseMove={onMouseMove}
       onClick={onClick}
-      className="flex w-full items-center gap-gutter-xs rounded-md px-gutter-xs py-gutter-xs text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container"
+      className={cx(
+        'flex w-full items-center gap-gutter-xs rounded-md px-gutter-xs py-gutter-xs text-left transition-colors duration-state-change ease-state-change',
+        active ? 'bg-surface-container' : 'hover:bg-surface-container',
+      )}
     >
-      <Icon name={icon} size={15} className="text-on-surface-variant" />
-      <span className="font-label text-label-md text-on-surface">{label}</span>
+      <Icon name={icon} size={15} className="shrink-0 text-on-surface-variant" />
+      <span className="flex-1 truncate font-label text-label-md text-on-surface">{label}</span>
+      {shortcut && (
+        <span className="shrink-0 font-code text-code-sm text-on-surface-variant">{shortcut}</span>
+      )}
+      {hasSubmenu && (
+        <Icon name="chevron_right" size={14} className="shrink-0 text-on-surface-variant" />
+      )}
     </button>
   );
 }
@@ -94,6 +121,12 @@ export const ThreadHeader = memo(function ThreadHeader({
   threadTitlesById,
   inspectorOpen,
   showWindowControls,
+  isSplitPane = false,
+  isFocusedPane = true,
+  onSplitRight,
+  onSplitDown,
+  onReplaceWithNew,
+  onClosePane,
   onSelectRunningThread,
   onStopRunningThread,
   onOpenSubagent,
@@ -112,6 +145,11 @@ export const ThreadHeader = memo(function ThreadHeader({
   const [draftTitle, setDraftTitle] = useState(title);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useDismiss(menuOpen, () => setMenuOpen(false));
+  const splitSubmenu = useSafeSubmenu();
+
+  useEffect(() => {
+    if (!menuOpen) splitSubmenu.cancelAll();
+  }, [menuOpen, splitSubmenu]);
 
   useEffect(() => {
     setDraftTitle(title);
@@ -188,7 +226,10 @@ export const ThreadHeader = memo(function ThreadHeader({
                 type="button"
                 onClick={() => onRenameTitle && setEditingTitle(true)}
                 title={onRenameTitle ? 'Click to rename session' : title}
-                className="app-no-drag truncate rounded px-1 py-0 font-title text-title-sm text-on-surface transition-colors hover:bg-surface-container"
+                className={cx(
+                  'app-no-drag truncate rounded px-1 py-0 font-title text-title-sm transition-colors hover:bg-surface-container',
+                  isSplitPane && !isFocusedPane ? 'text-on-surface-variant' : 'text-on-surface',
+                )}
               >
                 {title}
               </button>
@@ -285,15 +326,86 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <MenuAction
                   icon="edit"
                   label={t('thread.renameSession')}
+                  onMouseEnter={splitSubmenu.onSiblingEnter}
+                  onMouseMove={splitSubmenu.onSiblingMove}
                   onClick={() => {
                     setMenuOpen(false);
                     setEditingTitle(true);
                   }}
                 />
               )}
+              {(onSplitRight || onSplitDown || onReplaceWithNew) && (
+                <div
+                  ref={splitSubmenu.triggerProps.ref}
+                  className="relative"
+                  onMouseEnter={splitSubmenu.triggerProps.onMouseEnter}
+                  onMouseMove={splitSubmenu.triggerProps.onMouseMove}
+                  onMouseLeave={splitSubmenu.triggerProps.onMouseLeave}
+                >
+                  <MenuAction
+                    icon="split_view"
+                    label={t('thread.split')}
+                    hasSubmenu
+                    active={splitSubmenu.open}
+                    onClick={() => splitSubmenu.setOpen((cur) => !cur)}
+                  />
+                  {splitSubmenu.rendered && (
+                    <div className="app-no-drag absolute right-full -top-1 z-40 pr-2">
+                      <div
+                        {...splitSubmenu.submenuProps}
+                        role="menu"
+                        onKeyDown={(e) => splitSubmenu.onSubmenuKeyDown(e, true)}
+                        style={{ '--tobi-origin': 'right top', '--tobi-enter-x': '8px' } as CSSProperties}
+                        className={cx(
+                          'w-56 rounded-lg border border-hairline bg-surface-container-lowest p-1 shadow-popover',
+                          splitSubmenu.closing ? 'tobi-submenu-out' : 'tobi-submenu-in',
+                        )}
+                      >
+                        {onSplitRight && (
+                          <MenuAction
+                            icon="split_right"
+                            label={t('thread.splitRight')}
+                            shortcut="Ctrl+D"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onSplitRight();
+                            }}
+                          />
+                        )}
+                        {onSplitDown && (
+                          <MenuAction
+                            icon="split_down"
+                            label={t('thread.splitDown')}
+                            shortcut="Ctrl+Shift+D"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onSplitDown();
+                            }}
+                          />
+                        )}
+                        {onReplaceWithNew && (
+                          <>
+                            <div className="my-1 border-t border-hairline" />
+                            <MenuAction
+                              icon="edit_square"
+                              label={t('thread.replaceWithNew')}
+                              onClick={() => {
+                                setMenuOpen(false);
+                                onReplaceWithNew();
+                              }}
+                            />
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <MenuAction
                 icon="call_split"
                 label={t('thread.forkCurrent')}
+                onMouseEnter={splitSubmenu.onSiblingEnter}
+                onMouseMove={splitSubmenu.onSiblingMove}
                 onClick={() => {
                   setMenuOpen(false);
                   onFork('current');
@@ -302,6 +414,8 @@ export const ThreadHeader = memo(function ThreadHeader({
               <MenuAction
                 icon="account_tree"
                 label={t('thread.forkWorktree')}
+                onMouseEnter={splitSubmenu.onSiblingEnter}
+                onMouseMove={splitSubmenu.onSiblingMove}
                 onClick={() => {
                   setMenuOpen(false);
                   onFork('worktree');
@@ -311,6 +425,8 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <MenuAction
                   icon="compress"
                   label={t('thread.compactContext')}
+                  onMouseEnter={splitSubmenu.onSiblingEnter}
+                  onMouseMove={splitSubmenu.onSiblingMove}
                   onClick={() => {
                     setMenuOpen(false);
                     onCompact();
@@ -320,6 +436,8 @@ export const ThreadHeader = memo(function ThreadHeader({
               <MenuAction
                 icon="data_usage"
                 label={t('thread.contextTelemetry')}
+                onMouseEnter={splitSubmenu.onSiblingEnter}
+                onMouseMove={splitSubmenu.onSiblingMove}
                 onClick={() => {
                   setMenuOpen(false);
                   onOpenTelemetry();
@@ -328,6 +446,8 @@ export const ThreadHeader = memo(function ThreadHeader({
               <MenuAction
                 icon="content_copy"
                 label={t('thread.copyThreadId')}
+                onMouseEnter={splitSubmenu.onSiblingEnter}
+                onMouseMove={splitSubmenu.onSiblingMove}
                 onClick={() => {
                   setMenuOpen(false);
                   void navigator.clipboard?.writeText(threadId);
@@ -336,6 +456,12 @@ export const ThreadHeader = memo(function ThreadHeader({
             </div>
           )}
         </div>
+
+        {onClosePane && (
+          <div className="app-no-drag">
+            <IconButton icon="close" label={t('thread.closePane')} onClick={onClosePane} />
+          </div>
+        )}
 
         {showWindowControls && <WindowControls />}
       </div>

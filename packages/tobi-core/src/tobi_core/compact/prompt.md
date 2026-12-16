@@ -1,9 +1,9 @@
-Summarize the conversation history for steps {start_step} through {end_step} so work can continue seamlessly with a compact context.
+Summarize steps {start_step} through {end_step} as a crisp engineering handoff so work can continue seamlessly with a compact context.
 
-Preserve:
-1. User goals, constraints, and key decisions already made.
-2. Exact file paths, symbol names, commands, and test/build outcomes.
-3. Errors or blockers encountered and how they were resolved (or what remains open).
-4. Concrete next steps in progress.
+Preserve strictly in factual bullet form:
+- **Goal & Settled Decisions**: User intent, constraints, and agreed choices.
+- **Completed & Verified**: Implemented changes and exact observed test/lint/build outcomes.
+- **Key Artifacts**: Exact file paths, symbol names, commands, and `step_id` references if deeper raw logs sit in `ArchiveStore`.
+- **Errors & Next Steps**: Unresolved blockers, active failure traces, and immediate next actions.
 
-Keep the summary concise, factual, and free of meta-commentary.{instructions_block}
+Omit filler and meta-commentary; do not invent unverified details.{instructions_block}

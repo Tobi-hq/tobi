@@ -53,6 +53,7 @@ export interface CommandDescriptor {
   description: string;
   scope: 'thread' | 'global';
   category?: string;
+  skill_path?: string;
 }
 
 export interface CommandListParams {
@@ -67,6 +68,7 @@ export type CommandListResult =
 
 export interface CommandExecuteParams {
   thread_id?: string;
+  workspace_root?: string;
   command: string;
   args?: string;
   raw_input?: string;

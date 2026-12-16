@@ -50,43 +50,108 @@ export function detectEditorTriggers(
   attachmentCount: number,
 ): {
   slashQuery: string | null;
+  slashAtStart: boolean;
+  slashSpan: SavedMentionSpan | null;
   mentionSpan: SavedMentionSpan | null;
   mentionMatch: ActiveMentionMatch | null;
 } {
+  const sel = window.getSelection();
+  const run = sel ? getInlineTextBeforeCaret(root, sel) : null;
+
   if (attachmentCount === 0 && serializedText.startsWith('/')) {
     const newlineIdx = serializedText.indexOf('\n');
     if (newlineIdx === -1) {
       const firstLine = serializedText.slice(1);
       if (!/\s/.test(firstLine)) {
-        return { slashQuery: firstLine, mentionSpan: null, mentionMatch: null };
+        let span: SavedMentionSpan | null = null;
+        if (run?.node && (run.node.nodeValue ?? '').startsWith('/')) {
+          span = {
+            node: run.node,
+            startOffset: 0,
+            endOffset: (run.node.nodeValue ?? '').length,
+            query: firstLine,
+          };
+        } else if (
+          root.firstChild &&
+          root.firstChild.nodeType === Node.TEXT_NODE &&
+          (root.firstChild.nodeValue ?? '').startsWith('/')
+        ) {
+          const tn = root.firstChild as Text;
+          span = {
+            node: tn,
+            startOffset: 0,
+            endOffset: (tn.nodeValue ?? '').length,
+            query: firstLine,
+          };
+        }
+        return {
+          slashQuery: firstLine,
+          slashAtStart: true,
+          slashSpan: span,
+          mentionSpan: null,
+          mentionMatch: null,
+        };
       }
     }
   }
 
-  const sel = window.getSelection();
-  const run = sel ? getInlineTextBeforeCaret(root, sel) : null;
   if (!run || !run.node) {
-    return { slashQuery: null, mentionSpan: null, mentionMatch: null };
+    return {
+      slashQuery: null,
+      slashAtStart: false,
+      slashSpan: null,
+      mentionSpan: null,
+      mentionMatch: null,
+    };
   }
   const match = run.text.match(/(?:^|[\s(])@([^\s@]*)$/);
-  if (!match) {
-    return { slashQuery: null, mentionSpan: null, mentionMatch: null };
+  if (match) {
+    const query = match[1] ?? '';
+    const rawSlice = (run.node.nodeValue ?? '').slice(0, run.offset);
+    const atIndex = rawSlice.lastIndexOf('@');
+    if (atIndex !== -1 && run.offset - atIndex >= query.length + 1) {
+      return {
+        slashQuery: null,
+        slashAtStart: false,
+        slashSpan: null,
+        mentionSpan: {
+          node: run.node,
+          startOffset: atIndex,
+          endOffset: run.offset,
+          query,
+        },
+        mentionMatch: { query },
+      };
+    }
   }
-  const query = match[1] ?? '';
-  const rawSlice = (run.node.nodeValue ?? '').slice(0, run.offset);
-  const atIndex = rawSlice.lastIndexOf('@');
-  if (atIndex === -1 || run.offset - atIndex < query.length + 1) {
-    return { slashQuery: null, mentionSpan: null, mentionMatch: null };
+
+  const slashMatch = run.text.match(/(?:^|[\s(])\/([a-zA-Z0-9_-]*)$/);
+  if (slashMatch) {
+    const query = slashMatch[1] ?? '';
+    const rawSlice = (run.node.nodeValue ?? '').slice(0, run.offset);
+    const slashIndex = rawSlice.lastIndexOf('/');
+    if (slashIndex !== -1 && run.offset - slashIndex === query.length + 1) {
+      return {
+        slashQuery: query,
+        slashAtStart: false,
+        slashSpan: {
+          node: run.node,
+          startOffset: slashIndex,
+          endOffset: run.offset,
+          query,
+        },
+        mentionSpan: null,
+        mentionMatch: null,
+      };
+    }
   }
+
   return {
     slashQuery: null,
-    mentionSpan: {
-      node: run.node,
-      startOffset: atIndex,
-      endOffset: run.offset,
-      query,
-    },
-    mentionMatch: { query },
+    slashAtStart: false,
+    slashSpan: null,
+    mentionSpan: null,
+    mentionMatch: null,
   };
 }
 

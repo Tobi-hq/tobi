@@ -14,6 +14,8 @@ from ...errors import (
     RpcError,
     invalid_params,
 )
+from ...paths import tobi_home
+from ...runtime.lazy_context import curated_readonly_context_roots
 from ...tools.core import resolve_within
 
 
@@ -122,6 +124,9 @@ class WorkspaceMethodsMixin:
         start_line = params.get("start_line")
         end_line = params.get("end_line")
         encoding = params.get("encoding") or "text"
+        ro_dirs, ro_files = curated_readonly_context_roots(st.workspace_root)
+        ro_dirs = [*ro_dirs, tobi_home() / "sessions" / st.thread_id / "attachments"]
+        target: Path | None = None
         if (
             st.sandbox_session is not None
             and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
@@ -134,15 +139,33 @@ class WorkspaceMethodsMixin:
                 encoding=encoding,
             )
             if res.get("ok") is False:
-                raise invalid_params(res.get("error") or f"not a file: {params['path']}")
-            return {
-                "path": res.get("path") or params["path"],
-                "content": res.get("content", ""),
-                "total_lines": int(res.get("total_lines", 0)),
-                "truncated": bool(res.get("truncated", False)),
-                "sha256": str(res.get("sha256") or ""),
-            }
-        target = resolve_within(st.workspace_root, params["path"], extra_roots=st.additional_roots)
+                if ro_dirs:
+                    try:
+                        target = resolve_within(
+                            ro_dirs[0],
+                            params["path"],
+                            extra_roots=ro_dirs[1:],
+                            extra_allowed_files=ro_files,
+                        )
+                    except RpcError:
+                        target = None
+                if target is None:
+                    raise invalid_params(res.get("error") or f"not a file: {params['path']}")
+            else:
+                return {
+                    "path": res.get("path") or params["path"],
+                    "content": res.get("content", ""),
+                    "total_lines": int(res.get("total_lines", 0)),
+                    "truncated": bool(res.get("truncated", False)),
+                    "sha256": str(res.get("sha256") or ""),
+                }
+        if target is None:
+            target = resolve_within(
+                st.workspace_root,
+                params["path"],
+                extra_roots=[*st.additional_roots, *ro_dirs],
+                extra_allowed_files=ro_files,
+            )
         if not target.exists() or not target.is_file():
             raise invalid_params(f"not a file: {params['path']}")
         data = target.read_bytes()

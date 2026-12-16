@@ -84,9 +84,19 @@ export const FilesExplorerPane = memo(function FilesExplorerPane({
   threadId,
 }: FilesExplorerPaneProps) {
   const { t } = useI18n();
-  const [treeOpen, setTreeOpen] = useState(true);
+  const [treeOpen, setTreeOpen] = useState(() => !selectedPath || (inspectorWidth ?? 0) >= 520);
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const treeScrollRef = useRef<HTMLDivElement>(null);
+  const prevSelectedPathRef = useRef<string | null>(selectedPath);
+
+  useEffect(() => {
+    if (selectedPath !== prevSelectedPathRef.current) {
+      prevSelectedPathRef.current = selectedPath;
+      if (selectedPath && (inspectorWidth ?? 0) < 520) {
+        setTreeOpen(false);
+      }
+    }
+  }, [inspectorWidth, selectedPath]);
 
   const tree = useMemo(() => buildFileTree(entries, fileQuery), [entries, fileQuery]);
   const filtering = fileQuery.trim().length > 0;
@@ -199,7 +209,7 @@ export const FilesExplorerPane = memo(function FilesExplorerPane({
       aria-label={t('workbench.openFile')}
       className="flex min-h-0 flex-1 overflow-hidden bg-surface-container-lowest"
     >
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {isPlanSelected && planDoc ? (
           <FileViewerPane
             filePath={planDoc.path || 'plan.md'}

@@ -15,6 +15,7 @@ import {
   findAdjacentChipNode,
   serializeEditorNodes,
   type ActiveMentionMatch,
+  type ActiveSlashMatch,
   type SavedMentionSpan,
 } from './inlineChipDom';
 import {
@@ -23,6 +24,7 @@ import {
   pastePlainTextIntoRoot,
   placeCaretAfterNode,
 } from './inlineChipRestore';
+import { extractClipboardImages } from './imagePaste';
 
 export interface UseInlineEditorEventsOptions {
   value: string;
@@ -30,6 +32,7 @@ export interface UseInlineEditorEventsOptions {
   editorRef: MutableRefObject<HTMLDivElement | null>;
   savedRangeRef: MutableRefObject<Range | null>;
   activeMentionRef: MutableRefObject<SavedMentionSpan | null>;
+  activeSlashRef: MutableRefObject<SavedMentionSpan | null>;
   isComposingRef: MutableRefObject<boolean>;
   lastEmittedTextRef: MutableRefObject<string>;
   setIsEmpty: (empty: boolean) => void;
@@ -40,8 +43,10 @@ export interface UseInlineEditorEventsOptions {
   updateTriggers: (serializedText: string, attachmentCount: number) => void;
   onChange: (text: string) => void;
   onAttachmentsChange?: (attachments: TurnAttachment[]) => void;
+  onPasteImages?: (files: File[]) => void;
   onMentionMatchChange?: (match: ActiveMentionMatch | null) => void;
   onSlashQueryChange?: (query: string | null) => void;
+  onSlashMatchChange?: (match: ActiveSlashMatch | null) => void;
   onSubmit?: () => void;
   onSpecialKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => boolean;
 }
@@ -53,6 +58,7 @@ export function useInlineEditorEvents({
   editorRef,
   savedRangeRef,
   activeMentionRef,
+  activeSlashRef,
   isComposingRef,
   lastEmittedTextRef,
   setIsEmpty,
@@ -63,8 +69,10 @@ export function useInlineEditorEvents({
   updateTriggers,
   onChange,
   onAttachmentsChange,
+  onPasteImages,
   onMentionMatchChange,
   onSlashQueryChange,
+  onSlashMatchChange,
   onSubmit,
   onSpecialKeyDown,
 }: UseInlineEditorEventsOptions) {
@@ -85,17 +93,21 @@ export function useInlineEditorEvents({
     root.textContent = '';
     savedRangeRef.current = null;
     activeMentionRef.current = null;
+    activeSlashRef.current = null;
     lastEmittedTextRef.current = '';
     setIsEmpty(true);
     onMentionMatchChange?.(null);
     onSlashQueryChange?.(null);
+    onSlashMatchChange?.(null);
     onAttachmentsChange?.([]);
   }, [
     activeMentionRef,
+    activeSlashRef,
     editorRef,
     lastEmittedTextRef,
     onAttachmentsChange,
     onMentionMatchChange,
+    onSlashMatchChange,
     onSlashQueryChange,
     savedRangeRef,
     setIsEmpty,
@@ -166,15 +178,23 @@ export function useInlineEditorEvents({
 
   const handlePaste = useCallback(
     (e: ClipboardEvent<HTMLDivElement>) => {
-      e.preventDefault();
+      const images = extractClipboardImages(e.clipboardData);
       const plain = e.clipboardData.getData('text/plain');
+      if (images.length > 0 || plain) {
+        e.preventDefault();
+      }
+      if (images.length > 0) {
+        e.stopPropagation();
+        onPasteImages?.(images);
+      }
       const root = editorRef.current;
-      if (!plain || !root) return;
-      pastePlainTextIntoRoot(root, plain, saveRange);
-      saveSelectionIfInside();
-      syncFromDom(true);
+      if (plain && root) {
+        pastePlainTextIntoRoot(root, plain, saveRange);
+        saveSelectionIfInside();
+        syncFromDom(true);
+      }
     },
-    [editorRef, saveRange, saveSelectionIfInside, syncFromDom],
+    [editorRef, onPasteImages, saveRange, saveSelectionIfInside, syncFromDom],
   );
 
   const handleKeyDown = useCallback(
@@ -225,13 +245,21 @@ export function useInlineEditorEvents({
     const { text, attachments } = serializeEditorNodes(root, resolveAttachment);
     const detected = detectEditorTriggers(root, text, attachments.length);
     activeMentionRef.current = detected.mentionSpan;
+    activeSlashRef.current = detected.slashSpan;
     onSlashQueryChange?.(detected.slashQuery);
+    onSlashMatchChange?.(
+      detected.slashQuery !== null
+        ? { query: detected.slashQuery, atStart: detected.slashAtStart }
+        : null,
+    );
     onMentionMatchChange?.(detected.mentionMatch);
   }, [
     activeMentionRef,
+    activeSlashRef,
     editorRef,
     isComposingRef,
     onMentionMatchChange,
+    onSlashMatchChange,
     onSlashQueryChange,
     resolveAttachment,
     saveSelectionIfInside,

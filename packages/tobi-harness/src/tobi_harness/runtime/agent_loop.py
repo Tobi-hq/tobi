@@ -67,15 +67,39 @@ def _resolve_model_max_output(
     return _opt_int(limits.get("max_output_tokens"), minimum=1)
 
 
-_TRUNCATION_CONTINUATION_PROMPT = (
-    "Your previous response was truncated at the output token limit (max_tokens). "
-    "Continue directly from where you left off without repeating prior text."
-)
 _EMERGENCY_COMPACT_INSTRUCTIONS = "Emergency compaction due to context length limit"
 
 
 def _uid(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:24]}"
+
+
+def _content_char_count(content: Any) -> int:
+    if isinstance(content, list):
+        total = 0
+        for blk in content:
+            if not isinstance(blk, dict):
+                total += len(str(blk))
+            elif blk.get("type") == "image":
+                total += 4000
+            else:
+                total += len(str(blk.get("text") or ""))
+        return total
+    return len(str(content or ""))
+
+
+def build_user_message_content(
+    prompt: str,
+    image_blocks: list[dict[str, Any]] | None = None,
+) -> str | list[dict[str, Any]]:
+    """Build string or multimodal user message content preserving canonical blocks."""
+    if not image_blocks:
+        return prompt
+    blocks: list[dict[str, Any]] = []
+    if prompt:
+        blocks.append({"type": "text", "text": prompt})
+    blocks.extend(image_blocks)
+    return blocks
 
 
 def _resolve_horizon_msg_idx(engine: Any, msg_count: int) -> int | None:
@@ -435,12 +459,13 @@ class AgentLoop:
         eff_temperature: float,
     ) -> None:
         """Perform one final tool-disabled wrap-up call when ``max_steps`` is exhausted."""
+        from ..prompts import render_command_prompt
+
         wrap_user = {
             "role": "user",
-            "content": (
-                f"You reached the maximum step limit ({eff_max_steps} steps) for this turn. "
-                "Tools are now disabled. Concisely summarize what was completed, any open "
-                "issues, and the remaining steps so the user can reply 'continue' to resume."
+            "content": render_command_prompt(
+                "wrapup_max_steps",
+                max_steps=str(eff_max_steps),
             ),
         }
         rendered = st.engine.render()
@@ -571,6 +596,8 @@ class AgentLoop:
         turn_id: str,
         prompt: str,
         base_step: int,
+        *,
+        image_blocks: list[dict[str, Any]] | None = None,
     ) -> None:
         """Execute up to ``max_steps`` LLM <-> tool cycles for a single user turn."""
         settings = self._resolve_settings(st)
@@ -584,7 +611,9 @@ class AgentLoop:
         eff_repeat_break: int = settings["repeat_break_threshold"]
 
         tools_schema = st.registry.schema()
-        pending_user: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+        pending_user: list[dict[str, Any]] = [
+            {"role": "user", "content": build_user_message_content(prompt, image_blocks)}
+        ]
         step_cursor = base_step
         last_prompt_tokens = 0
         emergency_compactions = 0
@@ -746,7 +775,7 @@ class AgentLoop:
                 meta = TurnMeta(
                     step=step_cursor,
                     raw_chars=len(resp.text)
-                    + sum(len(str(m.get("content") or "")) for m in turn_messages),
+                    + sum(_content_char_count(m.get("content")) for m in turn_messages),
                     tool_name=None,
                     ok=True,
                 )
@@ -770,8 +799,12 @@ class AgentLoop:
                     and truncation_continuations < eff_max_trunc_cont
                     and (loop_idx + 1) < eff_max_steps
                 ):
+                    from ..prompts import load_prompt
+
                     truncation_continuations += 1
-                    pending_user = [{"role": "user", "content": _TRUNCATION_CONTINUATION_PROMPT}]
+                    pending_user = [
+                        {"role": "user", "content": load_prompt("continuation_truncated")}
+                    ]
                     continue
 
                 if is_truncated:

@@ -112,6 +112,12 @@ export interface ThreadViewProps {
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;
   showWindowControls?: boolean;
+  isSplitPane?: boolean;
+  isFocusedPane?: boolean;
+  onSplitRight?: () => void;
+  onSplitDown?: () => void;
+  onReplaceWithNew?: () => void;
+  onClosePane?: () => void;
   slotEntries?: PluginUiViewDescriptor[];
   slotConflicts?: SlotConflict[];
   activity?: ActivityEvent | null;

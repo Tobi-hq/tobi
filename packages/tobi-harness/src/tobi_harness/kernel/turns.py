@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
+import re
 import time
 from typing import Any
 
@@ -15,8 +18,10 @@ from tobi_core.types import (
 from ..errors import (
     TURN_ALREADY_RUNNING,
     RpcError,
+    invalid_params,
     thread_not_found,
 )
+from ..paths import tobi_home
 from ..tools.registry import ToolRegistry
 from .approval_rules import (
     PermissionsConfig,
@@ -25,6 +30,60 @@ from .approval_rules import (
     normalize_approval_policy,
 )
 from .state import ThreadState, _iso_now, _uid
+
+_IMAGE_MIME_TO_EXT: dict[str, str] = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
+_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_MAX_IMAGES_PER_TURN = 6
+_MAX_PREVIEW_DATA_URL_CHARS = 120_000
+_SAFE_IMG_REF_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+_DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", flags=re.DOTALL)
+
+
+def _parse_image_attachment(item: dict[str, Any]) -> tuple[str, str, bytes]:
+    """Validate and decode an image attachment into ``(mime_type, clean_b64, raw_bytes)``."""
+    raw_content = item.get("content")
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    if not isinstance(raw_content, str) or not raw_content.strip():
+        raw_content = meta.get("data_url")
+    if not isinstance(raw_content, str) or not raw_content.strip():
+        raise invalid_params("image attachment requires base64 content or data URL")
+
+    raw_str = raw_content.strip()
+    mime = str(meta.get("mime_type") or "").strip().lower()
+    b64_part = raw_str
+    m = _DATA_URL_RE.match(raw_str)
+    if m:
+        mime = m.group(1).lower()
+        b64_part = m.group(2)
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in _IMAGE_MIME_TO_EXT:
+        raise invalid_params(f"unsupported image mime type: {mime or 'unknown'}")
+
+    compact_b64 = "".join(b64_part.split())
+    # Rough pre-decode cap before allocating decoded bytes
+    if len(compact_b64) > (_MAX_IMAGE_BYTES * 4 // 3) + 64:
+        raise invalid_params(
+            f"image exceeds maximum size of {_MAX_IMAGE_BYTES // (1024 * 1024)} MB"
+        )
+    try:
+        decoded = base64.b64decode(compact_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise invalid_params(f"invalid image base64 payload: {exc}") from exc
+    if not decoded:
+        raise invalid_params("image attachment is empty")
+    if len(decoded) > _MAX_IMAGE_BYTES:
+        raise invalid_params(
+            f"image exceeds maximum size of {_MAX_IMAGE_BYTES // (1024 * 1024)} MB"
+        )
+    clean_b64 = base64.b64encode(decoded).decode("ascii")
+    return mime, clean_b64, decoded
 
 
 class KernelTurnsMixin:
@@ -53,18 +112,21 @@ class KernelTurnsMixin:
                 )
         raw_attachments = params.get("attachments")
         resolved_attachments: list[dict[str, Any]] = []
+        image_blocks: list[dict[str, Any]] = []
         llm_prompt = prompt
         if raw_attachments is not None:
             if not isinstance(raw_attachments, list):
-                from ..errors import invalid_params
-
                 raise invalid_params("attachments must be a list of attachment objects")
             if raw_attachments:
-                resolved_attachments, att_block = await self._resolve_turn_attachments(
-                    st, raw_attachments
-                )
+                (
+                    resolved_attachments,
+                    att_block,
+                    image_blocks,
+                ) = await self._resolve_turn_attachments(st, raw_attachments)
                 if att_block:
                     llm_prompt = f"{prompt}\n\n{att_block}" if prompt else att_block
+        if not visible_prompt.strip() and not resolved_attachments:
+            raise invalid_params("prompt or attachments is required")
         if st.plan_mode:
             plan_reminder = (
                 "\n\n<system_reminder>\n"
@@ -124,6 +186,7 @@ class KernelTurnsMixin:
                 step,
                 llm_prompt=llm_prompt,
                 attachments=resolved_attachments or None,
+                image_blocks=image_blocks or None,
             )
         )
         # Give the turn a moment to begin (so item.started lands before return).
@@ -174,16 +237,15 @@ class KernelTurnsMixin:
 
     async def _resolve_turn_attachments(
         self, st: ThreadState, raw_attachments: list[Any]
-    ) -> tuple[list[dict[str, Any]], str]:
-        """Resolve structured ``turn.start`` mention attachments without mutating
-        the thread's static prefix or frozen toolset.
+    ) -> tuple[list[dict[str, Any]], str, list[dict[str, Any]]]:
+        """Resolve structured ``turn.start`` mention & image attachments without
+        mutating the thread's static prefix or frozen toolset.
         """
         from xml.sax.saxutils import quoteattr
 
-        from ..errors import invalid_params
-
         summaries: list[dict[str, Any]] = []
         blocks: list[str] = []
+        image_blocks: list[dict[str, Any]] = []
         max_att_chars = 32_768
         for item in raw_attachments:
             if not isinstance(item, dict):
@@ -195,6 +257,54 @@ class KernelTurnsMixin:
             plugin_id = item.get("plugin_id")
             prefix = item.get("prefix")
             label = str(item.get("label") or ref)
+
+            if kind == "image":
+                if len(image_blocks) >= _MAX_IMAGES_PER_TURN:
+                    raise invalid_params(
+                        f"at most {_MAX_IMAGES_PER_TURN} image attachments allowed per turn"
+                    )
+                mime, clean_b64, raw_bytes = _parse_image_attachment(item)
+                ext = _IMAGE_MIME_TO_EXT[mime]
+                safe_stem = _SAFE_IMG_REF_RE.sub("_", ref).strip("._")[:48] or "image"
+                att_dir = tobi_home() / "sessions" / st.thread_id / "attachments"
+                att_dir.mkdir(parents=True, exist_ok=True)
+                dest = att_dir / f"{safe_stem}_{len(image_blocks) + 1}.{ext}"
+                dest.write_bytes(raw_bytes)
+
+                raw_meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+                preview = raw_meta.get("preview_data_url")
+                summary_meta: dict[str, Any] = {
+                    "mime_type": mime,
+                    "size_bytes": len(raw_bytes),
+                    "path": str(dest),
+                }
+                if (
+                    isinstance(preview, str)
+                    and preview.startswith("data:image/")
+                    and len(preview) <= _MAX_PREVIEW_DATA_URL_CHARS
+                ):
+                    summary_meta["preview_data_url"] = preview
+
+                summaries.append(
+                    {
+                        "kind": "image",
+                        "ref": ref,
+                        "label": label,
+                        "truncated": False,
+                        "metadata": summary_meta,
+                    }
+                )
+                image_blocks.append(
+                    {
+                        "type": "image",
+                        "mime_type": mime,
+                        "base64": clean_b64,
+                        "label": label,
+                        "path": str(dest),
+                    }
+                )
+                continue
+
             raw_content = item.get("content")
             truncated = bool(item.get("truncated", False))
             metadata = dict(item.get("metadata") or {})
@@ -247,9 +357,10 @@ class KernelTurnsMixin:
                 attrs.append(f"prefix={quoteattr(str(prefix))}")
             blocks.append(f"<attachment {' '.join(attrs)}>\n{content}\n</attachment>")
 
-        if not blocks:
-            return summaries, ""
-        return summaries, "<attached_context>\n" + "\n".join(blocks) + "\n</attached_context>"
+        att_block = (
+            "<attached_context>\n" + "\n".join(blocks) + "\n</attached_context>" if blocks else ""
+        )
+        return summaries, att_block, image_blocks
 
     # =====================================================================
     # The turn execution loop (structural; pluggable agent_runner)
@@ -263,6 +374,7 @@ class KernelTurnsMixin:
         *,
         llm_prompt: str | None = None,
         attachments: list[dict[str, Any]] | None = None,
+        image_blocks: list[dict[str, Any]] | None = None,
     ) -> None:
         effective_prompt = llm_prompt if llm_prompt is not None else prompt
         done_payload: dict[str, Any] = {"turn_id": turn_id, "step": step, "prompt": prompt}
@@ -283,7 +395,13 @@ class KernelTurnsMixin:
                 )
                 if cfg is not None:
                     loop = AgentLoop(kernel=self, transport=make_transport(cfg), model=cfg.model)
-                    await loop.run_turn(st, turn_id, effective_prompt, step)
+                    await loop.run_turn(
+                        st,
+                        turn_id,
+                        effective_prompt,
+                        step,
+                        image_blocks=image_blocks,
+                    )
                     self.store.finish_turn(turn_id, "completed", self.store.head_seq(st.thread_id))
                     self._emit(st.thread_id, "turn.completed", done_payload)
                     self._emit_global("thread.updated", {"thread_id": st.thread_id})

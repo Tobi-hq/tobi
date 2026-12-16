@@ -316,6 +316,33 @@ def render_rules_section(
 # ---------------------------------------------------------------------------
 
 
+def builtin_skills_dir() -> Path:
+    """Return the package-bundled ``builtin_skills/`` directory."""
+    return Path(__file__).resolve().parents[1] / "builtin_skills"
+
+
+def _parse_skill_user_invocable(skill_md: Path) -> bool:
+    """Return False only if YAML frontmatter explicitly sets ``user-invocable: false``."""
+    try:
+        lines = skill_md.read_text("utf-8", errors="replace").splitlines()
+    except OSError:
+        return True
+    if not lines or lines[0].strip() != "---":
+        return True
+    for line in lines[1:40]:
+        s = line.strip()
+        if s == "---":
+            break
+        low = s.lower()
+        if low.startswith("user-invocable:") or low.startswith("user_invocable:"):
+            val = low.split(":", 1)[1].strip().strip("\"'")
+            if val in ("false", "no", "0"):
+                return False
+            if val in ("true", "yes", "1"):
+                return True
+    return True
+
+
 def _extract_skill_desc(skill_md: Path) -> str:
     try:
         text = skill_md.read_text("utf-8", errors="replace")
@@ -363,7 +390,11 @@ def discover_skills(
             "description": _extract_skill_desc(skill_md) or f"{scope_label} skill",
             "icon": "auto_awesome",
             "group": "skills",
-            "metadata": {"path": abs_path, "scope": scope_label},
+            "metadata": {
+                "path": abs_path,
+                "scope": scope_label,
+                "user_invocable": _parse_skill_user_invocable(skill_md),
+            },
         }
         if plugin_id:
             item["plugin_id"] = plugin_id
@@ -440,6 +471,8 @@ def discover_skills(
                 elif rel_p.is_dir():
                     _scan_dir(rel_p, f"plugin:{pid}", plugin_id=pid)
 
+    _scan_dir(builtin_skills_dir(), "builtin")
+
     return out
 
 
@@ -453,11 +486,9 @@ def render_skills_l1_index(
     if not skills:
         return ""
 
-    header = (
-        "# Available Skills (On-Demand L1 Index)\n"
-        "If a skill clearly matches the user's task, call `read_file` on its `SKILL.md` path "
-        "before acting so you follow its exact instructions."
-    )
+    from ..prompts import load_prompt
+
+    header = load_prompt("skills_index_header")
     lines = [header]
     used = len(header.encode("utf-8"))
     shown = 0
@@ -481,6 +512,7 @@ def render_skills_l1_index(
         lines.append(
             f"... ({len(skills) - shown} more skills omitted; use `@skill` or glob if needed)"
         )
+    lines.append("</available_skills>")
 
     return "\n".join(lines)
 
@@ -627,6 +659,7 @@ def curated_readonly_context_roots(
         home_tobi / "plugins",
         home_tobi / "tool_schemas",
         global_memory_dir(),
+        builtin_skills_dir(),
         Path.home() / ".agents" / "skills",
     ]
     if workspace_root:
@@ -646,6 +679,7 @@ __all__ = [
     "DEFAULT_TOOL_OUTPUT_SPILL_CHARS",
     "MIN_RULE_INLINE_BYTES",
     "NEVER_SPILL_TOOLS",
+    "builtin_skills_dir",
     "curated_readonly_context_roots",
     "discover_skills",
     "parse_rule_frontmatter",

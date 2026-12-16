@@ -169,6 +169,7 @@ export async function executeSlashCommand(opts: {
   catalog: CommandDescriptor[];
   client: TobiRpcClient;
   threadId: string | null;
+  workspaceRoot?: string | null;
   local: LocalCommandContext;
   onResult: (text: string, res?: CommandExecuteResult, command?: string) => void;
   onPrompt?: (
@@ -204,6 +205,7 @@ export async function executeSlashCommand(opts: {
   try {
     const res = await opts.client.call('command.execute', {
       thread_id: opts.threadId ?? undefined,
+      ...(opts.workspaceRoot ? { workspace_root: opts.workspaceRoot } : {}),
       command: name,
       args: args || undefined,
       raw_input: opts.rawInput.trim(),

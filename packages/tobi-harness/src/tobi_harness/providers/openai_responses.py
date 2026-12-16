@@ -91,7 +91,30 @@ def _to_responses_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             elif native_fcs:
                 items.extend(native_fcs)
             continue
-        items.append({"role": "user", "content": str(m.get("content") or "")})
+        raw_content = m.get("content")
+        if isinstance(raw_content, list):
+            parts: list[dict[str, Any]] = []
+            for blk in raw_content:
+                if not isinstance(blk, dict):
+                    parts.append({"type": "input_text", "text": str(blk)})
+                    continue
+                btype = blk.get("type")
+                b64_data = blk.get("base64")
+                if btype == "image" and b64_data:
+                    mime = str(blk.get("mime_type") or "image/png")
+                    parts.append(
+                        {
+                            "type": "input_image",
+                            "image_url": f"data:{mime};base64,{b64_data}",
+                        }
+                    )
+                elif btype == "text":
+                    parts.append({"type": "input_text", "text": str(blk.get("text") or "")})
+                else:
+                    parts.append(dict(blk))
+            items.append({"type": "message", "role": "user", "content": parts})
+        else:
+            items.append({"role": "user", "content": str(raw_content or "")})
     return items
 
 

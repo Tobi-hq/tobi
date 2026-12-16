@@ -25,7 +25,7 @@ import type { NavView } from '../LeftRail';
 import type { WorkspaceOption } from '../NewConversationView';
 import { PluginSlotHost } from '../plugins/PluginSlotHost';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
-import { Icon, IconButton, WindowControls, cancelPendingFlight } from '../ui';
+import { Icon, IconButton, WindowControls, cancelPendingFlight, cx } from '../ui';
 
 const LazyNewConversationView = lazy(() =>
   import('../NewConversationView').then((m) => ({ default: m.NewConversationView })),
@@ -100,6 +100,10 @@ export interface AppNewConversationPaneProps {
   togglePlanMode: () => Promise<void>;
   activity: ActivityEvent;
   onPluginNotify: (msg: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
+  isSplitPane?: boolean;
+  isFocusedPane?: boolean;
+  onClosePane?: () => void;
+  showWindowControls?: boolean;
 }
 
 /** Render the header, optional status banner, and `NewConversationView`. */
@@ -164,14 +168,25 @@ export function AppNewConversationPane({
   togglePlanMode,
   activity,
   onPluginNotify,
+  isSplitPane = false,
+  isFocusedPane = true,
+  onClosePane,
+  showWindowControls = true,
 }: AppNewConversationPaneProps) {
   const { t } = useI18n();
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-surface-container-lowest">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-container-lowest">
       <header className="app-drag flex h-12 shrink-0 items-center justify-between gap-gutter-md border-b border-hairline px-gutter-md">
         <div className="flex items-center gap-gutter-xs">
           {railControls}
-          <h1 className="font-title text-title-sm text-on-surface">{t('newConv.headerTitle')}</h1>
+          <h1
+            className={cx(
+              'font-title text-title-sm',
+              isSplitPane && !isFocusedPane ? 'text-on-surface-variant' : 'text-on-surface',
+            )}
+          >
+            {t('newConv.headerTitle')}
+          </h1>
         </div>
         <div className="flex items-center gap-gutter-sm self-stretch">
           <PluginSlotHost
@@ -216,7 +231,12 @@ export function AppNewConversationPane({
               onClick={() => void restartBackend()}
             />
           )}
-          <WindowControls />
+          {onClosePane && (
+            <div className="app-no-drag">
+              <IconButton icon="close" label={t('thread.closePane')} onClick={onClosePane} />
+            </div>
+          )}
+          {showWindowControls && <WindowControls />}
         </div>
       </header>
 

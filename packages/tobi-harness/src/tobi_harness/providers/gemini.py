@@ -131,7 +131,27 @@ def _to_gemini_contents(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if parts:
                 contents.append({"role": "model", "parts": parts})
             continue
-        contents.append({"role": "user", "parts": [{"text": str(m.get("content") or "")}]})
+        raw_content = m.get("content")
+        if isinstance(raw_content, list):
+            u_parts: list[dict[str, Any]] = []
+            for blk in raw_content:
+                if not isinstance(blk, dict):
+                    u_parts.append({"text": str(blk)})
+                elif blk.get("type") == "image" and blk.get("base64"):
+                    b64_data = str(blk.get("base64") or "")
+                    u_parts.append(
+                        {
+                            "inlineData": {
+                                "mimeType": str(blk.get("mime_type") or "image/png"),
+                                "data": b64_data,
+                            }
+                        }
+                    )
+                else:
+                    u_parts.append({"text": str(blk.get("text") or "")})
+            contents.append({"role": "user", "parts": u_parts or [{"text": ""}]})
+        else:
+            contents.append({"role": "user", "parts": [{"text": str(raw_content or "")}]})
     return contents
 
 

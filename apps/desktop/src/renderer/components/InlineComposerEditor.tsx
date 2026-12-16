@@ -9,11 +9,14 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
+import type { TobiRpcClient } from '../../rpc/client';
 import type { TurnAttachment } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
 import { cx } from './ui';
@@ -24,8 +27,10 @@ import {
   sanitizeQuoteLabel,
   serializeEditorNodes,
   type ActiveMentionMatch,
+  type ActiveSlashMatch,
   type SavedMentionSpan,
 } from './composer/inlineChipDom';
+import { SkillChipHoverCard } from './composer/SkillChipHoverCard';
 import {
   detectEditorTriggers,
   insertChipAtDomRange,
@@ -41,6 +46,7 @@ export {
   iconForMentionKind,
   sanitizeQuoteLabel,
   type ActiveMentionMatch,
+  type ActiveSlashMatch,
 } from './composer/inlineChipDom';
 
 export interface InlineComposerEditorHandle {
@@ -54,6 +60,15 @@ export interface InlineComposerEditorHandle {
   getSerialized: () => { text: string; attachments: TurnAttachment[] };
   getContentRect: () => DOMRect | null;
   replaceActiveMentionQuery: (attachment: TurnAttachment) => boolean;
+  replaceActiveSlashQuery: (attachment: TurnAttachment) => boolean;
+}
+
+interface HoveredSkillChipState {
+  chipEl: HTMLElement;
+  anchorRect: DOMRect;
+  name: string;
+  description?: string;
+  skillPath?: string;
 }
 
 interface Props {
@@ -64,8 +79,13 @@ interface Props {
   className?: string;
   onChange: (text: string) => void;
   onAttachmentsChange?: (attachments: TurnAttachment[]) => void;
+  onPasteImages?: (files: File[]) => void;
   onMentionMatchChange?: (match: ActiveMentionMatch | null) => void;
   onSlashQueryChange?: (query: string | null) => void;
+  onSlashMatchChange?: (match: ActiveSlashMatch | null) => void;
+  client?: TobiRpcClient;
+  threadId?: string | null;
+  onOpenFile?: (path: string) => void;
   onSubmit?: () => void;
   /** Return true if the parent handled the keydown (e.g. palette navigation). */
   onSpecialKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => boolean;
@@ -84,8 +104,13 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
       className,
       onChange,
       onAttachmentsChange,
+      onPasteImages,
       onMentionMatchChange,
       onSlashQueryChange,
+      onSlashMatchChange,
+      client,
+      threadId,
+      onOpenFile,
       onSubmit,
       onSpecialKeyDown,
     },
@@ -97,9 +122,29 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
     const chipByIdRef = useRef(new Map<string, TurnAttachment>());
     const savedRangeRef = useRef<Range | null>(null);
     const activeMentionRef = useRef<SavedMentionSpan | null>(null);
+    const activeSlashRef = useRef<SavedMentionSpan | null>(null);
     const isComposingRef = useRef(false);
     const lastEmittedTextRef = useRef(value);
     const [isEmpty, setIsEmpty] = useState(value.length === 0);
+    const [hoveredSkill, setHoveredSkill] = useState<HoveredSkillChipState | null>(null);
+    const hoverCloseTimerRef = useRef<number | null>(null);
+
+    const cancelHoverClose = useCallback(() => {
+      if (hoverCloseTimerRef.current !== null) {
+        window.clearTimeout(hoverCloseTimerRef.current);
+        hoverCloseTimerRef.current = null;
+      }
+    }, []);
+
+    const scheduleHoverClose = useCallback(() => {
+      cancelHoverClose();
+      hoverCloseTimerRef.current = window.setTimeout(() => {
+        hoverCloseTimerRef.current = null;
+        setHoveredSkill(null);
+      }, 140);
+    }, [cancelHoverClose]);
+
+    useEffect(() => () => cancelHoverClose(), [cancelHoverClose]);
 
     const saveRange = useCallback((r: Range) => {
       savedRangeRef.current = r;
@@ -118,10 +163,16 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
         if (!root || isComposingRef.current) return;
         const detected = detectEditorTriggers(root, serializedText, attachmentCount);
         activeMentionRef.current = detected.mentionSpan;
+        activeSlashRef.current = detected.slashSpan;
         onSlashQueryChange?.(detected.slashQuery);
+        onSlashMatchChange?.(
+          detected.slashQuery !== null
+            ? { query: detected.slashQuery, atStart: detected.slashAtStart }
+            : null,
+        );
         onMentionMatchChange?.(detected.mentionMatch);
       },
-      [onMentionMatchChange, onSlashQueryChange],
+      [onMentionMatchChange, onSlashMatchChange, onSlashQueryChange],
     );
 
     const syncFromDom = useCallback(
@@ -142,6 +193,8 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
       (chipEl: HTMLElement) => {
         const root = editorRef.current;
         if (!root || !root.contains(chipEl)) return;
+        cancelHoverClose();
+        setHoveredSkill((prev) => (prev?.chipEl === chipEl ? null : prev));
         const parent = chipEl.parentNode;
         if (!parent) return;
 
@@ -190,16 +243,42 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
         if (!root) return;
         insertChipAtDomRange(root, createChipElement(att), targetRange, leadingSpace, saveRange);
         activeMentionRef.current = null;
+        activeSlashRef.current = null;
         onMentionMatchChange?.(null);
+        onSlashQueryChange?.(null);
+        onSlashMatchChange?.(null);
         syncFromDom(false);
       },
-      [createChipElement, onMentionMatchChange, saveRange, syncFromDom],
+      [
+        createChipElement,
+        onMentionMatchChange,
+        onSlashMatchChange,
+        onSlashQueryChange,
+        saveRange,
+        syncFromDom,
+      ],
     );
 
     const replaceActiveMentionQuery = useCallback(
       (att: TurnAttachment): boolean => {
         const root = editorRef.current;
         const active = activeMentionRef.current;
+        if (!root || !active || !root.contains(active.node)) return false;
+
+        const range = document.createRange();
+        const maxLen = (active.node.nodeValue ?? '').length;
+        range.setStart(active.node, Math.min(active.startOffset, maxLen));
+        range.setEnd(active.node, Math.min(active.endOffset, maxLen));
+        insertChipWithCleanup(att, range, false);
+        return true;
+      },
+      [insertChipWithCleanup],
+    );
+
+    const replaceActiveSlashQuery = useCallback(
+      (att: TurnAttachment): boolean => {
+        const root = editorRef.current;
+        const active = activeSlashRef.current;
         if (!root || !active || !root.contains(active.node)) return false;
 
         const range = document.createRange();
@@ -266,6 +345,7 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
         if (!root) return;
         savedRangeRef.current = null;
         activeMentionRef.current = null;
+        activeSlashRef.current = null;
         if (!draftAttachments || draftAttachments.length === 0) {
           root.textContent = text;
           lastEmittedTextRef.current = text;
@@ -299,6 +379,7 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
       editorRef,
       savedRangeRef,
       activeMentionRef,
+      activeSlashRef,
       isComposingRef,
       lastEmittedTextRef,
       setIsEmpty,
@@ -309,11 +390,49 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
       updateTriggers,
       onChange,
       onAttachmentsChange,
+      onPasteImages,
       onMentionMatchChange,
       onSlashQueryChange,
+      onSlashMatchChange,
       onSubmit,
       onSpecialKeyDown,
     });
+
+    const handleEditorMouseOver = useCallback(
+      (e: ReactMouseEvent<HTMLDivElement>) => {
+        const target = e.target as HTMLElement | null;
+        const chipEl = target?.closest?.('[data-tobi-chip="true"][data-chip-kind="skill"]') as
+          | HTMLElement
+          | null;
+        if (!chipEl) return;
+        const att = resolveAttachment(chipEl);
+        if (!att || att.kind !== 'skill') return;
+        cancelHoverClose();
+        const meta = att.metadata as Record<string, unknown> | undefined;
+        setHoveredSkill({
+          chipEl,
+          anchorRect: chipEl.getBoundingClientRect(),
+          name: att.label || att.ref,
+          description: typeof meta?.description === 'string' ? meta.description : undefined,
+          skillPath: typeof meta?.path === 'string' ? meta.path : undefined,
+        });
+      },
+      [cancelHoverClose, resolveAttachment],
+    );
+
+    const handleEditorMouseOut = useCallback(
+      (e: ReactMouseEvent<HTMLDivElement>) => {
+        const target = e.target as HTMLElement | null;
+        const chipEl = target?.closest?.('[data-tobi-chip="true"][data-chip-kind="skill"]') as
+          | HTMLElement
+          | null;
+        if (!chipEl) return;
+        const related = e.relatedTarget as Node | null;
+        if (related && chipEl.contains(related)) return;
+        scheduleHoverClose();
+      },
+      [scheduleHoverClose],
+    );
 
     useImperativeHandle(
       ref,
@@ -331,6 +450,8 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
           }
         },
         clear: () => {
+          cancelHoverClose();
+          setHoveredSkill(null);
           events.clearEditorDom();
           onChange('');
         },
@@ -364,21 +485,28 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
           return new DOMRect(left, top, right - left, bottom - top);
         },
         replaceActiveMentionQuery,
+        replaceActiveSlashQuery,
       }),
       [
+        cancelHoverClose,
         events,
         insertChip,
         insertQuoteChip,
         insertText,
         onChange,
         replaceActiveMentionQuery,
+        replaceActiveSlashQuery,
         resolveAttachment,
         restoreDraft,
       ],
     );
 
     return (
-      <div className={cx('relative w-full', className)}>
+      <div
+        className={cx('relative w-full', className)}
+        onMouseOver={handleEditorMouseOver}
+        onMouseOut={handleEditorMouseOut}
+      >
         <div
           aria-hidden="true"
           className={cx(
@@ -411,6 +539,23 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
             disabled && 'opacity-60 cursor-not-allowed',
           )}
         />
+        {hoveredSkill && (
+          <SkillChipHoverCard
+            name={hoveredSkill.name}
+            description={hoveredSkill.description}
+            skillPath={hoveredSkill.skillPath}
+            anchorRect={hoveredSkill.anchorRect}
+            client={client}
+            threadId={threadId}
+            onOpenFile={onOpenFile}
+            onClose={() => {
+              cancelHoverClose();
+              setHoveredSkill(null);
+            }}
+            onMouseEnter={cancelHoverClose}
+            onMouseLeave={scheduleHoverClose}
+          />
+        )}
       </div>
     );
   },

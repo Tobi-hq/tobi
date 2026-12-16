@@ -191,3 +191,56 @@ async def test_memory_tool_crud_guards_and_prefix_freeze(tmp_path: Path, tobi_ho
     )
     assert res_d.ok is True
     assert not topic_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_init_and_review_commands_work_without_thread_id(
+    tmp_path: Path, tobi_home: Path
+) -> None:
+    ws = tmp_path / "blank_ws"
+    ws.mkdir()
+
+    k = ServerKernel(
+        store=SessionStore(tobi_home / "state.sqlite"),
+        archive=ArchiveStore(tobi_home / "sessions"),
+        workspace_root=str(ws),
+    )
+    try:
+        init_res = await k.handle_rpc(
+            "command.execute",
+            {
+                "command": "init",
+                "args": "Focus on Python tests",
+                "workspace_root": str(ws),
+            },
+        )
+        assert init_res["kind"] == "prompt"
+        assert init_res["display_prompt"] == "/init Focus on Python tests"
+        assert str(ws) in init_res["prompt"]
+        assert "Focus on Python tests" in init_res["prompt"]
+
+        review_res = await k.handle_rpc(
+            "command.execute",
+            {"command": "review", "workspace_root": str(ws)},
+        )
+        assert review_res["kind"] == "prompt"
+        assert review_res["display_prompt"] == "/review"
+        assert str(ws) in review_res["prompt"]
+
+        grill_res = await k.handle_rpc(
+            "command.execute",
+            {"command": "grill", "args": "Auth design", "workspace_root": str(ws)},
+        )
+        assert grill_res["kind"] == "prompt"
+        assert grill_res["display_prompt"] == "/grill-me Auth design"
+        assert str(ws) in grill_res["prompt"]
+        assert "Auth design" in grill_res["prompt"]
+    finally:
+        await k.aclose()
+        k.store.close()
+
+    assert "max_tokens" in load_prompt("continuation_truncated")
+    from tobi_harness.prompts import render_command_prompt
+
+    wrap = render_command_prompt("wrapup_max_steps", max_steps="30")
+    assert "30" in wrap
