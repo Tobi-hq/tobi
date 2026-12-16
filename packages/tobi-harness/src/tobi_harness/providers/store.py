@@ -923,12 +923,25 @@ def remove_provider_config(
     return removed
 
 
+def _disabled_provider_set(cfg: dict[str, Any]) -> set[str]:
+    raw = cfg.get("disabled_providers")
+    if not isinstance(raw, list):
+        return set()
+    return {str(item).strip() for item in raw if isinstance(item, str) and item.strip()}
+
+
 def list_configured_providers(workspace_root: str | None = None) -> dict[str, Any]:
     """Return a redacted summary of all configured, credentialed, or env providers."""
     cfg = load_config(workspace_root=workspace_root, scope="effective")
     creds = load_credentials()
+    disabled_set = _disabled_provider_set(cfg)
     toml_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
-    default_provider = cfg.get("default_provider")
+    raw_default = cfg.get("default_provider")
+    default_provider = (
+        raw_default
+        if isinstance(raw_default, str) and raw_default and raw_default not in disabled_set
+        else None
+    )
     default_model = cfg.get("default_model")
 
     seen: list[str] = []
@@ -983,6 +996,7 @@ def list_configured_providers(workspace_root: str | None = None) -> dict[str, An
                 "profile": profile,
                 "billing_mode": billing_mode,
                 "is_default": default_provider == name,
+                "disabled": name in disabled_set,
                 "in_config": name in toml_providers,
                 "has_key": bool(key_val),
                 "key_source": key_source,
@@ -993,6 +1007,7 @@ def list_configured_providers(workspace_root: str | None = None) -> dict[str, An
     return {
         "default_provider": default_provider,
         "default_model": default_model,
+        "disabled_providers": sorted(disabled_set),
         "config_path": str(config_path("user")),
         "credentials_path": str(credentials_path()),
         "credential_backend": active_credential_backend(),

@@ -123,6 +123,15 @@ class PluginEnvManager:
         uv = shutil.which("uv")
         if uv:
             res = self._runner([uv, "venv", str(self.env_dir)], timeout=120)
+        elif getattr(sys, "frozen", False):
+            sys_py = shutil.which("python3") or shutil.which("python")
+            if not sys_py:
+                raise RpcError(
+                    PLUGIN_DEPENDENCY_CONFLICT,
+                    "Installing plugins with third-party Python dependencies requires "
+                    "`uv` or Python 3.11+ on PATH.",
+                )
+            res = self._runner([sys_py, "-m", "venv", str(self.env_dir)], timeout=120)
         else:
             res = self._runner([sys.executable, "-m", "venv", str(self.env_dir)], timeout=120)
         if getattr(res, "returncode", 1) != 0:

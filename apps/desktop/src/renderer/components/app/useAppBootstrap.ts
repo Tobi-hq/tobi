@@ -20,6 +20,7 @@ import { loadKeybindings, mergeKeybindings, persistKeybindings, type KeybindingM
 import { applyPluginThemeById, loadThemeSnapshot, saveThemeSnapshot } from '../../state/theme';
 import type { SecurityTier } from '../Composer';
 import type { NavView } from '../LeftRail';
+import { loadLocalDisabledProviders } from '../providers/providerHelpers';
 import { loadLocalSettings, persistLocalSettings, pullSettings, type SettingValue } from '../settings/model';
 import { maybeSendSystemNotification, useFeedback } from '../ui';
 import { ONBOARDED_KEY, mergeRecentWorkspaces, themeFromSetting, tierFromSetting, type Theme } from './storage';
@@ -157,16 +158,27 @@ export function useAppBootstrap({
   const refreshProviders = useCallback(async () => {
     try {
       const res = await client.call('provider.list', {});
-      setProviders(res.providers);
-      const validNames = new Set(res.providers.map((p) => p.name));
+      const disabledSet = new Set<string>([
+        ...(res.disabled_providers ?? []),
+        ...loadLocalDisabledProviders(),
+        ...res.providers.filter((p) => p.disabled).map((p) => p.name),
+      ]);
+      const enabledProviders = res.providers.filter((p) => !disabledSet.has(p.name));
+      setProviders(enabledProviders);
+      const validNames = new Set(enabledProviders.map((p) => p.name));
       const prevProvider = selectedProviderRef.current;
       const prevRemoved = Boolean(prevProvider && !validNames.has(prevProvider));
-      const fallbackProv = res.default_provider ?? res.providers[0]?.name ?? undefined;
+      const effectiveDefault =
+        res.default_provider && validNames.has(res.default_provider) ? res.default_provider : undefined;
+      const fallbackProv = effectiveDefault ?? enabledProviders[0]?.name ?? undefined;
       const fallbackProvObj =
-        res.providers.find((p) => p.name === fallbackProv) ??
-        res.providers.find((p) => p.is_default) ??
-        res.providers[0];
-      const fallbackModel = res.default_model || fallbackProvObj?.default_model || undefined;
+        enabledProviders.find((p) => p.name === fallbackProv) ??
+        enabledProviders.find((p) => p.is_default) ??
+        enabledProviders[0];
+      const fallbackModel =
+        (effectiveDefault ? res.default_model : undefined) ||
+        fallbackProvObj?.default_model ||
+        undefined;
 
       setSelectedProvider((prev) => (prev && validNames.has(prev) ? prev : fallbackProv));
       setSelectedModel((prev) => (prev && !prevRemoved ? prev : fallbackModel));

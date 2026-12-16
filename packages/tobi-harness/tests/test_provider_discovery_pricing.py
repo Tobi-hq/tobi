@@ -1196,3 +1196,76 @@ def test_opencode_session_header_all_transports(monkeypatch) -> None:
     )
     openai_t.complete_sync(req_with_session)
     assert "x-opencode-session" not in captured_headers[-1]
+
+
+def test_disabled_provider_skipped_in_default_and_fallback_resolution(tobi_home, workspace) -> None:
+    from tobi_harness.paths import config_path
+    from tobi_harness.providers import (
+        list_configured_providers,
+        resolve_provider_config,
+        resolve_thread_defaults,
+        save_provider_config,
+    )
+    from tobi_harness.providers.store import dumps_toml, read_toml_file
+
+    save_provider_config(
+        "opencode",
+        protocol="openai_chat",
+        api_base="https://opencode.ai/inference/go/v1",
+        default_model="deepseek-v4.1-flash",
+        api_key="oc_sk_stale_disabled",
+    )
+    save_provider_config(
+        "opencode-go",
+        protocol="openai_chat",
+        api_base="https://opencode.ai/inference/go/v1",
+        default_model="deepseek-v4.1-flash",
+        api_key="oc_sk_valid_enabled",
+    )
+    cfg_file = config_path("user")
+    cfg = read_toml_file(cfg_file)
+    cfg["disabled_providers"] = ["opencode"]
+    cfg_file.write_text(dumps_toml(cfg), encoding="utf-8")
+
+    listed = list_configured_providers(workspace_root=str(workspace))
+    assert listed["default_provider"] is None
+    assert listed["disabled_providers"] == ["opencode"]
+    by_name = {p["name"]: p for p in listed["providers"]}
+    assert by_name["opencode"]["disabled"] is True
+    assert by_name["opencode-go"]["disabled"] is False
+
+    tdefs = resolve_thread_defaults(workspace_root=str(workspace))
+    assert tdefs["provider"] == "opencode-go"
+
+    resolved = resolve_provider_config(model="deepseek-v4.1-flash", workspace_root=str(workspace))
+    assert resolved is not None
+    assert resolved.provider == "opencode-go"
+    assert resolved.api_key == "oc_sk_valid_enabled"
+
+    # Also ignores disabled provider even if default_provider pointed to it
+    cfg["default_provider"] = "opencode"
+    cfg_file.write_text(dumps_toml(cfg), encoding="utf-8")
+    listed_def = list_configured_providers(workspace_root=str(workspace))
+    assert listed_def["default_provider"] is None
+    assert resolve_thread_defaults(workspace_root=str(workspace))["provider"] == "opencode-go"
+    resolved_def = resolve_provider_config(
+        model="deepseek-v4.1-flash", workspace_root=str(workspace)
+    )
+    assert resolved_def is not None
+    assert resolved_def.provider == "opencode-go"
+    assert resolved_def.api_key == "oc_sk_valid_enabled"
+
+
+def test_write_server_info_records_executable_fingerprint(tobi_home) -> None:
+    import json
+    import sys
+    from pathlib import Path
+
+    from tobi_harness.transport.http_ws import write_server_info
+
+    p = Path(write_server_info("127.0.0.1", 43210, "tok_test"))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    assert data["executable"] == str(Path(sys.executable).resolve(strict=False))
+    assert isinstance(data["executable_mtime_ms"], int) and data["executable_mtime_ms"] > 0
+    assert isinstance(data["executable_size"], int) and data["executable_size"] > 0
+    assert data["frozen"] is bool(getattr(sys, "frozen", False))

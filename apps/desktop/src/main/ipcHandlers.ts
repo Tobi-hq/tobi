@@ -14,6 +14,7 @@ import {
 } from './cliPath.js';
 import {
   ensureSharedServerRunning,
+  isBundledDaemonStale,
   isLoopbackHost,
   isPidAlive,
   probeRunningDaemon,
@@ -21,6 +22,28 @@ import {
   terminateLocalPid,
 } from './daemon.js';
 import type { StdioRpcTransport } from './transport.js';
+
+async function terminateStaleLocalDaemon(
+  oldPid: number | undefined,
+  serverJsonPath: string | undefined,
+): Promise<void> {
+  if (!oldPid || oldPid === process.pid) return;
+  await terminateLocalPid(oldPid);
+  const waitDeadline = Date.now() + 2500;
+  while (Date.now() < waitDeadline && isPidAlive(oldPid)) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!isPidAlive(oldPid) && serverJsonPath) {
+    const latestInfo = readServerJsonInfo();
+    if (latestInfo && latestInfo.pid === oldPid && latestInfo.serverJsonPath === serverJsonPath) {
+      try {
+        fs.unlinkSync(serverJsonPath);
+      } catch {
+        /* ignore if already removed */
+      }
+    }
+  }
+}
 
 async function restartLocalDaemon(transport: StdioRpcTransport): Promise<TransportStatus> {
   const curEndpoint = transport.getStatus().endpoint;
@@ -37,28 +60,8 @@ async function restartLocalDaemon(transport: StdioRpcTransport): Promise<Transpo
   }
 
   const serverInfo = readServerJsonInfo();
-  const oldPid = serverInfo?.pid;
-  const serverJsonPath = serverInfo?.serverJsonPath;
-
   transport.disconnect();
-
-  if (oldPid && oldPid !== process.pid) {
-    await terminateLocalPid(oldPid);
-    const waitDeadline = Date.now() + 2500;
-    while (Date.now() < waitDeadline && isPidAlive(oldPid)) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    if (!isPidAlive(oldPid) && serverJsonPath) {
-      const latestInfo = readServerJsonInfo();
-      if (latestInfo && latestInfo.pid === oldPid && latestInfo.serverJsonPath === serverJsonPath) {
-        try {
-          fs.unlinkSync(serverJsonPath);
-        } catch {
-          /* ignore if already removed */
-        }
-      }
-    }
-  }
+  await terminateStaleLocalDaemon(serverInfo?.pid, serverInfo?.serverJsonPath);
 
   const daemon = await ensureSharedServerRunning();
   if (daemon) {
@@ -141,6 +144,10 @@ export function registerIpcHandlers(
         autoConnectInFlight = (async () => {
           if (process.env.TOBI_DESKTOP_FORCE_SPAWN !== '1') {
             let daemon = await probeRunningDaemon();
+            if (daemon && isBundledDaemonStale(daemon)) {
+              await terminateStaleLocalDaemon(daemon.pid, daemon.serverJsonPath);
+              daemon = null;
+            }
             if (!daemon) daemon = await ensureSharedServerRunning();
             if (daemon) {
               const attached = await transport.connectAttach(daemon.url, daemon.token);

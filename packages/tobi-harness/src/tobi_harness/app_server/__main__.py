@@ -94,6 +94,13 @@ async def serve(
 def main(argv: list[str] | None = None) -> int:
     """Parse CLI arguments and start ``tobi-app-server`` over HTTP/WS or stdio."""
     configure_tls()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "--plugin-host":
+        from tobi_plugin_sdk.runner import main as plugin_host_main
+
+        plugin_host_main()
+        return 0
+
     parser = argparse.ArgumentParser(prog="tobi-app-server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0)
@@ -111,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--workspace", default=None)
     parser.add_argument("--version", default=__version__)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
     kernel = build_kernel(workspace_root=args.workspace)
 

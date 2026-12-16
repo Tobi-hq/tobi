@@ -171,6 +171,51 @@ def _smoke_test_bundle(output_dir: Path, cli_exe: Path, server_exe: Path) -> Non
     ).startswith("thr_"):
         raise RuntimeError(f"Unexpected thread.create result: {thread_result!r}")
 
+    ph_req = (
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "host.initialize",
+                "params": {"plugin_api": "1", "server_version": "0.1.0", "capabilities": []},
+            }
+        )
+        + "\n"
+    )
+    ph_proc = subprocess.Popen(
+        [str(server_exe), "--plugin-host"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    try:
+        ph_out, ph_err = ph_proc.communicate(input=ph_req, timeout=20)
+    except subprocess.TimeoutExpired:
+        ph_proc.kill()
+        ph_proc.communicate()
+        raise RuntimeError(f"Smoke test timed out waiting for {server_exe} --plugin-host") from None
+
+    ph_resp: dict[str, object] | None = None
+    for raw_line in ph_out.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and parsed.get("id") == 1:
+            ph_resp = parsed
+            break
+    ph_result = ph_resp.get("result") if isinstance(ph_resp, dict) else None
+    if not isinstance(ph_result, dict) or ph_result.get("plugin_api") != "1":
+        raise RuntimeError(
+            "Smoke test failed for `--plugin-host` handshake.\n"
+            f"returncode={ph_proc.returncode}\nstdout={ph_out[:1000]}\nstderr={ph_err[:1000]}"
+        )
+
 
 def build_bundle(output_dir: Path, *, skip_smoke: bool = False) -> Path:
     """Build the ``--onedir`` PyInstaller ``tobi`` + ``tobi-app-server`` bundle."""
@@ -185,7 +230,12 @@ def build_bundle(output_dir: Path, *, skip_smoke: bool = False) -> Path:
             "    configure_tls()\n"
             "except Exception:\n"
             "    pass\n\n"
-            'if Path(sys.executable).stem.lower() == "tobi-app-server":\n'
+            "stem = Path(sys.executable).stem.lower()\n"
+            'if stem == "tobi-plugin-host" or (len(sys.argv) > 1 and sys.argv[1] == "--plugin-host"):\n'
+            '    if len(sys.argv) > 1 and sys.argv[1] == "--plugin-host":\n'
+            "        sys.argv.pop(1)\n"
+            "    from tobi_plugin_sdk.runner import main\n"
+            'elif stem == "tobi-app-server":\n'
             "    from tobi_harness.app_server.__main__ import main\n"
             "else:\n"
             "    from tobi_cli.__main__ import main\n\n"

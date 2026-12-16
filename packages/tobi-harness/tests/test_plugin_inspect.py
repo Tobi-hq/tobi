@@ -206,3 +206,73 @@ async def test_thread_reload_returns_archived_parent_id(tmp_path: Path, monkeypa
     finally:
         await k.aclose()
         k.store.close()
+
+
+def test_frozen_plugin_host_worker_argv_and_main_dispatch(monkeypatch) -> None:
+    import sys
+    from pathlib import Path
+
+    from tobi_harness.app_server import __main__ as app_main
+    from tobi_harness.plugins.env_manager import PluginEnvManager, RpcError
+    from tobi_harness.plugins.host import PluginHostSupervisor
+
+    # 1. Normal Python interpreter keeps `-m tobi_plugin_sdk.runner`
+    sup = PluginHostSupervisor(python_executable="/usr/bin/python3")
+    assert sup._build_worker_argv() == [
+        str(Path("/usr/bin/python3")),
+        "-m",
+        "tobi_plugin_sdk.runner",
+    ]
+
+    # 2. Bundled `tobi-app-server` / `tobi` dispatches via `--plugin-host`
+    sup.set_python_executable("C:/Program Files/Tobi/backend/tobi-app-server.exe")
+    assert sup._build_worker_argv() == [
+        str(Path("C:/Program Files/Tobi/backend/tobi-app-server.exe")),
+        "--plugin-host",
+    ]
+
+    # 3. Dedicated `tobi-plugin-host` executable needs no extra flag
+    sup.set_python_executable("/opt/tobi/tobi-plugin-host")
+    assert sup._build_worker_argv() == [str(Path("/opt/tobi/tobi-plugin-host"))]
+
+    # 4. Frozen sys.executable dispatches via `--plugin-host` regardless of binary stem
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(
+        sys, "executable", "/Applications/Tobi Desktop.app/Contents/MacOS/custom-bin"
+    )
+    sup.set_python_executable(sys.executable)
+    assert sup._build_worker_argv() == [
+        str(Path("/Applications/Tobi Desktop.app/Contents/MacOS/custom-bin")),
+        "--plugin-host",
+    ]
+
+    # 5. `app_server.__main__.main(["--plugin-host"])` hands off to `tobi_plugin_sdk.runner.main`
+    called: list[bool] = []
+    monkeypatch.setattr("tobi_plugin_sdk.runner.main", lambda: called.append(True))
+    assert app_main.main(["--plugin-host"]) == 0
+    assert called == [True]
+
+    # 6. `PluginEnvManager.ensure_env()` under frozen binary never runs `tobi-app-server -m venv`
+    import shutil
+    from types import SimpleNamespace
+
+    invoked: list[list[str]] = []
+    monkeypatch.setattr(
+        shutil, "which", lambda name: "/usr/bin/python3" if name == "python3" else None
+    )
+    mgr = PluginEnvManager(
+        Path("/tmp/tobi-test-plugin-env"),
+        runner=lambda cmd, timeout=120: invoked.append(list(cmd)) or SimpleNamespace(returncode=0),
+    )
+    mgr.ensure_env()
+    assert invoked == [["/usr/bin/python3", "-m", "venv", str(Path("/tmp/tobi-test-plugin-env"))]]
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    try:
+        mgr.ensure_env()
+    except RpcError as exc:
+        assert "requires `uv` or Python 3.11+ on PATH" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError(
+            "Expected RpcError when uv and Python are unavailable under frozen build"
+        )

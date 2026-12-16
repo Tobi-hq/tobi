@@ -16,6 +16,7 @@ export interface ProviderSummary {
   profile: ModelProfile | string;
   billing_mode: BillingMode | string;
   is_default: boolean;
+  disabled?: boolean;
   in_config: boolean;
   has_key: boolean;
   key_source: string;
@@ -35,6 +36,7 @@ export interface ProviderPreset {
 export interface ProviderListResult {
   default_provider: string | null;
   default_model: string | null;
+  disabled_providers?: string[];
   config_path?: string;
   credentials_path?: string;
   credential_backend?: CredentialBackendName | CredentialBackendStatus;

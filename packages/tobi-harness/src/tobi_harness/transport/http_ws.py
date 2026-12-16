@@ -24,10 +24,12 @@ import os
 import re
 import secrets
 import socketserver
+import sys
 import threading
 import time
 from collections.abc import Awaitable, Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -151,14 +153,30 @@ def generate_pairing_token() -> str:
 
 def write_server_info(host: str, port: int, token: str, version: str = __version__) -> str:
     """Atomically write ``~/.tobi/run/server.json`` with ``0o600`` permissions."""
-    info = {
+    exe_path = Path(sys.executable).resolve(strict=False)
+    exe_mtime_ms: int | None = None
+    exe_size: int | None = None
+    try:
+        st = exe_path.stat()
+        exe_mtime_ms = int(st.st_mtime_ns // 1_000_000)
+        exe_size = int(st.st_size)
+    except OSError:
+        pass
+
+    info: dict[str, Any] = {
         "host": host,
         "port": port,
         "url": f"http://{host}:{port}",
         "token": token,
         "version": version,
         "pid": os.getpid(),
+        "executable": str(exe_path),
+        "frozen": bool(getattr(sys, "frozen", False)),
     }
+    if exe_mtime_ms is not None:
+        info["executable_mtime_ms"] = exe_mtime_ms
+    if exe_size is not None:
+        info["executable_size"] = exe_size
     payload_text = json.dumps(info, indent=2)
     run_dir = paths.ensure_dir(paths.run_dir())
     path = run_dir / "server.json"

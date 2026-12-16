@@ -104,6 +104,18 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
     def set_python_executable(self, path: str | Path) -> None:
         self._python_executable = Path(path)
 
+    def _build_worker_argv(self) -> list[str]:
+        exe = self._python_executable
+        stem = exe.stem.lower()
+        if stem == "tobi-plugin-host":
+            return [str(exe)]
+        if stem in ("tobi-app-server", "tobi") or (
+            getattr(sys, "frozen", False)
+            and exe.resolve(strict=False) == Path(sys.executable).resolve(strict=False)
+        ):
+            return [str(exe), "--plugin-host"]
+        return [str(exe), "-m", "tobi_plugin_sdk.runner"]
+
     def _build_worker_env(self) -> dict[str, str]:
         env = scrub_host_env()
         env["PYTHONUTF8"] = "1"
@@ -133,7 +145,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._generation += 1
 
         env = self._build_worker_env()
-        argv = [str(self._python_executable), "-m", "tobi_plugin_sdk.runner"]
+        argv = self._build_worker_argv()
         proc = await spawn_async(argv, env=env, stdin=asyncio.subprocess.PIPE)
         self._proc = proc
         if sys.platform == "win32" and proc.pid:
@@ -157,9 +169,11 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             )
         except Exception as exc:
             await self._terminate_proc()
+            tail = " | ".join(line for line in self._stderr_tail[-3:] if line.strip())
+            detail = f"{exc} ({tail})" if tail else str(exc)
             raise RpcError(
                 PLUGIN_HOST_UNAVAILABLE,
-                f"tobi-plugin-host failed handshake: {exc}",
+                f"tobi-plugin-host failed handshake: {detail}",
             ) from None
 
         if not isinstance(init, dict) or init.get("plugin_api") != "1":

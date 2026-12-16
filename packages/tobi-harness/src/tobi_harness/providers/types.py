@@ -434,6 +434,53 @@ def _resolve_gateway_model_route(
     return None, None
 
 
+def _disabled_providers(cfg: dict[str, Any]) -> set[str]:
+    raw = cfg.get("disabled_providers")
+    if not isinstance(raw, list):
+        return set()
+    return {str(item).strip() for item in raw if isinstance(item, str) and item.strip()}
+
+
+def _entry_is_usable(
+    name: str,
+    entry: dict[str, Any],
+    creds: dict[str, str],
+) -> bool:
+    if creds.get(name) or (isinstance(entry.get("api_key"), str) and entry["api_key"]):
+        return True
+    preset = PROVIDER_PRESETS.get(name)
+    env = os.environ
+    if entry.get("api_key_env") and env.get(str(entry["api_key_env"])):
+        return True
+    if preset and any(env.get(v) for v in preset.env_vars):
+        return True
+    base = str(entry.get("api_base") or (preset.api_base if preset else "") or "")
+    is_local = base.startswith(("http://127.0.0.1", "http://localhost", "http://0.0.0.0"))
+    return (
+        entry.get("requires_key") is False
+        or entry.get("billing_mode") == "self_hosted"
+        or (preset is not None and not preset.requires_key)
+        or (preset is None and bool(entry.get("api_base")))
+        or is_local
+    )
+
+
+def _first_enabled_configured_provider(
+    toml_providers: dict[str, Any],
+    creds: dict[str, str],
+    disabled_set: set[str],
+) -> str | None:
+    for name, entry in toml_providers.items():
+        if name in disabled_set or not isinstance(entry, dict):
+            continue
+        if _entry_is_usable(name, entry, creds):
+            return name
+    for name, val in creds.items():
+        if val and name not in disabled_set and name in PROVIDER_PRESETS:
+            return name
+    return None
+
+
 def resolve_thread_defaults(
     *,
     provider: str | None = None,
@@ -446,22 +493,27 @@ def resolve_thread_defaults(
     """Compute initial Thread provider/model/profile/billing defaults from config.toml."""
     cfg = _cached_load_config(workspace_root)
     creds = _cached_load_credentials()
+    disabled_set = _disabled_providers(cfg)
     toml_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
-    default_provider = (
+    raw_default = (
         cfg.get("default_provider") if isinstance(cfg.get("default_provider"), str) else None
     )
+    default_provider = raw_default if (raw_default and raw_default not in disabled_set) else None
 
     active_provider = provider.strip() if isinstance(provider, str) and provider.strip() else None
     if active_provider is None and model and "/" in model:
         prefix, _ = model.split("/", 1)
-        if (prefix in toml_providers or prefix in creds) and not (
-            default_provider == "openrouter" and prefix != "openrouter"
-        ):
-            active_provider = prefix
-        elif default_provider is None and prefix in PROVIDER_PRESETS:
-            active_provider = prefix
-    if active_provider is None and default_provider:
-        active_provider = default_provider
+        if prefix not in disabled_set:
+            if (prefix in toml_providers or prefix in creds) and not (
+                default_provider == "openrouter" and prefix != "openrouter"
+            ):
+                active_provider = prefix
+            elif default_provider is None and prefix in PROVIDER_PRESETS:
+                active_provider = prefix
+    if active_provider is None:
+        active_provider = default_provider or _first_enabled_configured_provider(
+            toml_providers, creds, disabled_set
+        )
 
     entry = (
         toml_providers.get(active_provider)
@@ -542,28 +594,36 @@ def resolve_provider_config(
     env = os.environ
     cfg = _cached_load_config(workspace_root)
     creds = _cached_load_credentials()
+    disabled_set = _disabled_providers(cfg)
     toml_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
-    default_provider = (
+    raw_default = (
         cfg.get("default_provider") if isinstance(cfg.get("default_provider"), str) else None
     )
+    default_provider = raw_default if (raw_default and raw_default not in disabled_set) else None
 
     wire_model = (model or "").strip()
     active_provider = provider.strip() if isinstance(provider, str) and provider.strip() else None
 
     if active_provider is None and "/" in wire_model:
         prefix, rest = wire_model.split("/", 1)
-        if not (default_provider == "openrouter" and prefix != "openrouter") and (
-            prefix in toml_providers
-            or prefix in creds
-            or (default_provider is None and prefix in PROVIDER_PRESETS)
+        if (
+            prefix not in disabled_set
+            and not (default_provider == "openrouter" and prefix != "openrouter")
+            and (
+                prefix in toml_providers
+                or prefix in creds
+                or (default_provider is None and prefix in PROVIDER_PRESETS)
+            )
         ):
             active_provider = prefix
             wire_model = rest
     elif active_provider and wire_model.startswith(f"{active_provider}/"):
         wire_model = wire_model[len(active_provider) + 1 :]
 
-    if active_provider is None and default_provider:
-        active_provider = default_provider
+    if active_provider is None:
+        active_provider = default_provider or _first_enabled_configured_provider(
+            toml_providers, creds, disabled_set
+        )
 
     proto_overrides = (
         cfg.get("protocol_overrides") if isinstance(cfg.get("protocol_overrides"), dict) else None

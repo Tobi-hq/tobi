@@ -18,6 +18,18 @@ export interface ServerJsonInfo {
   url: string;
   token?: string;
   pid?: number;
+  executable?: string;
+  executableMtimeMs?: number;
+  executableSize?: number;
+  frozen?: boolean;
+}
+
+/** Return the packaged bundled `tobi-app-server` binary path if present on disk. */
+export function getBundledBackendBinaryPath(): string | null {
+  if (!process.resourcesPath) return null;
+  const binName = process.platform === 'win32' ? 'tobi-app-server.exe' : 'tobi-app-server';
+  const candidate = path.join(process.resourcesPath, 'backend', binName);
+  return fs.existsSync(candidate) ? candidate : null;
 }
 
 /** Resolve candidate `[executable, args]` pairs for launching `tobi-app-server`. */
@@ -33,11 +45,9 @@ export function getAppServerCandidates(
   const isWin = process.platform === 'win32';
   const venvBinDir = path.resolve(__dirname, '..', '..', '..', '..', '.venv', isWin ? 'Scripts' : 'bin');
   const pythonwBin = path.join(venvBinDir, 'pythonw.exe');
-  const bundledBackendBin = process.resourcesPath
-    ? path.join(process.resourcesPath, 'backend', isWin ? 'tobi-app-server.exe' : 'tobi-app-server')
-    : null;
+  const bundledBackendBin = getBundledBackendBinaryPath();
   const bundledCandidate: Array<[string, string[]]> =
-    bundledBackendBin && fs.existsSync(bundledBackendBin) ? [[bundledBackendBin, modeArgs]] : [];
+    bundledBackendBin ? [[bundledBackendBin, modeArgs]] : [];
   const fallbacks: Array<[string, string[]]> =
     isWin && mode === 'http'
       ? [
@@ -108,11 +118,26 @@ export function readServerJsonInfo(): ServerJsonInfo | null {
   const token = typeof info.token === 'string' && info.token.trim() ? info.token.trim() : undefined;
   const pid =
     typeof info.pid === 'number' && Number.isInteger(info.pid) && info.pid > 0 ? info.pid : undefined;
+  const executable =
+    typeof info.executable === 'string' && info.executable.trim() ? info.executable.trim() : undefined;
+  const executableMtimeMs =
+    typeof info.executable_mtime_ms === 'number' && Number.isFinite(info.executable_mtime_ms)
+      ? info.executable_mtime_ms
+      : undefined;
+  const executableSize =
+    typeof info.executable_size === 'number' && Number.isFinite(info.executable_size)
+      ? info.executable_size
+      : undefined;
+  const frozen = typeof info.frozen === 'boolean' ? info.frozen : undefined;
   return {
     serverJsonPath,
     url: parsedUrl.toString().replace(/\/$/, ''),
     token,
     pid,
+    executable,
+    executableMtimeMs,
+    executableSize,
+    frozen,
   };
 }
 
@@ -167,8 +192,50 @@ export async function terminateLocalPid(pid: number): Promise<void> {
   }
 }
 
+/**
+ * Return true when packaged Desktop bundles a newer/different `tobi-app-server`
+ * binary than the already-running local daemon described by `info`.
+ */
+export function isBundledDaemonStale(
+  info: Pick<ServerJsonInfo, 'executable' | 'executableMtimeMs' | 'executableSize'>,
+): boolean {
+  if (process.env.TOBI_APP_SERVER_BIN?.trim()) return false;
+  const bundled = getBundledBackendBinaryPath();
+  if (!bundled) return false;
+
+  let bundledReal: string;
+  let stat: fs.Stats;
+  try {
+    bundledReal = fs.realpathSync(bundled);
+    stat = fs.statSync(bundledReal);
+  } catch {
+    return false;
+  }
+
+  if (
+    !info.executable ||
+    typeof info.executableMtimeMs !== 'number' ||
+    typeof info.executableSize !== 'number'
+  ) {
+    return true;
+  }
+
+  let runningReal: string;
+  try {
+    runningReal = fs.realpathSync(info.executable);
+  } catch {
+    runningReal = path.resolve(info.executable);
+  }
+
+  const norm = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  if (norm(runningReal) !== norm(bundledReal)) return true;
+  if (info.executableSize !== stat.size) return true;
+  if (Math.abs(info.executableMtimeMs - Math.floor(stat.mtimeMs)) > 1) return true;
+  return false;
+}
+
 /** Probe an already-running local `tobi-app-server` HTTP daemon via `/health`. */
-export async function probeRunningDaemon(): Promise<{ url: string; token?: string; pid?: number } | null> {
+export async function probeRunningDaemon(): Promise<ServerJsonInfo | null> {
   const info = readServerJsonInfo();
   if (!info) return null;
   try {
@@ -180,7 +247,7 @@ export async function probeRunningDaemon(): Promise<{ url: string; token?: strin
     if (!res.ok) return null;
     const body = (await res.json()) as { status?: unknown };
     if (body?.status !== 'ok') return null;
-    return { url: info.url, token: info.token, pid: info.pid };
+    return info;
   } catch {
     return null;
   }
@@ -215,7 +282,7 @@ function spawnDetachedCandidate(cmd: string, args: string[]): Promise<boolean> {
 }
 
 /** Launch the shared HTTP `tobi-app-server` daemon if not running and wait for `/health`. */
-export async function ensureSharedServerRunning(): Promise<{ url: string; token?: string } | null> {
+export async function ensureSharedServerRunning(): Promise<ServerJsonInfo | null> {
   const candidates = getAppServerCandidates(undefined, 'http');
   let launched = false;
   for (const [cmd, args] of candidates) {
