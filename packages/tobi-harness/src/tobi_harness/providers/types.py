@@ -511,9 +511,9 @@ def resolve_thread_defaults(
             elif default_provider is None and prefix in PROVIDER_PRESETS:
                 active_provider = prefix
     if active_provider is None:
-        active_provider = default_provider or _first_enabled_configured_provider(
-            toml_providers, creds, disabled_set
-        )
+        active_provider = default_provider
+    if active_provider is None and not (model or "").strip():
+        active_provider = _first_enabled_configured_provider(toml_providers, creds, disabled_set)
 
     entry = (
         toml_providers.get(active_provider)
@@ -621,57 +621,60 @@ def resolve_provider_config(
         wire_model = wire_model[len(active_provider) + 1 :]
 
     if active_provider is None:
-        active_provider = default_provider or _first_enabled_configured_provider(
-            toml_providers, creds, disabled_set
-        )
+        active_provider = default_provider
+    if active_provider is None and not wire_model:
+        active_provider = _first_enabled_configured_provider(toml_providers, creds, disabled_set)
 
     proto_overrides = (
         cfg.get("protocol_overrides") if isinstance(cfg.get("protocol_overrides"), dict) else None
     )
 
-    # Path A: Named or default provider entry (config.toml / credentials.json / preset)
-    if active_provider:
+    def _resolve_named_provider(provider_name: str, model_name: str) -> ProviderConfig | None:
         entry = (
-            toml_providers.get(active_provider)
-            if isinstance(toml_providers.get(active_provider), dict)
+            toml_providers.get(provider_name)
+            if isinstance(toml_providers.get(provider_name), dict)
             else {}
         )
-        preset = PROVIDER_PRESETS.get(active_provider)
-        wire_model = (
-            wire_model
+        preset = PROVIDER_PRESETS.get(provider_name)
+        resolved_model = (
+            model_name
             or str(entry.get("default_model") or "").strip()
             or (preset.default_model if preset else "")
             or str(cfg.get("default_model") or "").strip()
         )
-        proto: ProviderProtocol = (
+        resolved_proto: ProviderProtocol = (
             protocol
             or entry.get("protocol")
             or (preset.protocol if preset else None)
-            or infer_protocol(wire_model, protocol_overrides=proto_overrides)
+            or infer_protocol(resolved_model, protocol_overrides=proto_overrides)
         )
-        base = (
+        resolved_base = (
             api_base
             or env.get("TOBI_API_BASE")
             or str(entry.get("api_base") or "")
-            or (preset.api_base if preset else _default_base_for(proto, wire_model, env))
+            or (
+                preset.api_base
+                if preset
+                else _default_base_for(resolved_proto, resolved_model, env)
+            )
         )
         route_proto, route_base = _resolve_gateway_model_route(
-            wire_model,
-            provider=active_provider,
-            base=base,
+            resolved_model,
+            provider=provider_name,
+            base=resolved_base,
             protocol_overrides=proto_overrides,
         )
         if protocol is None and route_proto is not None:
-            proto = route_proto
+            resolved_proto = route_proto
         if api_base is None and not env.get("TOBI_API_BASE") and route_base is not None:
-            base = route_base
-        key = (
+            resolved_base = route_base
+        resolved_key = (
             api_key
             or env.get("TOBI_API_KEY")
-            or creds.get(active_provider, "")
+            or creds.get(provider_name, "")
             or str(entry.get("api_key") or "")
         )
-        if not key:
+        if not resolved_key:
             env_candidates: list[str] = []
             if entry.get("api_key_env"):
                 env_candidates.append(str(entry["api_key_env"]))
@@ -679,10 +682,12 @@ def resolve_provider_config(
                 env_candidates.extend(preset.env_vars)
             for var in env_candidates:
                 if env.get(var):
-                    key = env[var]
+                    resolved_key = env[var]
                     break
 
-        is_local = base.startswith(("http://127.0.0.1", "http://localhost", "http://0.0.0.0"))
+        is_local = resolved_base.startswith(
+            ("http://127.0.0.1", "http://localhost", "http://0.0.0.0")
+        )
         key_optional = (
             (entry.get("requires_key") is False)
             or (entry.get("billing_mode") == "self_hosted")
@@ -690,58 +695,66 @@ def resolve_provider_config(
             or (preset is None and bool(entry.get("api_base")))
             or is_local
         )
-        has_explicit_base = bool(
+        has_named_explicit_base = bool(
             api_base
             or env.get("TOBI_API_BASE")
-            or (active_provider in toml_providers and entry.get("api_base") and key_optional)
+            or (provider_name in toml_providers and entry.get("api_base") and key_optional)
         )
-        if not key and not has_explicit_base:
+        if not resolved_key and not has_named_explicit_base:
             return None
         overrides = _extract_transport_overrides(cfg, entry)
         return ProviderConfig(
-            protocol=proto,
-            model=wire_model,
-            api_key=key,
-            api_base=base.rstrip("/"),
-            provider=active_provider,
+            protocol=resolved_proto,
+            model=resolved_model,
+            api_key=resolved_key,
+            api_base=resolved_base.rstrip("/"),
+            provider=provider_name,
             **overrides,
         )
+
+    # Path A: Named or default provider entry (config.toml / credentials.json / preset)
+    if active_provider:
+        return _resolve_named_provider(active_provider, wire_model)
 
     # Path B: Credential-only preset or environment variable resolution
     proto = infer_protocol(wire_model, protocol, protocol_overrides=proto_overrides)
     key = api_key or env.get("TOBI_API_KEY") or ""
     base = api_base or env.get("TOBI_API_BASE") or ""
     low = wire_model.lower()
+    enabled_creds = {k: v for k, v in creds.items() if k not in disabled_set}
 
     if not key:
         if proto == "anthropic_messages":
-            key = creds.get("anthropic") or env.get("ANTHROPIC_API_KEY") or ""
+            key = enabled_creds.get("anthropic") or env.get("ANTHROPIC_API_KEY") or ""
         elif proto == "gemini":
             key = (
-                creds.get("gemini") or env.get("GEMINI_API_KEY") or env.get("GOOGLE_API_KEY") or ""
+                enabled_creds.get("gemini")
+                or env.get("GEMINI_API_KEY")
+                or env.get("GOOGLE_API_KEY")
+                or ""
             )
         else:
             if "deepseek" in low:
                 key = (
-                    creds.get("deepseek")
+                    enabled_creds.get("deepseek")
                     or env.get("DEEPSEEK_API_KEY")
                     or env.get("OPENAI_API_KEY")
                     or ""
                 )
             elif "openrouter" in low:
                 key = (
-                    creds.get("openrouter")
+                    enabled_creds.get("openrouter")
                     or env.get("OPENROUTER_API_KEY")
                     or env.get("OPENAI_API_KEY")
                     or ""
                 )
             else:
                 key = (
-                    creds.get("openai")
+                    enabled_creds.get("openai")
                     or env.get("OPENAI_API_KEY")
-                    or creds.get("deepseek")
+                    or enabled_creds.get("deepseek")
                     or env.get("DEEPSEEK_API_KEY")
-                    or creds.get("openrouter")
+                    or enabled_creds.get("openrouter")
                     or env.get("OPENROUTER_API_KEY")
                     or ""
                 )
@@ -758,6 +771,9 @@ def resolve_provider_config(
         or env.get("GEMINI_API_BASE")
     )
     if not key and not has_explicit_base:
+        fallback_provider = _first_enabled_configured_provider(toml_providers, creds, disabled_set)
+        if fallback_provider:
+            return _resolve_named_provider(fallback_provider, wire_model)
         return None
     overrides = _extract_transport_overrides(cfg)
     return ProviderConfig(
