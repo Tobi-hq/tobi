@@ -172,16 +172,6 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     keywords: ['model', 'llm'],
   },
   {
-    key: 'models.fold',
-    category: 'models',
-    section: 'Role Defaults & Thinking',
-    label: 'Context compaction model',
-    hint: 'Used when summarizing earlier turns during compaction',
-    applies: 'newThread',
-    control: { type: 'select', options: ['Inherit default'] },
-    keywords: ['compact', 'compaction', 'fold', 'summarizer'],
-  },
-  {
     key: 'models.subagent',
     category: 'models',
     section: 'Role Defaults & Thinking',

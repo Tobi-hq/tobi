@@ -142,19 +142,14 @@ export function useSettingsState({
         const curDefault = typeof prev['models.default'] === 'string' ? prev['models.default'] : '';
         const nextDefault =
           defOption || (curDefault && seen.has(curDefault) ? curDefault : (options[0] ?? ''));
-        const curFold =
-          typeof prev['models.fold'] === 'string' ? prev['models.fold'] : 'Inherit default';
-        const nextFold =
-          curFold === 'Inherit default' || seen.has(curFold) ? curFold : 'Inherit default';
         const curSub =
           typeof prev['models.subagent'] === 'string' ? prev['models.subagent'] : 'Inherit default';
         const nextSub =
           curSub === 'Inherit default' || seen.has(curSub) ? curSub : 'Inherit default';
-        if (nextDefault === curDefault && nextFold === curFold && nextSub === curSub) return prev;
+        if (nextDefault === curDefault && nextSub === curSub) return prev;
         const updated = {
           ...prev,
           'models.default': nextDefault,
-          'models.fold': nextFold,
           'models.subagent': nextSub,
         };
         persistLocalSettings(updated);
@@ -289,7 +284,7 @@ export function useSettingsState({
         }
         return modelOptions;
       }
-      if (def.key === 'models.fold' || def.key === 'models.subagent') {
+      if (def.key === 'models.subagent') {
         return ['Inherit default', ...modelOptions];
       }
       return def.control.type === 'select' ? def.control.options : [];

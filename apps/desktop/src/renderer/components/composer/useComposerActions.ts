@@ -16,7 +16,7 @@ import {
 } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { CommandDescriptor, FsEntry, TurnAttachment } from '../../../rpc/protocol';
-import { COMMAND_ARG_HINT } from '../CommandPalette';
+import { COMMAND_ARG_HINT, filterDesktopSlashCommands } from '../CommandPalette';
 import type { ActiveMentionMatch, InlineComposerEditorHandle } from '../InlineComposerEditor';
 import type { MentionDrillState, MentionPaletteHandle } from '../MentionPalette';
 import { launchMessageFlight } from '../ui';
@@ -131,7 +131,8 @@ export function useComposerActions({
     setCtxEntries([]);
   }, [ctxScopeKey]);
 
-  const slashOpen = !disabled && !slashDismissed && commands.length > 0 && slashQuery !== null;
+  const visibleCommands = useMemo(() => filterDesktopSlashCommands(commands), [commands]);
+  const slashOpen = !disabled && !slashDismissed && visibleCommands.length > 0 && slashQuery !== null;
   const mentionOpen = Boolean(!disabled && !slashOpen && !mentionDismissed && mentionMatch && client);
   const mentionQuery = mentionMatch?.query ?? '';
 
@@ -195,8 +196,8 @@ export function useComposerActions({
     if (!slashOpen) return [];
     const q = (slashQuery ?? '').toLowerCase();
     const matches = !q
-      ? commands
-      : commands.filter(
+      ? visibleCommands
+      : visibleCommands.filter(
           (c) =>
             c.name.toLowerCase().includes(q) ||
             c.aliases.some((a) => a.toLowerCase().includes(q)) ||
@@ -217,7 +218,7 @@ export function useComposerActions({
       }
       return 0;
     });
-  }, [commands, hasActiveThread, slashOpen, slashQuery]);
+  }, [hasActiveThread, slashOpen, slashQuery, visibleCommands]);
 
   const clampedSlashIndex =
     filteredCommands.length > 0 ? Math.min(slashIndex, filteredCommands.length - 1) : 0;

@@ -108,20 +108,11 @@ class KernelPrefixPluginsMixin:
         if deferred_tools_section:
             parts.append(deferred_tools_section)
 
-        mem_index = root / ".tobi" / "memory" / "INDEX.md"
-        if mem_index.exists():
-            try:
-                parts.append("# memory index\n" + mem_index.read_text("utf-8", errors="replace"))
-            except OSError:
-                pass
-        global_mem = home_tobi / "memory" / "MEMORY.md"
-        if global_mem.exists():
-            try:
-                g_text = global_mem.read_text("utf-8", errors="replace").strip()
-                if g_text:
-                    parts.append("# Global Memory\n" + g_text)
-            except OSError:
-                pass
+        from ..runtime.memory_store import render_memory_prefix_section
+
+        memory_section = render_memory_prefix_section(workspace_root)
+        if memory_section:
+            parts.append(memory_section)
         if append:
             parts.append(append)
         return "\n\n".join(parts)

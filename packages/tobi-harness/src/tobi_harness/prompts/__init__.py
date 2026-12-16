@@ -51,10 +51,24 @@ def render_base_system_prompt(
     return f"{base}\n\n{env_block}".strip()
 
 
+def render_memory_prompt(*, project_memory_dir: str, global_memory_dir: str) -> str:
+    """Render persistent memory guidance from ``memory.md``."""
+    tpl = load_prompt("memory")
+    return tpl.format(
+        project_memory_dir=project_memory_dir,
+        global_memory_dir=global_memory_dir,
+    ).strip()
+
+
 def render_command_prompt(name: str, **kwargs: str) -> str:
     """Render a command prompt template (``cmd_init`` / ``cmd_review``)."""
     tpl = load_prompt(name)
     return tpl.format(**kwargs).strip()
 
 
-__all__ = ["load_prompt", "render_base_system_prompt", "render_command_prompt"]
+__all__ = [
+    "load_prompt",
+    "render_base_system_prompt",
+    "render_command_prompt",
+    "render_memory_prompt",
+]

@@ -33,7 +33,6 @@ export const DEFAULT_VALUES: Record<string, SettingValue> = {
   'update.channel': 'Stable',
   'update.auto': true,
   'models.default': '',
-  'models.fold': 'Inherit default',
   'models.subagent': 'Inherit default',
   'models.effort': 'Medium',
   'context.engine': 'Standard Compaction (compact)',

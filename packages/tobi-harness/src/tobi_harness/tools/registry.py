@@ -154,7 +154,9 @@ class ToolRegistry(ToolRegistryProto):
         self.readonly_roots = [str(r) for r in (readonly_roots or ()) if str(r or "").strip()]
         from ..runtime.lazy_context import curated_readonly_context_roots
 
-        self._readonly_context_dirs, self._readonly_context_files = curated_readonly_context_roots()
+        self._readonly_context_dirs, self._readonly_context_files = curated_readonly_context_roots(
+            self.workspace_root
+        )
         self._tools: dict[str, ToolSpec] = {}
         self._deferred_tools: dict[str, ToolSpec] = {}
         self._frozen = False
@@ -268,6 +270,25 @@ class ToolRegistry(ToolRegistryProto):
                     ["thread_id"],
                 ),
                 handler=self._h_read_conversation,
+            )
+        )
+        from ..prompts import load_prompt
+
+        self.register(
+            ToolSpec(
+                name="memory",
+                description=load_prompt("tool_memory"),
+                input_schema=_obj_schema(
+                    {
+                        "action": {"type": "string", "enum": ["list", "read", "write", "delete"]},
+                        "scope": {"type": "string", "enum": ["project", "global", "all"]},
+                        "name": {"type": "string"},
+                        "content": {"type": "string"},
+                        "append": {"type": "boolean"},
+                    },
+                    ["action"],
+                ),
+                handler=self._h_memory,
             )
         )
         self.register(
@@ -729,6 +750,25 @@ class ToolRegistry(ToolRegistryProto):
             step_ids=step_ids,
             offset=offset,
             max_chars=max_chars,
+        )
+
+    def _h_memory(
+        self,
+        action: str,
+        scope: str = "project",
+        name: str = "",
+        content: str = "",
+        append: bool = False,
+    ):
+        from ..runtime.memory_store import execute_memory_tool
+
+        return execute_memory_tool(
+            self.workspace_root,
+            action=action,
+            scope=scope,
+            name=name,
+            content=content,
+            append=append,
         )
 
     async def _h_shell(

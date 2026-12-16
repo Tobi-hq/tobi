@@ -48,10 +48,6 @@ settings:
   models.default:
     label: 默认主模型
     section: 角色默认与推理
-  models.fold:
-    label: 上下文压缩模型
-    hint: 用于压缩摘要生成
-    section: 角色默认与推理
   models.subagent:
     label: 子代理模型
     section: 角色默认与推理

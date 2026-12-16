@@ -36,6 +36,7 @@ export {
   CLIENT_LOCAL_COMMANDS,
   COMMAND_ARG_HINT,
   executeSlashCommand,
+  filterDesktopSlashCommands,
   mergeCommands,
   resolveSlashCommand,
   type DesktopCommand,

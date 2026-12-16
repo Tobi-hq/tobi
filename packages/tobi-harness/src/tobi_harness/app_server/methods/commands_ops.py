@@ -12,7 +12,6 @@ from ...errors import (
     RpcError,
     invalid_params,
 )
-from ...paths import tobi_home
 from .config_providers import _redact
 
 
@@ -243,6 +242,13 @@ class CommandOpsMethodsMixin:
         return out_dict
 
     async def _cmd_memory(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...runtime.memory_store import (
+            detect_memory_secret,
+            global_memory_dir,
+            list_memory_files,
+            resolve_project_memory_dir,
+        )
+
         tid = params.get("thread_id")
         st = self._require_thread(str(tid)) if tid else None
         ws = str(
@@ -250,10 +256,24 @@ class CommandOpsMethodsMixin:
         )
         raw = str(params.get("args") or "").strip()
         if raw.lower().startswith("add "):
-            note = raw[4:].strip()
+            rest = raw[4:].strip()
+            target_scope = "global"
+            if rest.startswith("--project "):
+                target_scope = "project"
+                note = rest[len("--project ") :].strip()
+            elif rest == "--project":
+                note = ""
+            else:
+                note = rest
             if not note:
-                raise invalid_params("Usage: /memory add <note>")
-            mem_file = tobi_home() / "memory" / "MEMORY.md"
+                raise invalid_params("Usage: /memory add [--project] <note>")
+            secret_hit = detect_memory_secret(note)
+            if secret_hit:
+                raise invalid_params(f"Refused to save memory note containing {secret_hit}")
+            mem_dir = (
+                resolve_project_memory_dir(ws) if target_scope == "project" else global_memory_dir()
+            )
+            mem_file = mem_dir / "MEMORY.md"
             mem_file.parent.mkdir(parents=True, exist_ok=True)
             prefix = (
                 "\n"
@@ -265,19 +285,25 @@ class CommandOpsMethodsMixin:
                 fh.write(f"{prefix}- {note}\n")
             return {
                 "kind": "message",
-                "output": f"Saved memory note to {mem_file} (disk-only; run /reload --apply or start a new thread to inject).",
+                "output": f"Saved {target_scope} memory note to {mem_file} (disk-only; run /reload --apply or start a new thread to inject).",
                 "path": str(mem_file),
+                "scope": target_scope,
                 "requires_new_thread": True,
                 "apply_hint": "/reload --apply",
             }
         rules = self._mention_discover_rules(ws)
-        mem_dir = tobi_home() / "memory"
-        mem_files = sorted(mem_dir.glob("*.md")) if mem_dir.is_dir() else []
+        glob_dir = global_memory_dir()
+        proj_dir = resolve_project_memory_dir(ws)
+        glob_files = list_memory_files(glob_dir)
+        proj_files = list_memory_files(proj_dir)
+        mem_files = [*proj_files, *glob_files]
         lines = [f"Rules & Memory files ({len(rules) + len(mem_files)}):"]
         for r in rules:
             lines.append(f" - [{r['metadata']['scope']}] {r['label']} ({r['metadata']['path']})")
-        for mf in mem_files:
-            lines.append(f" - [memory] {mf.name} ({mf})")
+        for mf in proj_files:
+            lines.append(f" - [project-memory] {mf.name} ({mf})")
+        for mf in glob_files:
+            lines.append(f" - [global-memory] {mf.name} ({mf})")
         out_dict: dict[str, Any] = {
             "kind": "message",
             "output": "\n".join(lines),

@@ -1,0 +1,1 @@
+Read, list, write, or delete persistent Markdown memory files (`MEMORY.md` index and topic `.md` files) scoped to `project` (`~/.tobi/projects/<repo>/memory/`) or `global` (`~/.tobi/memory/`). Writes persist to disk for future threads without mutating the current thread's frozen KV prefix.

@@ -20,10 +20,6 @@ import type { SettingsCategory } from '../settings/model';
 
 /** Context callbacks for strictly client-local UI commands. */
 export interface LocalCommandContext {
-  lastAssistantText: () => string;
-  toggleTheme: () => void;
-  toggleVim: () => void;
-  exit: () => void;
   openHelp: () => void;
 }
 
@@ -56,14 +52,52 @@ export type OmniboxEntry =
       isCategory: boolean;
     };
 
-/** The strict client-local set (COMMANDS.md §1.2). Nothing else runs locally. */
+/** The strict client-local set for Desktop GUI. */
 export const CLIENT_LOCAL_COMMANDS: CommandDescriptor[] = [
-  { name: 'help', aliases: [], description: 'Show help (merges server commands)', scope: 'global', category: 'ui' },
-  { name: 'copy', aliases: [], description: 'Copy the last assistant message', scope: 'global', category: 'ui' },
-  { name: 'theme', aliases: [], description: 'Switch desktop theme', scope: 'global', category: 'ui' },
-  { name: 'vim', aliases: [], description: 'Toggle Vim input keybindings', scope: 'global', category: 'ui' },
-  { name: 'exit', aliases: ['quit'], description: 'Close the desktop window', scope: 'global', category: 'ui' },
+  { name: 'help', aliases: [], description: 'Show available slash commands', scope: 'global', category: 'ui' },
 ];
+
+/**
+ * Core server/UI commands hidden from the Desktop `/` autocomplete popover
+ * (still executable when typed manually, and kept in full for CLI/TUI).
+ */
+export const DESKTOP_HIDDEN_CORE_COMMANDS = new Set<string>([
+  'help',
+  'clear',
+  'context',
+  'resume',
+  'rewind',
+  'fork',
+  'rename',
+  'model',
+  'effort',
+  'fast',
+  'permissions',
+  'sandbox',
+  'connect',
+  'config',
+  'mcp',
+  'plugins',
+  'skills',
+  'agents',
+  'tasks',
+  'hooks',
+  'diff',
+  'cost',
+  'status',
+  'doctor',
+  'remote-control',
+  'pin',
+  'unpin',
+  'archive',
+  'worktree',
+  'automations',
+]);
+
+/** Filter out TUI-oriented built-in commands from the Desktop `/` autocomplete list. */
+export function filterDesktopSlashCommands(commands: CommandDescriptor[]): CommandDescriptor[] {
+  return commands.filter((c) => !DESKTOP_HIDDEN_CORE_COMMANDS.has(c.name.toLowerCase()));
+}
 
 /** Argument usage hints displayed beside slash commands in Composer autocomplete. */
 export const COMMAND_ARG_HINT: Record<string, string> = {
@@ -76,7 +110,7 @@ export const COMMAND_ARG_HINT: Record<string, string> = {
   model: '[provider] <model>',
   permissions: '[ask|on-request|full]',
   config: '[set] <key> [value]',
-  memory: '[list|add <note>]',
+  memory: '[list|add [--project] <note>]',
   worktree: '[list|create|apply|remove ...]',
   tasks: '[list|logs <id>|kill <id>]',
   automations: '[list|run <id>]',
@@ -154,23 +188,6 @@ export async function executeSlashCommand(opts: {
   switch (name) {
     case 'help':
       opts.local.openHelp();
-      return;
-    case 'copy':
-      try {
-        await navigator.clipboard.writeText(opts.local.lastAssistantText());
-        opts.onResult('Copied last assistant message to clipboard.');
-      } catch {
-        opts.onResult('Clipboard unavailable.');
-      }
-      return;
-    case 'theme':
-      opts.local.toggleTheme();
-      return;
-    case 'vim':
-      opts.local.toggleVim();
-      return;
-    case 'exit':
-      opts.local.exit();
       return;
     default:
       break;

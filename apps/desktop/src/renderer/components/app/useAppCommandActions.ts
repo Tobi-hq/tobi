@@ -2,7 +2,13 @@
  * Slash command execution, UI action routing, and command output handling for
  * `App.tsx`. Extracted from `useAppTurnActions.ts` to keep hooks <= 400 lines.
  */
-import { useCallback, useMemo, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useMemo,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type {
   CommandDescriptor,
@@ -25,7 +31,7 @@ import type { InspectorTabRequest } from '../Inspector';
 import type { NavView } from '../LeftRail';
 import { SETTINGS_CATEGORY_ORDER, type SettingsCategory, type SettingsScope } from '../settings/model';
 import { useFeedback } from '../ui';
-import { PINNED_THREADS_KEY, persistStringList, type Theme } from './storage';
+import { PINNED_THREADS_KEY, persistStringList } from './storage';
 
 const INSPECTION_CMDS = new Set([
   'doctor', 'skills', 'hooks', 'status', 'sandbox', 'archive', 'worktree',
@@ -35,14 +41,11 @@ const INSPECTION_CMDS = new Set([
 
 export interface UseAppCommandActionsParams {
   client: TobiRpcClient;
-  streamRef: MutableRefObject<StreamState>;
   resolvedWorkspaceRootRef: MutableRefObject<string>;
   thread: Thread | null;
   view: NavView;
   setView: Dispatch<SetStateAction<NavView>>;
   serverCommands: CommandDescriptor[];
-  setTheme: Dispatch<SetStateAction<Theme>>;
-  setVimMode: Dispatch<SetStateAction<boolean>>;
   setBanner: Dispatch<SetStateAction<string | null>>;
   pickFolder: () => Promise<string | null>;
   openWorkspace: (
@@ -78,14 +81,11 @@ export interface UseAppCommandActionsParams {
 /** Manage slash command catalog, execution, and UI side-effects. */
 export function useAppCommandActions({
   client,
-  streamRef,
   resolvedWorkspaceRootRef,
   thread,
   view,
   setView,
   serverCommands,
-  setTheme,
-  setVimMode,
   setBanner,
   pickFolder,
   openWorkspace,
@@ -114,28 +114,14 @@ export function useAppCommandActions({
   const { t } = useI18n();
   const { toast } = useFeedback();
 
-  const lastAssistantText = useCallback(() => {
-    const rows = streamRef.current.rows;
-    for (let i = rows.length - 1; i >= 0; i -= 1) {
-      const r = rows[i];
-      if (r.type === 'assistant' && r.item.text) return r.item.text;
-    }
-    return '';
-  }, [streamRef]);
-
   const local: LocalCommandContext = useMemo(
     () => ({
-      lastAssistantText,
-      toggleTheme: () =>
-        setTheme((prev) => (prev === 'light' ? 'dark' : prev === 'dark' ? 'system' : 'light')),
-      toggleVim: () => setVimMode((v) => !v),
-      exit: () => void window.tobi.disconnect(),
       openHelp: () =>
         setBanner(
-          'Local: /help /copy /theme /vim /exit · All other /commands run on tobi-app-server via command.execute.',
+          'Desktop slash menu: /compact /btw /review /init /memory /plan /reload /export (plus plugin commands).',
         ),
     }),
-    [lastAssistantText, setBanner, setTheme, setVimMode],
+    [setBanner],
   );
 
   const allCommands = useMemo(() => mergeCommands(serverCommands), [serverCommands]);

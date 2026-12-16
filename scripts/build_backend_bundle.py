@@ -69,6 +69,8 @@ _HIDDEN_IMPORTS = ("psutil",)
 _REQUIRED_BUNDLED_FILES = (
     "tobi_harness/prompts/base.md",
     "tobi_harness/prompts/env.md",
+    "tobi_harness/prompts/memory.md",
+    "tobi_harness/prompts/tool_memory.md",
     "tobi_core/compact/prompt.md",
     "tobi_cli/man/help.md",
 )

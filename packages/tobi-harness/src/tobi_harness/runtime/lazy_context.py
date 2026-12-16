@@ -28,7 +28,7 @@ from ..paths import tobi_home
 DEFAULT_TOOL_OUTPUT_SPILL_CHARS = 12_000
 DEFAULT_SPILL_HEAD_CHARS = 4_000
 DEFAULT_SPILL_TAIL_CHARS = 3_000
-NEVER_SPILL_TOOLS = frozenset({"archive", "read_conversation"})
+NEVER_SPILL_TOOLS = frozenset({"archive", "read_conversation", "memory"})
 
 
 def _snap_head_newline(text: str, limit: int) -> str:
@@ -609,20 +609,28 @@ def render_deferred_tools_catalog(
 # ---------------------------------------------------------------------------
 
 
-def curated_readonly_context_roots() -> tuple[list[Path], list[Path]]:
+def curated_readonly_context_roots(
+    workspace_root: str | None = None,
+) -> tuple[list[Path], list[Path]]:
     """Return ``(allowed_dirs, allowed_exact_files)`` for read-only lazy context pulls.
 
     Strictly limits access to rules, skills, installed plugins, tool schemas,
-    and global AGENTS.md — never granting access to credentials, secrets, or DBs.
+    memory stores, and global AGENTS.md — never granting access to credentials,
+    secrets, or DBs.
     """
+    from .memory_store import global_memory_dir, resolve_project_memory_dir
+
     home_tobi = tobi_home()
     allowed_dirs = [
         home_tobi / "rules",
         home_tobi / "skills",
         home_tobi / "plugins",
         home_tobi / "tool_schemas",
+        global_memory_dir(),
         Path.home() / ".agents" / "skills",
     ]
+    if workspace_root:
+        allowed_dirs.append(resolve_project_memory_dir(workspace_root))
     allowed_files = [
         home_tobi / "AGENTS.md",
     ]
