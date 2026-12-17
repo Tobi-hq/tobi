@@ -300,7 +300,8 @@ export function useProviderActions(
       state.setAddError(t('onboarding.error.duplicate'));
       return;
     }
-    if (!state.newHost.trim()) {
+    const selectedProto = state.protocols.find((p) => p.id === state.newWire);
+    if (!state.newHost.trim() && selectedProto?.source !== 'plugin') {
       state.setAddError(t('onboarding.error.hostRequired'));
       return;
     }
@@ -313,7 +314,7 @@ export function useProviderActions(
       await client.call('provider.set', {
         name: id,
         protocol: state.newWire,
-        api_base: state.newHost.trim(),
+        api_base: state.newHost.trim() || undefined,
         api_key: state.newKey.trim() || undefined,
         scope: 'user',
       });

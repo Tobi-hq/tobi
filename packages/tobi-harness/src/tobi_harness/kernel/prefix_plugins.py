@@ -351,6 +351,7 @@ class KernelPrefixPluginsMixin:
             has_python_worker = (
                 manifest.capabilities.backend is not None
                 or manifest.capabilities.sandbox is not None
+                or bool(manifest.capabilities.providers)
             )
             if not has_python_worker:
                 continue

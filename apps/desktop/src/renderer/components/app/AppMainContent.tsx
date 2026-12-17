@@ -48,6 +48,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     railControls,
     setServerReloadSeq,
     refreshExtensions,
+    refreshProviders,
+    onOpenProviderSettings,
     handleSwitchThread,
     archivedThreadIds,
     activePluginView,
@@ -82,6 +84,9 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     cancelTurn,
     tier,
     changeTier,
+    llmAutoApprove,
+    toggleLlmAutoApprove,
+    approverModelLabel,
     env,
     setEnv,
     setRemoteModalOpen,
@@ -91,8 +96,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     selectModel,
     reasoningEffort,
     selectReasoningEffort,
-    planMode,
-    togglePlanMode,
+    agentMode,
+    selectAgentMode,
     onRequestUndo,
     onPin,
     forkThreadById,
@@ -264,7 +269,9 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 onPluginsChanged={() => {
                   setServerReloadSeq((n) => n + 1);
                   void refreshExtensions();
+                  void refreshProviders?.();
                 }}
+                onOpenProviderSettings={onOpenProviderSettings}
                 onSelectThread={(nextTid, archiveParentId) =>
                   handleSwitchThread(nextTid, { archived_parent_thread_id: archiveParentId ?? null })
                 }
@@ -367,6 +374,9 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onCancel={() => void cancelTurn()}
                     tier={tier}
                     onTierChange={(nextTier) => void changeTier(nextTier)}
+                    llmAutoApprove={llmAutoApprove}
+                    onToggleLlmAutoApprove={(next) => void toggleLlmAutoApprove(next)}
+                    approverModelLabel={approverModelLabel}
                     env={env}
                     onEnvChange={setEnv}
                     onConfigureRemote={() => setRemoteModalOpen(true)}
@@ -378,8 +388,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onSelectReasoningEffort={(eff) => void selectReasoningEffort(eff)}
                     sandboxBackends={sandboxBackends}
                     sandboxEnforcement={sandboxEnforcement}
-                    planMode={planMode}
-                    onTogglePlanMode={() => void togglePlanMode()}
+                    agentMode={agentMode}
+                    onAgentModeChange={(next) => void selectAgentMode(next)}
                     planGoal={shell.planGoal}
                     planSteps={shell.planSteps}
                     pendingPlanApproval={shell.pendingPlanApproval}
@@ -470,6 +480,9 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     remoteEndpoint={props.remoteEndpoint}
                     tier={props.tier}
                     changeTier={props.changeTier}
+                    llmAutoApprove={props.llmAutoApprove}
+                    toggleLlmAutoApprove={props.toggleLlmAutoApprove}
+                    approverModelLabel={props.approverModelLabel}
                     selectedModel={props.selectedModel}
                     selectedProvider={props.selectedProvider}
                     providers={props.providers}
@@ -491,8 +504,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     sandboxBackends={props.sandboxBackends}
                     selectedSandboxBackend={props.selectedSandboxBackend}
                     setSelectedSandboxBackend={props.setSelectedSandboxBackend}
-                    planMode={props.planMode}
-                    togglePlanMode={props.togglePlanMode}
+                    agentMode={props.agentMode}
+                    selectAgentMode={props.selectAgentMode}
                     activity={props.activity}
                     onPluginNotify={handlePluginNotify}
                     isSplitPane={hasSplit}
@@ -566,13 +579,16 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                       selectedModel={selectedModel}
                       tier={tier}
                       changeTier={changeTier}
+                      llmAutoApprove={llmAutoApprove}
+                      toggleLlmAutoApprove={toggleLlmAutoApprove}
+                      approverModelLabel={approverModelLabel}
                       env={env}
                       setEnv={setEnv}
                       reasoningEffort={reasoningEffort}
                       selectReasoningEffort={selectReasoningEffort}
                       selectModel={selectModel}
-                      planMode={planMode}
-                      togglePlanMode={togglePlanMode}
+                      agentMode={agentMode}
+                      selectAgentMode={selectAgentMode}
                       sandboxBackends={sandboxBackends}
                       selectedSandboxBackend={props.selectedSandboxBackend}
                       setSelectedSandboxBackend={props.setSelectedSandboxBackend}

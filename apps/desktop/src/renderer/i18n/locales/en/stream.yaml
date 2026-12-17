@@ -175,3 +175,9 @@ timeline.pinned: Pinned
 timeline.jumpToTurn: Jump to turn
 timeline.today: Today
 timeline.yesterday: Yesterday
+
+stream.earlierTurnsHidden: "{count} earlier turns not loaded"
+stream.earlierMessagesHidden: "{count} earlier messages not loaded"
+stream.loadEarlierTurns: "Load {count} earlier"
+stream.loadEarlier: Load earlier
+stream.loadAllHistory: Load all

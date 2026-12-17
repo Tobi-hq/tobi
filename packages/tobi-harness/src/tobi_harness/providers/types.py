@@ -173,6 +173,65 @@ class ProviderConfig:
     thinking_budgets: dict[str, int] | None = None
     reasoning_models: list[str] | None = None
     include_encrypted_reasoning: bool | None = None
+    extra_headers: dict[str, str] | None = None
+    extra_body: dict[str, Any] | None = None
+    protocol_options: dict[str, Any] | None = None
+
+
+def apply_extra_headers(headers: dict[str, str], config: ProviderConfig) -> None:
+    """Case-insensitively merge ``config.extra_headers`` into outgoing request headers."""
+    extra = config.extra_headers
+    if not isinstance(extra, dict) or not extra:
+        return
+    for raw_k, raw_v in extra.items():
+        key = str(raw_k or "").strip()
+        if not key or raw_v is None:
+            continue
+        low = key.lower()
+        for existing in [k for k in headers if k.lower() == low]:
+            headers.pop(existing, None)
+        headers[key] = str(raw_v)
+
+
+def apply_protocol_payload_options(
+    payload: dict[str, Any],
+    config: ProviderConfig,
+    req: ProviderRequest,
+) -> dict[str, Any]:
+    """Apply plugin-declared ``extra_body`` and whitelisted ``protocol_options`` safely."""
+    out = dict(payload)
+    if isinstance(config.extra_body, dict) and config.extra_body:
+        out.update(config.extra_body)
+    if isinstance(req.extra_body, dict) and req.extra_body:
+        out.update(req.extra_body)
+    opts = config.protocol_options if isinstance(config.protocol_options, dict) else {}
+    if opts.get("force_store_false"):
+        out["store"] = False
+    if opts.get("instructions_from_system") and not out.get("instructions"):
+        out["instructions"] = req.system_prompt or "You are a helpful coding assistant."
+    strip_keys = opts.get("strip_body_keys")
+    if isinstance(strip_keys, (list, tuple, set)):
+        for k in strip_keys:
+            if isinstance(k, str) and k:
+                out.pop(k, None)
+    return out
+
+
+def resolve_endpoint_url(
+    api_base: str,
+    default_suffix: str,
+    protocol_options: dict[str, Any] | None = None,
+) -> str:
+    """Build the target URL from ``api_base``, honoring optional ``protocol_options.endpoint_path``."""
+    base = api_base.rstrip("/")
+    opts = protocol_options if isinstance(protocol_options, dict) else {}
+    override = str(opts.get("endpoint_path") or "").strip()
+    if override:
+        if override.startswith(("http://", "https://")):
+            return override
+        rel = override if override.startswith("/") else f"/{override}"
+        return f"{base}{rel}"
+    return base if base.endswith(default_suffix) else f"{base}{default_suffix}"
 
 
 def apply_provider_session_headers(
@@ -792,9 +851,12 @@ __all__ = [
     "ProviderResponse",
     "ProviderTransport",
     "ToolCallRequest",
+    "apply_extra_headers",
+    "apply_protocol_payload_options",
     "apply_provider_session_headers",
     "infer_protocol",
     "parse_tool_arguments",
+    "resolve_endpoint_url",
     "resolve_provider_config",
     "resolve_thread_defaults",
 ]

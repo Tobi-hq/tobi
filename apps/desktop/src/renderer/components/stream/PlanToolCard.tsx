@@ -6,7 +6,7 @@ import type { ToolCallItem } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { AnsiText } from '../ansi';
 import type { PlanDocument } from '../inspector/FilesPanes';
-import { Icon, cx } from '../ui';
+import { Icon, ScrollArea, cx } from '../ui';
 import { Markdown } from './MarkdownView';
 import { formatJsonIfValid, strOr, tryParseJsonRecord } from './toolClassify';
 
@@ -123,14 +123,30 @@ export const PlanToolCard = memo(function PlanToolCard({
           </div>
         )}
         {!parsed && stdout && (
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap border-t border-hairline/60 p-3 font-code text-code-sm text-on-surface selectable">
-            {formatJsonIfValid(stdout)}
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="border-t border-hairline/60"
+            viewportClassName="max-h-48 p-3"
+          >
+            <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+              {formatJsonIfValid(stdout)}
+            </pre>
+          </ScrollArea>
         )}
         {stderr && (
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap border-t border-hairline/60 bg-diff-del-bg p-3 font-code text-code-sm text-diff-del selectable">
-            <AnsiText text={stderr} className="text-diff-del" />
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="border-t border-hairline/60 bg-diff-del-bg"
+            viewportClassName="max-h-40 p-3"
+          >
+            <pre className="whitespace-pre-wrap font-code text-code-sm text-diff-del selectable">
+              <AnsiText text={stderr} className="text-diff-del" />
+            </pre>
+          </ScrollArea>
         )}
       </div>
     );
@@ -210,9 +226,15 @@ export const PlanToolCard = memo(function PlanToolCard({
         )}
 
         {planMd && (
-          <div className="max-h-60 overflow-auto border-t border-hairline/60 px-inset-sm py-inset-xs text-body-sm selectable">
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="border-t border-hairline/60"
+            viewportClassName="max-h-60 px-inset-sm py-inset-xs text-body-sm selectable"
+          >
             <Markdown text={planMd} />
-          </div>
+          </ScrollArea>
         )}
 
         {message && (
@@ -222,15 +244,31 @@ export const PlanToolCard = memo(function PlanToolCard({
         )}
 
         {!parsed && stdout && (
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap border-t border-hairline/60 p-3 font-code text-code-sm text-on-surface selectable">
-            {formatJsonIfValid(stdout)}
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="border-t border-hairline/60"
+            viewportClassName="max-h-48 p-3"
+          >
+            <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+              {formatJsonIfValid(stdout)}
+            </pre>
+          </ScrollArea>
         )}
 
         {stderr && (
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap border-t border-hairline/60 bg-diff-del-bg p-3 font-code text-code-sm text-diff-del selectable">
-            <AnsiText text={stderr} className="text-diff-del" />
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="border-t border-hairline/60 bg-diff-del-bg"
+            viewportClassName="max-h-40 p-3"
+          >
+            <pre className="whitespace-pre-wrap font-code text-code-sm text-diff-del selectable">
+              <AnsiText text={stderr} className="text-diff-del" />
+            </pre>
+          </ScrollArea>
         )}
       </div>
     );
@@ -263,14 +301,30 @@ export const PlanToolCard = memo(function PlanToolCard({
         </div>
       )}
       {!parsed && stdout && (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap border-t border-hairline/60 p-3 font-code text-code-sm text-on-surface selectable">
-          {formatJsonIfValid(stdout)}
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="border-t border-hairline/60"
+          viewportClassName="max-h-48 p-3"
+        >
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+            {formatJsonIfValid(stdout)}
+          </pre>
+        </ScrollArea>
       )}
       {stderr && (
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap border-t border-hairline/60 bg-diff-del-bg p-3 font-code text-code-sm text-diff-del selectable">
-          <AnsiText text={stderr} className="text-diff-del" />
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="border-t border-hairline/60 bg-diff-del-bg"
+          viewportClassName="max-h-40 p-3"
+        >
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-diff-del selectable">
+            <AnsiText text={stderr} className="text-diff-del" />
+          </pre>
+        </ScrollArea>
       )}
     </div>
   );

@@ -14,6 +14,7 @@ import {
 } from './motion';
 import { NotificationBell } from './NotificationCenter';
 import { Icon, IconButton, Tooltip, cx } from './primitives';
+import { ScrollArea } from './scroll';
 
 /** Accessible centered or click-origin preview modal dialog rendered into `document.body`. */
 export const Modal = memo(function Modal({
@@ -137,12 +138,14 @@ export const Modal = memo(function Modal({
             <IconButton icon="close" label="Close modal" onClick={onClose} size={16} />
           </div>
         </div>
-        <div
+        <ScrollArea
+          axis="y"
           onScroll={(e) => setBodyScrolled(e.currentTarget.scrollTop > 2)}
-          className="tobi-scroll-stable flex min-h-0 flex-1 flex-col gap-rel-group p-inset-md overflow-y-auto"
+          className="flex min-h-0 flex-1 flex-col"
+          viewportClassName="flex min-h-0 flex-1 flex-col gap-rel-group p-inset-md"
         >
           {children}
-        </div>
+        </ScrollArea>
       </div>
     </div>,
     document.body,

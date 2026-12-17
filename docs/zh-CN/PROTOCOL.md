@@ -328,7 +328,9 @@
 | `config.get` | `{ key?, scope?: "effective" \| "user" \| "workspace" }` | 返回生效中或特定作用域的 Tobi 配置值（密钥已脱敏）。 |
 | `config.set` | `{ key, value, scope?: "user" \| "workspace" }` | 持久化配置变更（`~/.tobi/config.toml` 或 `.tobi/config.toml`）并返回 `{ key, value, requires_new_thread }`。 |
 | `mcp.list` | `{ thread_id? }` | 列出已配置的 MCP 服务器、传输状态、健康状态与暴露的工具名称（标明变更是否待新线程生效或已在 `thread_id` 上冻结）。 |
-| `plugin.list` | `{ thread_id? }` | 列出已安装的插件（`tobi-plugin-host` 中的 `Stable Tier` 与 `PluginScope` 中的 `Kernel Tier`）、`version`、`tier`、`plugin_api`、启用状态、健康状态以及 `thread_id` 是否持有较旧的冻结快照（`requires_new_thread`）。 |
+| `plugin.list` | `{ thread_id? }` | 列出已安装的插件（`tobi-plugin-host` 中的 `Stable Tier` 与 `PluginScope` 中的 `Kernel Tier`）、`version`、`tier`、`plugin_api`、启用状态、声明的 `providers` 与实时 `provider_auth_states`、健康状态以及 `thread_id` 是否持有较旧的冻结快照（`requires_new_thread`）。 |
+| `provider.list` | `{ workspace_root? }` | 列出内置、自定义及插件（`source: "plugin"`）模型供应商，同时返回动态 `protocols[]`（内置格式 + `register_wire_format = true` 的自定义传输插件）、OAuth `auth_state`，以及当依赖插件被禁用/卸载时的 `missing_protocol_plugin` 警告。 |
+| `provider.auth.*`（`start`、`poll`、`complete`、`cancel`、`logout`、`status`） | `{ provider?, mode?, flow_id?, code?, redirect_url? }` | 启动由 Core 拥有的临时 `127.0.0.1` 环回 HTTP 回调服务（支持手动粘贴回调 URL/授权码与 Device Code 轮询），将加密 OAuth 令牌隔离保存至 `__oauth__:<provider>`（`oauth_b64:...`），并支持注销与吊销。对话补全时自动透明触发单飞令牌刷新与 401 重试。 |
 | `plugin.install` / `uninstall` / `enable` / `disable` / `configure` / `reload` | 参见 [PLUGINS.md](PLUGINS.md#82-plugin-lifecycle-configuration--secrets-rpcs) | 服务端托管安装（在 `~/.tobi/plugin-env/` 中进行演练依赖检查）、权限确认、非密钥配置以及干净的 `tobi-plugin-host` / `PluginScope` 重载（保留冻结工具集）。 |
 | `plugin.secrets.set` / `delete` / `status` | `{ plugin_id, ... }` | 仅写密钥存储（`0600` 凭据）与密钥键状态检查；密钥按插件允许列表注入，绝不回显。 |
 | `plugin.ui.list` / `render` / `action` / `token` | 参见 [PLUGINS.md](PLUGINS.md#83-frontend-ui--extension-rpcs) | 分层插槽树（Slot Tree）发现（`plugin.ui.list` 返回跨规范点分路径如 `workbench.side_panel`、`conversation.composer.above`、`conversation.tool_call`、`inspector.tabs`、`settings.section` 的 `{ views, entries, conflicts }`，支持 `list`/`keyed`/`single`/`chain` 组合模式及 `core.*` 受保护核心插槽强制约束）、声明式 `PluginUiTree` v1 渲染（支持 `handled` 回退）、短时效 `/plugin-ui/...` 能力令牌，以及经过净化的 `tobi:activity` 桥接脉冲事件。 |
@@ -372,7 +374,7 @@
 | `-32012` | `PLUGIN_PERMISSION_DENIED` | 请求的操作、宿主调用或沙盒策略违反了声明的 `[permissions]` 或缺少用户批准。 |
 | `-32013` | `PLUGIN_HOST_UNAVAILABLE` | `tobi-plugin-host` 子进程正在重启、已超时或初始化失败。 |
 | `-32014` | `SANDBOX_BACKEND_NOT_FOUND` | `thread.create` 中请求的 `sandbox_backend` 未注册、已禁用或缺少必需的配置/密钥。 |
-| `-32015` | `AUTOMATION_NOT_FOUND` | 未知的 `automation_id`。 |
+| `-32015` | `AUTOMATION_NOT_FOUND` | 主 app-server RPC 面上存在未知的 `automation_id`。*（在 `tobi-plugin-host` 内部线调用中，`-32015` 表示 `PROVIDER_NOT_FOUND`。）* |
 | `-32016` | `AUTOMATION_UNTRUSTED` | 试图启用或触发未受信任或已修改（哈希过期）的 `.tobi/automations/*.toml` 自动化任务。 |
 | `-32017` | `AUTOMATION_ALREADY_RUNNING` | 触发请求被 `concurrency_policy = "skip_if_running"` 或 `cooldown_s` 拒绝。 |
 | `-32018` | `AUTOMATION_BUDGET_EXCEEDED` | 超出单次运行或每日费用/token/轮次护栏上限。 |

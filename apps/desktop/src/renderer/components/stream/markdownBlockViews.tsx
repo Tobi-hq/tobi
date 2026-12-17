@@ -2,7 +2,7 @@
  * Block-level AST sub-renderers (`MarkdownList`, `MemoMarkdownBlock`) for `MarkdownView`.
  */
 import { memo, type ReactNode } from 'react';
-import { Icon, cx } from '../ui';
+import { Icon, ScrollArea, cx } from '../ui';
 import type { StreamRenderContext } from './StreamTextEffects';
 import type { ListNode, MdBlock } from './markdownCore';
 import { CodeBlock, findOffset } from './markdownPrimitives';
@@ -258,7 +258,13 @@ export const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
   if (b.type === 'table') {
     let off = blockOffset;
     return (
-      <div className="w-full overflow-x-auto rounded-lg border border-hairline bg-surface-container-lowest">
+      <ScrollArea
+        axis="x"
+        stickyHorizontal
+        noEndClearance
+        className="w-full rounded-lg border border-hairline bg-surface-container-lowest"
+        viewportClassName="w-full rounded-lg"
+      >
         <table className="w-full border-collapse text-left font-body text-body-md">
           <thead className="border-b border-hairline bg-surface-container-low/80">
             <tr>
@@ -302,7 +308,7 @@ export const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
     );
   }
   if (b.type === 'hr') {

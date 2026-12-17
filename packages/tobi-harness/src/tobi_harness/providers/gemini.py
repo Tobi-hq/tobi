@@ -28,6 +28,8 @@ from .types import (
     ProviderRequest,
     ProviderResponse,
     ToolCallRequest,
+    apply_extra_headers,
+    apply_protocol_payload_options,
     apply_provider_session_headers,
     parse_tool_arguments,
 )
@@ -359,7 +361,16 @@ class GeminiTransport:
         self._fallback_session_id = f"tobi-{uuid.uuid4().hex[:16]}"
 
     def complete_sync(self, req: ProviderRequest) -> ProviderResponse:
-        payload = build_gemini_payload(req, thinking_budgets=self.config.thinking_budgets)
+        opts = (
+            self.config.protocol_options if isinstance(self.config.protocol_options, dict) else {}
+        )
+        if opts.get("force_stream"):
+            return self.complete_stream_sync(req)
+        payload = apply_protocol_payload_options(
+            build_gemini_payload(req, thinking_budgets=self.config.thinking_budgets),
+            self.config,
+            req,
+        )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
         headers: dict[str, str] = {"Content-Type": "application/json"}
@@ -371,6 +382,7 @@ class GeminiTransport:
             req,
             fallback_session_id=self._fallback_session_id,
         )
+        apply_extra_headers(headers, self.config)
 
         def _make_req() -> urllib.request.Request:
             return urllib.request.Request(
@@ -396,7 +408,11 @@ class GeminiTransport:
         on_delta: Callable[[str], Any] | None = None,
         on_reasoning_delta: Callable[[str], Any] | None = None,
     ) -> ProviderResponse:
-        payload = build_gemini_payload(req, thinking_budgets=self.config.thinking_budgets)
+        payload = apply_protocol_payload_options(
+            build_gemini_payload(req, thinking_budgets=self.config.thinking_budgets),
+            self.config,
+            req,
+        )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
         stream_headers: dict[str, str] = {
@@ -411,6 +427,7 @@ class GeminiTransport:
             req,
             fallback_session_id=self._fallback_session_id,
         )
+        apply_extra_headers(stream_headers, self.config)
 
         def _make_req() -> urllib.request.Request:
             return urllib.request.Request(

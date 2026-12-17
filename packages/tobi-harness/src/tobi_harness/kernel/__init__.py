@@ -135,8 +135,10 @@ class ServerKernel(
         self.mcp_servers: list[dict[str, Any]] = []
         self.commands: dict[str, dict[str, Any]] = {}
         self._btw_tasks: dict[str, asyncio.Task[Any]] = {}
+        from ..providers.plugin_bridge import PluginProviderManager
         from ..runtime import BackgroundTaskManager, SubagentManager, SwarmBoard
 
+        self.provider_plugins = PluginProviderManager(self)
         self.task_manager = BackgroundTaskManager(on_update=self._on_task_updated)
         self.subagent_manager = SubagentManager(kernel=self, on_update=self._on_subagent_updated)
         self.swarm_board = SwarmBoard(kernel=self)
@@ -220,6 +222,30 @@ class ServerKernel(
             except Exception:  # noqa: BLE001
                 pass
 
+    async def resolve_provider_and_transport(
+        self,
+        *,
+        model: str = "",
+        protocol: str | None = None,
+        api_key: str | None = None,
+        api_base: str | None = None,
+        provider: str | None = None,
+        workspace_root: str | None = None,
+        thread_id: str = "",
+        cache_key: str | None = None,
+    ) -> tuple[Any, Any] | None:
+        """Resolve ``(ProviderConfig, ProviderTransport)`` across built-in and plugin providers."""
+        return await self.provider_plugins.resolve_transport(
+            model=model,
+            protocol=protocol,
+            api_key=api_key,
+            api_base=api_base,
+            provider=provider,
+            workspace_root=workspace_root,
+            thread_id=thread_id,
+            cache_key=cache_key,
+        )
+
     # =====================================================================
     # RPC dispatch
     # =====================================================================
@@ -270,6 +296,8 @@ class ServerKernel(
         if hasattr(self, "subagent_manager"):
             await self.subagent_manager.shutdown()
         await self.automations.stop_scheduler()
+        if hasattr(self, "provider_plugins"):
+            await self.provider_plugins.aclose()
         self.terminals.close_all()
         for st in list(self.threads.values()):
             if st.sandbox_session is not None and hasattr(st.sandbox_session, "destroy"):

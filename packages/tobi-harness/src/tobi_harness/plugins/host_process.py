@@ -304,3 +304,176 @@ class HostSandboxProxyMixin:
             {"session_id": session_id, "checkpoint_id": checkpoint_id},
         )
         return bool(res.get("restored", False))
+
+    # -- Provider Plugin v1 proxies -----------------------------------------
+
+    async def provider_auth_start(
+        self,
+        provider_id: str,
+        *,
+        mode: str = "oauth_pkce",
+        callback_url: str | None = None,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.auth_start",
+            {
+                "provider_id": provider_id,
+                "mode": mode,
+                "callback_url": callback_url,
+                "settings": settings,
+            },
+        )
+
+    async def provider_auth_complete(
+        self,
+        provider_id: str,
+        *,
+        mode: str = "oauth_pkce",
+        code: str | None = None,
+        state: str | None = None,
+        redirect_url: str | None = None,
+        callback_url: str | None = None,
+        flow_state: dict[str, Any] | None = None,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.auth_complete",
+            {
+                "provider_id": provider_id,
+                "mode": mode,
+                "code": code,
+                "state": state,
+                "redirect_url": redirect_url,
+                "callback_url": callback_url,
+                "flow_state": dict(flow_state or {}),
+                "settings": settings,
+            },
+        )
+
+    async def provider_auth_poll(
+        self,
+        provider_id: str,
+        *,
+        flow_state: dict[str, Any] | None = None,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.auth_poll",
+            {
+                "provider_id": provider_id,
+                "flow_state": dict(flow_state or {}),
+                "settings": settings,
+            },
+        )
+
+    async def provider_auth_refresh(
+        self,
+        provider_id: str,
+        tokens: dict[str, Any],
+        *,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.auth_refresh",
+            {
+                "provider_id": provider_id,
+                "tokens": dict(tokens),
+                "settings": settings,
+            },
+        )
+
+    async def provider_auth_revoke(
+        self,
+        provider_id: str,
+        tokens: dict[str, Any] | None = None,
+        *,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.auth_revoke",
+            {
+                "provider_id": provider_id,
+                "tokens": dict(tokens) if tokens else None,
+                "settings": settings,
+            },
+        )
+
+    async def provider_auth_status(
+        self,
+        provider_id: str,
+        *,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.auth_status",
+            {"provider_id": provider_id, "settings": settings},
+        )
+
+    async def provider_resolve_request(
+        self,
+        provider_id: str,
+        *,
+        model: str,
+        tokens: dict[str, Any] | None = None,
+        settings: dict[str, Any] | None = None,
+        thread_id: str = "",
+        cache_key: str | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.resolve_request",
+            {
+                "provider_id": provider_id,
+                "model": model,
+                "tokens": dict(tokens) if tokens else None,
+                "settings": settings,
+                "thread_id": thread_id,
+                "cache_key": cache_key,
+            },
+        )
+
+    async def provider_list_models(
+        self,
+        *,
+        provider_id: str = "",
+        protocol_id: str = "",
+        tokens: dict[str, Any] | None = None,
+        api_base: str = "",
+        api_key: str = "",
+        settings: dict[str, Any] | None = None,
+        timeout: float | None = 20.0,
+    ) -> list[dict[str, Any]]:
+        res = await self.call(
+            "plugin.provider.list_models",
+            {
+                "provider_id": provider_id,
+                "protocol_id": protocol_id,
+                "tokens": dict(tokens) if tokens else None,
+                "api_base": api_base,
+                "api_key": api_key,
+                "settings": settings,
+            },
+            timeout=timeout,
+        )
+        return list(res.get("models", [])) if isinstance(res, dict) else []
+
+    async def provider_stream_complete(
+        self,
+        request_payload: dict[str, Any],
+        *,
+        on_chunk: Any = None,
+        timeout: float | None = 180.0,
+    ) -> dict[str, Any]:
+        request_id = str(request_payload.get("request_id") or "")
+        listeners = getattr(self, "_provider_stream_listeners", None)
+        if request_id and on_chunk is not None and isinstance(listeners, dict):
+            listeners[request_id] = on_chunk
+        try:
+            return await self.call(
+                "plugin.provider.stream_complete",
+                request_payload,
+                timeout=timeout,
+            )
+        finally:
+            if request_id and isinstance(listeners, dict):
+                listeners.pop(request_id, None)

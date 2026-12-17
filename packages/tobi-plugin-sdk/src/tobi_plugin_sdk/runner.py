@@ -74,6 +74,8 @@ from .protocol import (
     make_success,
     parse_envelope,
 )
+from .provider import ProviderPlugin
+from .runner_provider import ProviderWorkerMixin
 from .runner_sandbox import SandboxWorkerMixin, _ActiveSession
 from .sandbox import SandboxBackend
 
@@ -89,6 +91,8 @@ class _LoadedPlugin:
     permissions: dict[str, Any] = field(default_factory=dict)
     rpc_prefix: str = ""
     sandbox_backends: dict[str, SandboxBackend] = field(default_factory=dict)
+    provider_plugins: dict[str, ProviderPlugin] = field(default_factory=dict)
+    protocol_plugins: dict[str, ProviderPlugin] = field(default_factory=dict)
     sys_paths_added: list[str] = field(default_factory=list)
 
 
@@ -158,7 +162,51 @@ def _instantiate_backend(
     return inst
 
 
-class PluginHostWorker(SandboxWorkerMixin):
+def _instantiate_provider_plugin(
+    target: Any,
+    *,
+    provider_id: str = "",
+    protocol_id: str = "",
+    settings: dict[str, Any],
+    secrets: dict[str, str],
+    permissions: dict[str, Any],
+    host: HostClient,
+) -> ProviderPlugin:
+    if isinstance(target, ProviderPlugin):
+        inst = target
+    elif isinstance(target, type) and issubclass(target, ProviderPlugin):
+        sig = inspect.signature(target.__init__)
+        kwargs: dict[str, Any] = {}
+        for k, v in (
+            ("settings", settings),
+            ("secrets", secrets),
+            ("permissions", permissions),
+            ("host", host),
+        ):
+            if k in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                kwargs[k] = v
+        inst = target(**kwargs)
+    elif callable(target):
+        inst = target()
+    else:
+        raise ProtocolError(
+            INVALID_PARAMS,
+            f"Provider entry {target!r} is neither a ProviderPlugin nor a factory",
+        )
+    if provider_id and not getattr(inst, "provider_id", ""):
+        inst.provider_id = provider_id
+    if protocol_id and not getattr(inst, "protocol_id", ""):
+        inst.protocol_id = protocol_id
+    inst.settings = dict(settings)
+    inst.secrets = dict(secrets)
+    inst.permissions = dict(permissions)
+    inst.host = host
+    return inst
+
+
+class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
     """Single-process ``tobi-plugin-host`` stdio JSON-RPC 2.0 worker hosting Stable Tier plugins."""
 
     def __init__(self, *, write_fn: Any = None) -> None:
@@ -167,6 +215,8 @@ class PluginHostWorker(SandboxWorkerMixin):
         self._pending_reverse: dict[Any, asyncio.Future[Any]] = {}
         self._plugins: dict[str, _LoadedPlugin] = {}
         self._backends: dict[str, tuple[str, SandboxBackend]] = {}
+        self._providers: dict[str, tuple[str, ProviderPlugin]] = {}
+        self._custom_protocols: dict[str, tuple[str, ProviderPlugin]] = {}
         self._sessions: dict[str, _ActiveSession] = {}
         self._rpc_routes: dict[str, tuple[str, str]] = {}
         self._initialized = False
@@ -321,6 +371,15 @@ class PluginHostWorker(SandboxWorkerMixin):
             "sink.deliver": self._sink_deliver,
             "mention.search": self._mention_search,
             "mention.resolve": self._mention_resolve,
+            "plugin.provider.auth_start": self._provider_auth_start,
+            "plugin.provider.auth_complete": self._provider_auth_complete,
+            "plugin.provider.auth_poll": self._provider_auth_poll,
+            "plugin.provider.auth_refresh": self._provider_auth_refresh,
+            "plugin.provider.auth_revoke": self._provider_auth_revoke,
+            "plugin.provider.auth_status": self._provider_auth_status,
+            "plugin.provider.resolve_request": self._provider_resolve_request,
+            "plugin.provider.list_models": self._provider_list_models,
+            "plugin.provider.stream_complete": self._provider_stream_complete,
         }
         fn = handlers.get(method)
         if fn is None:
@@ -347,6 +406,7 @@ class PluginHostWorker(SandboxWorkerMixin):
                 "declarative_ui",
                 "reverse_stream",
                 "reverse_thread_read",
+                "provider.v1",
             ],
         ).model_dump()
 
@@ -472,6 +532,44 @@ class PluginHostWorker(SandboxWorkerMixin):
                 )
                 sandbox_backends[inst.backend_id or bid] = inst
 
+        provider_plugins: dict[str, ProviderPlugin] = {}
+        protocol_plugins: dict[str, ProviderPlugin] = {}
+        provider_descs: list[dict[str, Any]] = []
+        protocol_descs: list[dict[str, Any]] = []
+        loaded_entries: dict[str, ProviderPlugin] = {}
+        raw_providers = caps.get("providers") or [] if isinstance(caps, dict) else []
+        for pspec in raw_providers:
+            if not isinstance(pspec, dict):
+                continue
+            p_entry = str(pspec.get("entry") or "").strip()
+            p_id = str(pspec.get("provider_id") or "").strip().lower()
+            proto_id = str(pspec.get("protocol_id") or "").strip().lower()
+            p_mode = str(pspec.get("mode") or "native_adapter").strip() or "native_adapter"
+            if not p_entry:
+                continue
+            inst = loaded_entries.get(p_entry)
+            if inst is None:
+                p_obj = _import_entry(p_entry, plugin_dir)
+                inst = _instantiate_provider_plugin(
+                    p_obj,
+                    provider_id=p_id,
+                    protocol_id=proto_id,
+                    settings=req.settings,
+                    secrets=req.secrets,
+                    permissions=req.permissions,
+                    host=host_client,
+                )
+                loaded_entries[p_entry] = inst
+            if p_id:
+                provider_plugins[p_id] = inst
+                provider_descs.append(dict(pspec))
+            if proto_id and (
+                p_mode == "custom_transport" or bool(pspec.get("register_wire_format"))
+            ):
+                protocol_plugins[proto_id] = inst
+                if bool(pspec.get("register_wire_format")):
+                    protocol_descs.append(dict(pspec))
+
         loaded = _LoadedPlugin(
             plugin_id=req.plugin_id,
             plugin_dir=req.plugin_dir,
@@ -482,12 +580,18 @@ class PluginHostWorker(SandboxWorkerMixin):
             permissions=dict(req.permissions),
             rpc_prefix=rpc_prefix,
             sandbox_backends=sandbox_backends,
+            provider_plugins=provider_plugins,
+            protocol_plugins=protocol_plugins,
             sys_paths_added=added_paths,
         )
         self._plugins[req.plugin_id] = loaded
 
         for bid, backend in sandbox_backends.items():
             self._backends[bid] = (req.plugin_id, backend)
+        for pid_key, p_inst in provider_plugins.items():
+            self._providers[pid_key] = (req.plugin_id, p_inst)
+        for proto_key, p_inst in protocol_plugins.items():
+            self._custom_protocols[proto_key] = (req.plugin_id, p_inst)
 
         if app_obj is not None:
             for r_method in app_obj.rpcs:
@@ -538,6 +642,8 @@ class PluginHostWorker(SandboxWorkerMixin):
         described["sandbox_backends"] = [
             b.capabilities().model_dump() for b in sandbox_backends.values()
         ]
+        described["providers"] = provider_descs
+        described["protocols"] = protocol_descs
         return {
             "plugin_id": req.plugin_id,
             "loaded": True,
@@ -558,6 +664,10 @@ class PluginHostWorker(SandboxWorkerMixin):
                     pass
         for bid in list(loaded.sandbox_backends.keys()):
             self._backends.pop(bid, None)
+        for pid_key in list(loaded.provider_plugins.keys()):
+            self._providers.pop(pid_key, None)
+        for proto_key in list(loaded.protocol_plugins.keys()):
+            self._custom_protocols.pop(proto_key, None)
         for full in [k for k, (pid, _) in self._rpc_routes.items() if pid == plugin_id]:
             self._rpc_routes.pop(full, None)
         if loaded.app is not None:
@@ -584,6 +694,10 @@ class PluginHostWorker(SandboxWorkerMixin):
         loaded.settings = dict(req.settings)
         for backend in loaded.sandbox_backends.values():
             backend.settings = dict(req.settings)
+        for p_inst in loaded.provider_plugins.values():
+            p_inst.settings = dict(req.settings)
+        for p_inst in loaded.protocol_plugins.values():
+            p_inst.settings = dict(req.settings)
         return {"plugin_id": req.plugin_id, "configured": True}
 
     async def _host_shutdown(self, params: dict[str, Any]) -> dict[str, Any]:

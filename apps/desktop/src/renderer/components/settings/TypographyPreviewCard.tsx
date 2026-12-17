@@ -3,7 +3,7 @@
  * selected or hover-previewed UI and monospace code fonts.
  */
 import { useI18n } from '../../i18n';
-import { Icon, Tag } from '../ui';
+import { Icon, ScrollArea, Tag } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -84,13 +84,21 @@ export function TypographyPreviewCard({
         {t('typography.previewProseAfter')}
       </p>
 
-      <pre
-        style={{ fontFamily: codeStack, fontSize: '0.88em' }}
-        className="selectable overflow-x-auto rounded-sm border border-hairline bg-surface-container-lowest px-3 py-2 leading-relaxed text-on-surface tabular-nums"
+      <ScrollArea
+        axis="x"
+        variant="compact"
+        noEndClearance
+        className="rounded-sm border border-hairline bg-surface-container-lowest"
+        viewportClassName="px-3 py-2"
       >
-        {'0O 1lI {} [] () => !== -> >=\nconst hitRate = 0.942; // ' +
-          t('typography.previewCodeComment')}
-      </pre>
+        <pre
+          style={{ fontFamily: codeStack, fontSize: '0.88em' }}
+          className="selectable leading-relaxed text-on-surface tabular-nums"
+        >
+          {'0O 1lI {} [] () => !== -> >=\nconst hitRate = 0.942; // ' +
+            t('typography.previewCodeComment')}
+        </pre>
+      </ScrollArea>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import type { ApprovalDecision, PendingApproval } from '../../rpc/protocol';
 import type { TobiRpcClient } from '../../rpc/client';
 import { useI18n } from '../i18n';
-import { Button, Icon, useBackgroundRecede, useRegisterModalHost } from './ui';
+import { Button, Icon, ScrollArea, cx, useBackgroundRecede, useRegisterModalHost } from './ui';
 
 interface Props {
   approvals: PendingApproval[];
@@ -67,98 +67,162 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
       className="tobi-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-inverse-surface/40 backdrop-blur-[2px] p-4 app-no-drag"
     >
       <div className="flex w-full max-w-lg flex-col gap-gutter-sm">
-        {approvals.map((a) => (
-          <div
-            key={a.approval_id}
-            className="tobi-dialog-in rounded-2xl border border-hairline bg-surface-container-lowest p-gutter-md shadow-popover flex flex-col gap-gutter-sm"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('approval.title')}
-          >
-            <div className="flex items-center gap-gutter-xs">
-              <Icon name="shield" size={16} className="text-on-surface-variant" />
-              <span className="font-title text-title-md text-on-surface">{t('approval.title')}</span>
-              <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
-                {a.tool_name}
-              </code>
-            </div>
-
-            <p className="font-body text-body-md text-on-surface">{a.reason}</p>
-
-            {a.command_preview && (
-              <pre className="overflow-x-auto rounded border border-hairline bg-surface-container-low p-gutter-sm font-code text-code-sm text-on-surface">
-                {a.command_preview}
-              </pre>
-            )}
-
-            {a.affected_paths.length > 0 && (
-              <div className="flex flex-col gap-gutter-2xs">
-                <span className="font-label text-label-sm text-on-surface-variant">
-                  {t('approval.affectedPaths')}
-                </span>
-                <div className="flex flex-wrap gap-gutter-2xs">
-                  {a.affected_paths.map((p) => (
-                    <code
-                      key={p}
-                      className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface"
-                    >
-                      {p}
-                    </code>
-                  ))}
-                </div>
+        {approvals.map((a) => {
+          const hasAiReview = Boolean(a.llm_summary || a.llm_risk_reason);
+          const isDangerVerdict = a.llm_verdict === 'deny';
+          return (
+            <div
+              key={a.approval_id}
+              className="tobi-dialog-in rounded-2xl border border-hairline bg-surface-container-lowest p-gutter-md shadow-popover flex flex-col gap-gutter-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('approval.title')}
+            >
+              <div className="flex items-center gap-gutter-xs">
+                <Icon name="shield" size={16} className="text-on-surface-variant" />
+                <span className="font-title text-title-md text-on-surface">{t('approval.title')}</span>
+                <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
+                  {a.tool_name}
+                </code>
               </div>
-            )}
 
-            <span className="font-code text-code-sm text-on-surface-variant">
-              turn {a.turn_id} · step {a.step} · {a.approval_id}
-            </span>
+              <p className="font-body text-body-md text-on-surface">{a.reason}</p>
 
-            {errors[a.approval_id] && (
-              <span className="font-body text-body-sm text-error">{errors[a.approval_id]}</span>
-            )}
+              {hasAiReview && (
+                <div
+                  className={cx(
+                    'flex flex-col gap-1 rounded border p-gutter-sm',
+                    isDangerVerdict
+                      ? 'border-diff-del/35 bg-diff-del-bg'
+                      : 'border-hairline bg-surface-container-low',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-gutter-xs">
+                    <div className="flex items-center gap-1">
+                      <Icon
+                        name={isDangerVerdict ? 'warning' : 'auto_awesome'}
+                        size={14}
+                        className={isDangerVerdict ? 'text-diff-del' : 'text-primary'}
+                      />
+                      <span
+                        className={cx(
+                          'font-label text-label-sm font-medium',
+                          isDangerVerdict ? 'text-diff-del' : 'text-on-surface',
+                        )}
+                      >
+                        {isDangerVerdict ? t('approval.aiReviewDanger') : t('approval.aiReviewCaution')}
+                      </span>
+                    </div>
+                    {a.llm_model && (
+                      <code className="font-code text-code-sm text-on-surface-variant">
+                        {a.llm_model}
+                      </code>
+                    )}
+                  </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-gutter-xs border-t border-hairline pt-gutter-sm">
-              <Button
-                variant="danger"
-                size="md"
-                loading={busy === a.approval_id}
-                disabled={busy !== null && busy !== a.approval_id}
-                onClick={() => void resolve(a, 'deny')}
-              >
-                {t('approval.deny')}
-              </Button>
-              {a.suggested_prefix && (
+                  {a.llm_summary && (
+                    <div className="flex flex-col gap-1">
+                      <span className="font-label text-label-sm text-on-surface-variant">
+                        {t('approval.aiWhatItDoes')}
+                      </span>
+                      <p className="font-body text-body-sm text-on-surface">{a.llm_summary}</p>
+                    </div>
+                  )}
+
+                  {a.llm_risk_reason && (
+                    <div className="flex flex-col gap-1">
+                      <span className="font-label text-label-sm text-on-surface-variant">
+                        {t('approval.aiWhyRisky')}
+                      </span>
+                      <p className="font-body text-body-sm text-on-surface">{a.llm_risk_reason}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {a.command_preview && (
+                <ScrollArea
+                  axis="x"
+                  variant="compact"
+                  noEndClearance
+                  className="rounded border border-hairline bg-surface-container-low"
+                  viewportClassName="p-gutter-sm"
+                >
+                  <pre className="font-code text-code-sm text-on-surface">
+                    {a.command_preview}
+                  </pre>
+                </ScrollArea>
+              )}
+
+              {a.affected_paths.length > 0 && (
+                <div className="flex flex-col gap-gutter-2xs">
+                  <span className="font-label text-label-sm text-on-surface-variant">
+                    {t('approval.affectedPaths')}
+                  </span>
+                  <div className="flex flex-wrap gap-gutter-2xs">
+                    {a.affected_paths.map((p) => (
+                      <code
+                        key={p}
+                        className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface"
+                      >
+                        {p}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <span className="font-code text-code-sm text-on-surface-variant">
+                turn {a.turn_id} · step {a.step} · {a.approval_id}
+              </span>
+
+              {errors[a.approval_id] && (
+                <span className="font-body text-body-sm text-error">{errors[a.approval_id]}</span>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-gutter-xs border-t border-hairline pt-gutter-sm">
+                <Button
+                  variant="danger"
+                  size="md"
+                  loading={busy === a.approval_id}
+                  disabled={busy !== null && busy !== a.approval_id}
+                  onClick={() => void resolve(a, 'deny')}
+                >
+                  {t('approval.deny')}
+                </Button>
+                {a.suggested_prefix && (
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    loading={busy === a.approval_id}
+                    disabled={busy !== null && busy !== a.approval_id}
+                    onClick={() => void resolve(a, 'allow_prefix', a.suggested_prefix ?? undefined)}
+                  >
+                    {t('approval.allowPrefix', { prefix: a.suggested_prefix })}
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   size="md"
                   loading={busy === a.approval_id}
                   disabled={busy !== null && busy !== a.approval_id}
-                  onClick={() => void resolve(a, 'allow_prefix', a.suggested_prefix ?? undefined)}
+                  onClick={() => void resolve(a, 'allow_thread')}
                 >
-                  {t('approval.allowPrefix', { prefix: a.suggested_prefix })}
+                  {t('approval.allowThread')}
                 </Button>
-              )}
-              <Button
-                variant="secondary"
-                size="md"
-                loading={busy === a.approval_id}
-                disabled={busy !== null && busy !== a.approval_id}
-                onClick={() => void resolve(a, 'allow_thread')}
-              >
-                {t('approval.allowThread')}
-              </Button>
-              <Button
-                variant="primary"
-                size="md"
-                loading={busy === a.approval_id}
-                disabled={busy !== null && busy !== a.approval_id}
-                onClick={() => void resolve(a, 'allow_once')}
-              >
-                {t('approval.allowOnce')}
-              </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  loading={busy === a.approval_id}
+                  disabled={busy !== null && busy !== a.approval_id}
+                  onClick={() => void resolve(a, 'allow_once')}
+                >
+                  {t('approval.allowOnce')}
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>,
     document.body,

@@ -53,7 +53,7 @@ description: 用纯 Python 为 Tobi 编写主题、技能与 @ 提及、工具/�
 
 ---
 
-## 3. 按你的目标挑一章（全 8 章目录）
+## 3. 按你的目标挑一章（全 9 章目录）
 
 不知道先看哪篇？先从 [5 分钟快速上手](quickstart.md) 跑通第一个 `/hello`，然后按你想开发的插件类型直接选一章：
 
@@ -68,6 +68,7 @@ description: 用纯 Python 为 Tobi 编写主题、技能与 @ 提及、工具/�
 | **第 6 章** | [沙箱 WebView 与桌宠伴侣插件](tutorials/webview-and-companions.md) | 自定义 `<canvas>` 画布与响应 Agent 状态的黑耳鸢桌宠 | `webview_slots` → `tobi:ready`/`theme`/`context` → `tobi:rpc` → `conversation.composer.above` + `tobi:activity` |
 | **第 7 章** | [沙箱环境插件](tutorials/sandbox.md) | 从 `host_shared` 渐进升级到完整 `proxied` 云沙箱 | `SandboxBackend` + `SandboxSession` → `exec`/`cancel` → 5 基础 `fs_*` → 3 单 RTT 原语 → `git_*` / `checkpoint_*` |
 | **第 8 章** | [测试、热重载、插件市场与 Kernel Tier](tutorials/marketplace.md) | 本地单元测试、发布 Git 市场与进入内核态 | `PluginApp` 测试助手 → `/reload --apply` → 锁定 SHA `index.json` → `PluginScope` (`async def apply(ctx)`) |
+| **第 9 章** | [模型供应商与协议格式插件](tutorials/provider-plugin.md) | OAuth PKCE / Device Code 供应商与自定义线协议 | `[[capabilities.providers]]` → `ProviderPlugin` → `resolve_request`（档位 A）→ `stream_complete`（档位 B） |
 
 - **全量速查表：** 开发时忘了某个字段名、插槽路径、19 种 UI 原语、48 个主题 Token 或错误码？直接翻 [插件参考手册（Plugin Reference）](reference.md)。
 

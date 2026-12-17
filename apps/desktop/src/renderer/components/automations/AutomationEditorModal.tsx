@@ -12,7 +12,7 @@ import type {
   SandboxBackendInfo,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, Checkbox, Modal, Select } from '../ui';
+import { Button, Checkbox, Modal, ScrollableTextarea, Select } from '../ui';
 import { AutomationExecutionFields } from './AutomationExecutionFields';
 import { AutomationGuardrailsDeliveryFields } from './AutomationGuardrailsDeliveryFields';
 import { AutomationTriggerFields } from './AutomationTriggerFields';
@@ -195,7 +195,7 @@ export function AutomationEditorModal({
         <label htmlFor="auto-prompt" className="font-label text-label-sm text-on-surface-variant">
           {t('automations.modal.prompt')}
         </label>
-        <textarea
+        <ScrollableTextarea
           id="auto-prompt"
           rows={3}
           value={form.prompt}

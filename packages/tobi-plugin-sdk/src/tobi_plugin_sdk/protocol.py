@@ -29,6 +29,7 @@ PLUGIN_DEPENDENCY_CONFLICT = -32011
 PLUGIN_PERMISSION_DENIED = -32012
 PLUGIN_HOST_UNAVAILABLE = -32013
 SANDBOX_BACKEND_NOT_FOUND = -32014
+PROVIDER_NOT_FOUND = -32015
 
 _id_counter = itertools.count(1)
 
@@ -261,6 +262,87 @@ class MentionResolveParams(SdkModel):
     workspace_root: str = ""
 
 
+class ProviderAuthStartParams(SdkModel):
+    provider_id: str
+    mode: str = "oauth_pkce"
+    callback_url: str | None = None
+    settings: dict[str, Any] | None = None
+
+
+class ProviderAuthCompleteParams(SdkModel):
+    provider_id: str
+    mode: str = "oauth_pkce"
+    code: str | None = None
+    state: str | None = None
+    redirect_url: str | None = None
+    callback_url: str | None = None
+    flow_state: dict[str, Any] = Field(default_factory=dict)
+    settings: dict[str, Any] | None = None
+
+
+class ProviderAuthPollParams(SdkModel):
+    provider_id: str
+    flow_state: dict[str, Any] = Field(default_factory=dict)
+    settings: dict[str, Any] | None = None
+
+
+class ProviderAuthRefreshParams(SdkModel):
+    provider_id: str
+    tokens: dict[str, Any]
+    settings: dict[str, Any] | None = None
+
+
+class ProviderAuthRevokeParams(SdkModel):
+    provider_id: str
+    tokens: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
+
+
+class ProviderAuthStatusParams(SdkModel):
+    provider_id: str
+    settings: dict[str, Any] | None = None
+
+
+class ProviderResolveParams(SdkModel):
+    provider_id: str
+    model: str
+    tokens: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
+    thread_id: str = ""
+    cache_key: str | None = None
+
+
+class ProviderModelsParams(SdkModel):
+    provider_id: str = ""
+    protocol_id: str = ""
+    tokens: dict[str, Any] | None = None
+    api_base: str = ""
+    api_key: str = ""
+    settings: dict[str, Any] | None = None
+
+
+class ProviderStreamParams(SdkModel):
+    request_id: str
+    provider_id: str = ""
+    protocol_id: str = ""
+    model: str
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    system_prompt: str = ""
+    tools: list[dict[str, Any]] = Field(default_factory=list)
+    max_tokens: int = 8192
+    temperature: float = 0.2
+    timeout_s: float = 180.0
+    cache_key: str | None = None
+    effort: str | None = None
+    disable_tools: bool = False
+    api_base: str = ""
+    api_key: str = ""
+    tokens: dict[str, Any] | None = None
+    extra_body: dict[str, Any] = Field(default_factory=dict)
+    settings: dict[str, Any] | None = None
+    stream: bool = True
+
+
 __all__ = [
     "PARSE_ERROR",
     "INVALID_REQUEST",
@@ -273,6 +355,7 @@ __all__ = [
     "PLUGIN_PERMISSION_DENIED",
     "PLUGIN_HOST_UNAVAILABLE",
     "SANDBOX_BACKEND_NOT_FOUND",
+    "PROVIDER_NOT_FOUND",
     "next_id",
     "make_request",
     "make_notification",
@@ -303,4 +386,13 @@ __all__ = [
     "TriggerEventParams",
     "MentionSearchParams",
     "MentionResolveParams",
+    "ProviderAuthStartParams",
+    "ProviderAuthCompleteParams",
+    "ProviderAuthPollParams",
+    "ProviderAuthRefreshParams",
+    "ProviderAuthRevokeParams",
+    "ProviderAuthStatusParams",
+    "ProviderResolveParams",
+    "ProviderModelsParams",
+    "ProviderStreamParams",
 ]

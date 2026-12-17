@@ -5,7 +5,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { PluginUiNode, PluginUiTree } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Icon, cx } from '../ui';
+import { Icon, ScrollArea, cx } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Pure Helpers
@@ -97,9 +97,11 @@ export function CodeBlockPrimitive({ code, lang }: { code: string; lang?: string
           <span>{copied ? t('pluginUi.copied') : t('pluginUi.copy')}</span>
         </button>
       </div>
-      <pre className="selectable max-h-72 overflow-auto p-3 font-code text-code-sm text-on-surface">
-        <code>{code}</code>
-      </pre>
+      <ScrollArea axis="both" variant="compact" noEndClearance viewportClassName="max-h-72 p-3">
+        <pre className="selectable font-code text-code-sm text-on-surface">
+          <code>{code}</code>
+        </pre>
+      </ScrollArea>
     </div>
   );
 }
@@ -114,7 +116,7 @@ export function DiffViewPrimitive({ diff, filename }: { diff: string; filename?:
           {filename}
         </div>
       )}
-      <div className="max-h-72 overflow-auto font-code text-code-sm">
+      <ScrollArea axis="both" variant="compact" noEndClearance viewportClassName="max-h-72 font-code text-code-sm">
         {lines.map((line, i) => (
           <div
             key={i}
@@ -123,7 +125,7 @@ export function DiffViewPrimitive({ diff, filename }: { diff: string; filename?:
             {line || ' '}
           </div>
         ))}
-      </div>
+      </ScrollArea>
     </div>
   );
 }
@@ -142,7 +144,13 @@ export function TablePrimitive({
       : { key: c.key, label: c.label, align: c.align ?? ('left' as const) },
   );
   return (
-    <div className="w-full overflow-x-auto rounded-lg border border-hairline bg-surface-container-lowest">
+    <ScrollArea
+      axis="x"
+      stickyHorizontal
+      noEndClearance
+      className="w-full rounded-lg border border-hairline bg-surface-container-lowest"
+      viewportClassName="w-full rounded-lg"
+    >
       <table className="w-full border-collapse text-left font-body text-body-sm">
         {cols.length > 0 && (
           <thead className="border-b border-hairline bg-surface-container-low/80">
@@ -179,7 +187,7 @@ export function TablePrimitive({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollArea>
   );
 }
 

@@ -2,7 +2,7 @@
  * SettingsView — settings shell with category rail, search, scope switcher,
  * real provider management (provider.*), Doctor check, and export/reset.
  */
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { TobiRpcClient, TransportStatus } from '../../../rpc/client';
 import type {
   InstalledPluginInfo,
@@ -11,7 +11,13 @@ import type {
   SlotConflict,
   ThreadSummary,
 } from '../../../rpc/protocol';
-import { WindowControls } from '../ui';
+import {
+  ScrollArea,
+  WindowControls,
+  buildHeadingLandmarks,
+  resolveActiveLandmarkId,
+  type ScrollLandmark,
+} from '../ui';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel';
 import { SettingsCategoryContent } from './SettingsCategoryContent';
 import {
@@ -39,9 +45,12 @@ export interface SettingsViewProps {
   onProjectsChanged?: () => Promise<void> | void;
   initialScope?: SettingsScope;
   initialCategory?: SettingsCategory | null;
+  initialProviderName?: string | null;
   onThemeChange: (next: 'system' | 'light' | 'dark') => void;
   onSettingsChange?: (values: Record<string, SettingValue>) => void;
   onProvidersChanged?: () => void;
+  onOpenProviderPlugins?: () => void;
+  onOpenPluginDetail?: (pluginId: string) => void;
   transportStatus?: TransportStatus;
   restartingServer?: boolean;
   onRestartServer?: () => void;
@@ -73,9 +82,12 @@ export const SettingsView = memo(function SettingsView({
   onProjectsChanged,
   initialScope,
   initialCategory = null,
+  initialProviderName = null,
   onThemeChange,
   onSettingsChange,
   onProvidersChanged,
+  onOpenProviderPlugins,
+  onOpenPluginDetail,
   transportStatus,
   restartingServer = false,
   onRestartServer,
@@ -135,6 +147,19 @@ export const SettingsView = memo(function SettingsView({
     state.setInstalledPlugins(Array.isArray(pRes) ? pRes : (pRes.plugins ?? []));
   }, [client, state]);
 
+  const settingsScrollRef = useRef<HTMLDivElement>(null);
+  const [landmarks, setLandmarks] = useState<ScrollLandmark[]>([]);
+  const [activeLandmarkId, setActiveLandmarkId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      const next = buildHeadingLandmarks(settingsScrollRef.current);
+      setLandmarks(next);
+      setActiveLandmarkId(resolveActiveLandmarkId(next, settingsScrollRef.current));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [state.category, state.query, state.selectedProject, state.scope]);
+
   return (
     <div className="flex h-full min-h-0">
       <SettingsRail
@@ -156,7 +181,19 @@ export const SettingsView = memo(function SettingsView({
           <WindowControls />
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-scroll">
+        <ScrollArea
+          axis="y"
+          noEndClearance
+          viewportRef={settingsScrollRef}
+          landmarks={landmarks}
+          activeLandmarkId={activeLandmarkId}
+          onScroll={() => {
+            const next = resolveActiveLandmarkId(landmarks, settingsScrollRef.current);
+            setActiveLandmarkId((prev) => (prev === next ? prev : next));
+          }}
+          className="flex min-h-0 flex-1 flex-col"
+          viewportClassName="min-h-0 flex-1"
+        >
           <div className="mx-auto flex w-full max-w-4xl flex-col gap-rel-section px-inset-2xl pb-inset-2xl pt-inset-xs">
             {state.query ? (
               <SearchResults
@@ -244,6 +281,9 @@ export const SettingsView = memo(function SettingsView({
                   onThemeApplied={onThemeApplied}
                   onNotice={state.setNotice}
                   onProvidersChanged={handleProvidersChanged}
+                  initialProviderName={initialProviderName}
+                  onOpenProviderPlugins={onOpenProviderPlugins}
+                  onOpenPluginDetail={onOpenPluginDetail}
                   onReloadPlugins={handleReloadPlugins}
                   onRestartServer={onRestartServer}
                   onRunDoctor={() => void state.runDoctor()}
@@ -258,7 +298,7 @@ export const SettingsView = memo(function SettingsView({
               </div>
             )}
           </div>
-        </div>
+        </ScrollArea>
       </main>
     </div>
   );

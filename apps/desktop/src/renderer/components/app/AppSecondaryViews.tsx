@@ -118,6 +118,7 @@ export interface AppSettingsScreenProps {
   settingsProjectKey: string | null;
   settingsScope: SettingsScope;
   settingsInitialCategory: SettingsCategory | null;
+  settingsInitialProviderName?: string | null;
   transportStatus: TransportStatus;
   restartingServer: boolean;
   slotEntries: PluginUiViewDescriptor[];
@@ -129,6 +130,9 @@ export interface AppSettingsScreenProps {
   onRestoreAllArchived: () => void;
   onDeleteAllArchived: (threadIds: string[]) => void;
   setSettingsInitialCategory: Dispatch<SetStateAction<SettingsCategory | null>>;
+  setSettingsInitialProviderName?: Dispatch<SetStateAction<string | null>>;
+  onOpenProviderPlugins?: () => void;
+  onOpenPluginDetail?: (pluginId: string) => void;
   setView: Dispatch<SetStateAction<NavView>>;
   setActiveWorkspaceRoot: Dispatch<SetStateAction<string>>;
   setActiveProjectId: Dispatch<SetStateAction<string | null>>;
@@ -152,6 +156,7 @@ export function AppSettingsScreen({
   settingsProjectKey,
   settingsScope,
   settingsInitialCategory,
+  settingsInitialProviderName = null,
   transportStatus,
   restartingServer,
   slotEntries,
@@ -163,6 +168,9 @@ export function AppSettingsScreen({
   onRestoreAllArchived,
   onDeleteAllArchived,
   setSettingsInitialCategory,
+  setSettingsInitialProviderName,
+  onOpenProviderPlugins,
+  onOpenPluginDetail,
   setView,
   setActiveWorkspaceRoot,
   setActiveProjectId,
@@ -181,6 +189,7 @@ export function AppSettingsScreen({
         client={client}
         onBack={() => {
           setSettingsInitialCategory(null);
+          setSettingsInitialProviderName?.(null);
           setView('conversation');
         }}
         projects={projects.length > 0 ? projects : ['workspace']}
@@ -200,6 +209,9 @@ export function AppSettingsScreen({
         }}
         initialScope={settingsScope}
         initialCategory={settingsInitialCategory}
+        initialProviderName={settingsInitialProviderName}
+        onOpenProviderPlugins={onOpenProviderPlugins}
+        onOpenPluginDetail={onOpenPluginDetail}
         onThemeChange={setTheme}
         onSettingsChange={applySettingsValues}
         onProvidersChanged={() => void refreshProviders()}

@@ -276,3 +276,166 @@ def test_frozen_plugin_host_worker_argv_and_main_dispatch(monkeypatch) -> None:
         raise AssertionError(
             "Expected RpcError when uv and Python are unavailable under frozen build"
         )
+
+
+def test_encode_plugin_icon_validation_and_safety(tmp_path: Path) -> None:
+    from tobi_harness.plugins.manifest import encode_plugin_icon
+
+    plug = tmp_path / "plug"
+    (plug / "assets").mkdir(parents=True)
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'
+    (plug / "assets" / "logo.svg").write_bytes(svg)
+    (tmp_path / "escape.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (plug / "huge.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * (260 * 1024))
+
+    encoded = encode_plugin_icon(plug, "assets/logo.svg")
+    assert encoded is not None and encoded.startswith("data:image/svg+xml;base64,")
+    assert encode_plugin_icon(plug, "cloud_queue") == "cloud_queue"
+    assert (
+        encode_plugin_icon(plug, "https://example.com/logo.png") == "https://example.com/logo.png"
+    )
+
+    data_png = "data:image/png;base64,iVBORw0KGgo="
+    assert encode_plugin_icon(None, data_png) == data_png
+
+    # Reject unsafe URL schemes, path traversal, and oversized files
+    assert encode_plugin_icon(plug, "../escape.png") is None
+    assert encode_plugin_icon(plug, "huge.png") is None
+    assert encode_plugin_icon(plug, "javascript:alert(1)") is None
+    assert encode_plugin_icon(plug, "file:///etc/passwd") is None
+    assert encode_plugin_icon(plug, "assets/logo.txt") is None
+
+
+async def test_plugin_icon_end_to_end_across_inspect_marketplace_and_list(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import json
+
+    tobi_home = tmp_path / "tobi_home"
+    monkeypatch.setenv("TOBI_HOME", str(tobi_home))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    # Local plugin with relative SVG logo
+    plug_dir = tmp_path / "my-logo-plugin"
+    plug_dir.mkdir()
+    (plug_dir / "logo.svg").write_bytes(
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>'
+    )
+    (plug_dir / "plugin_app.py").write_text(
+        "from tobi_plugin_sdk import TobiPlugin\napp = TobiPlugin('demo')\n", encoding="utf-8"
+    )
+    (plug_dir / "tobi-plugin.toml").write_text(
+        "[plugin]\n"
+        'id = "acme/logo-demo"\n'
+        'name = "Logo Demo"\n'
+        'version = "0.1.0"\n'
+        'icon = "logo.svg"\n'
+        'tier = "stable"\n'
+        'plugin_api = "1"\n'
+        "\n"
+        "[capabilities.backend]\n"
+        'entry = "plugin_app:app"\n'
+        "\n"
+        "[permissions]\n"
+        "fs_read = false\n",
+        encoding="utf-8",
+    )
+
+    k = ServerKernel(
+        store=SessionStore(tmp_path / "state.sqlite"),
+        archive=ArchiveStore(tmp_path / "sessions"),
+        workspace_root=str(ws),
+    )
+    try:
+        # 1. plugin.inspect emits base64 SVG data URI
+        inspected = await k.handle_rpc("plugin.inspect", {"local_path": str(plug_dir)})
+        assert isinstance(inspected.get("icon"), str)
+        assert inspected["icon"].startswith("data:image/svg+xml;base64,")
+
+        # 2. plugin.install + plugin.list returns the local logo data URI
+        await k.handle_rpc(
+            "plugin.install",
+            {"local_path": str(plug_dir), "accepted_permissions": True},
+        )
+        listed = await k.handle_rpc("plugin.list", {})
+        demo = next(p for p in listed["plugins"] if p.get("plugin_id") == "acme/logo-demo")
+        assert isinstance(demo.get("icon"), str)
+        assert demo["icon"].startswith("data:image/svg+xml;base64,")
+
+        # 3. marketplace.search & marketplace.detail resolve relative/URL/Material icons
+        mp_cache = tobi_home / "marketplaces" / "official"
+        mp_cache.mkdir(parents=True)
+        commit = "a" * 40
+        (mp_cache / "index.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": "1",
+                    "source_name": "Test Official",
+                    "plugins": [
+                        {
+                            "id": "tobi-official/web-search",
+                            "name": "Web Search",
+                            "publisher": "tobi-official",
+                            "summary": "Search",
+                            "trust_tier": "official",
+                            "capabilities": ["backend"],
+                            "icon": "assets/logo.svg",
+                            "latest": "0.1.0",
+                            "versions": {
+                                "0.1.0": {
+                                    "plugin_api": "1",
+                                    "tier": "stable",
+                                    "source": {
+                                        "kind": "git",
+                                        "url": "https://github.com/Tobi-hq/marketplace.git",
+                                        "commit": commit,
+                                        "subdir": "plugins/web-search",
+                                    },
+                                }
+                            },
+                        },
+                        {
+                            "id": "tobi-official/cloud-box",
+                            "name": "Cloud Box",
+                            "publisher": "tobi-official",
+                            "summary": "Cloud",
+                            "trust_tier": "official",
+                            "capabilities": ["sandbox"],
+                            "icon": "cloud_queue",
+                            "latest": "0.1.0",
+                            "versions": {
+                                "0.1.0": {
+                                    "plugin_api": "1",
+                                    "tier": "stable",
+                                    "source": {
+                                        "kind": "git",
+                                        "url": "https://github.com/Tobi-hq/marketplace.git",
+                                        "commit": commit,
+                                        "subdir": "plugins/cloud-box",
+                                    },
+                                }
+                            },
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        searched = await k.handle_rpc("marketplace.search", {})
+        by_id = {p["id"]: p for p in searched["plugins"]}
+        assert by_id["tobi-official/web-search"]["icon"] == (
+            f"https://raw.githubusercontent.com/Tobi-hq/marketplace/{commit}/plugins/web-search/assets/logo.svg"
+        )
+        assert by_id["tobi-official/cloud-box"]["icon"] == "cloud_queue"
+
+        detailed = await k.handle_rpc(
+            "marketplace.detail", {"plugin_id": "tobi-official/web-search"}
+        )
+        assert detailed["icon"] == (
+            f"https://raw.githubusercontent.com/Tobi-hq/marketplace/{commit}/plugins/web-search/assets/logo.svg"
+        )
+    finally:
+        await k.aclose()
+        k.store.close()

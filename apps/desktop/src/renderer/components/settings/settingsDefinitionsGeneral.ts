@@ -118,6 +118,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     applies: 'immediate',
     control: { type: 'switch' },
   },
+  {
+    key: 'security.llm_auto_approve',
+    category: 'general',
+    section: 'Startup & Security',
+    label: 'AI auto-approval in Sandbox Auto',
+    hint: 'Use a lightweight LLM classifier to auto-approve safe commands and explain risky ones',
+    applies: 'newThread',
+    control: { type: 'switch' },
+    keywords: ['auto', 'approval', 'llm', 'ai', 'security'],
+  },
 
   // ---- General › Notifications & Updates -----------------------------------
   {
@@ -178,6 +188,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     label: 'Subagent model',
     applies: 'newThread',
     control: { type: 'select', options: ['Inherit default'] },
+  },
+  {
+    key: 'models.approver',
+    category: 'models',
+    section: 'Role Defaults & Thinking',
+    label: 'Security approver model',
+    hint: 'Model used to evaluate commands when AI auto-approval is active',
+    applies: 'immediate',
+    control: { type: 'select', options: ['Inherit default'] },
+    keywords: ['approval', 'approver', 'security', 'model'],
   },
   {
     key: 'models.effort',

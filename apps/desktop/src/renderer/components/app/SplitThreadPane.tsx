@@ -23,7 +23,13 @@ import type {
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import type { PaletteScope } from '../CommandPalette';
-import { tierToPolicies, type ExecEnv, type SecurityTier } from '../Composer';
+import {
+  agentModeToFlags,
+  tierToPolicies,
+  type AgentMode,
+  type ExecEnv,
+  type SecurityTier,
+} from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import { folderName, type NavView } from '../LeftRail';
 import type { WorkspaceOption } from '../NewConversationView';
@@ -68,13 +74,16 @@ export interface SplitThreadPaneProps {
   selectedModel: string | undefined;
   tier: SecurityTier;
   changeTier: (next: SecurityTier) => Promise<void>;
+  llmAutoApprove: boolean;
+  toggleLlmAutoApprove: (next: boolean) => Promise<void>;
+  approverModelLabel?: string;
   env: ExecEnv;
   setEnv: (next: ExecEnv) => void;
   reasoningEffort: Effort | 'default';
   selectReasoningEffort: (next: Effort | 'default') => Promise<void>;
   selectModel: (provName: string | undefined, modelName: string) => Promise<void>;
-  planMode: boolean;
-  togglePlanMode: () => Promise<void>;
+  agentMode: AgentMode;
+  selectAgentMode: (next: AgentMode) => Promise<void>;
   sandboxBackends: SandboxBackendInfo[];
   selectedSandboxBackend: string | undefined;
   setSelectedSandboxBackend: (next: string | undefined) => void;
@@ -255,6 +264,9 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       onCancel={() => void sp.cancelTurn()}
       tier={sp.tier}
       onTierChange={(nextTier) => void sp.changeTier(nextTier)}
+      llmAutoApprove={sp.llmAutoApprove}
+      onToggleLlmAutoApprove={(next) => void sp.toggleLlmAutoApprove(next)}
+      approverModelLabel={props.approverModelLabel}
       env={sp.env}
       onEnvChange={sp.setEnv}
       onConfigureRemote={() => setRemoteModalOpen(true)}
@@ -266,8 +278,8 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       onSelectReasoningEffort={(eff) => void sp.selectReasoningEffort(eff)}
       sandboxBackends={sandboxBackends}
       sandboxEnforcement={sandboxEnforcement}
-      planMode={sp.planMode}
-      onTogglePlanMode={() => void sp.togglePlanMode()}
+      agentMode={sp.agentMode}
+      onAgentModeChange={(next) => void sp.selectAgentMode(next)}
       planGoal={sp.shell.planGoal}
       planSteps={sp.shell.planSteps}
       pendingPlanApproval={sp.shell.pendingPlanApproval}
@@ -365,13 +377,16 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
     selectedModel,
     tier,
     changeTier,
+    llmAutoApprove,
+    toggleLlmAutoApprove,
+    approverModelLabel,
     env,
     setEnv,
     reasoningEffort,
     selectReasoningEffort,
     selectModel,
-    planMode,
-    togglePlanMode,
+    agentMode,
+    selectAgentMode,
     sandboxBackends,
     selectedSandboxBackend,
     setSelectedSandboxBackend,
@@ -421,7 +436,8 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
           provider: selectedProvider,
           model: selectedModel,
           sandbox_backend: selectedSandboxBackend,
-          plan_mode: planMode,
+          ...agentModeToFlags(agentMode),
+          llm_auto_approve: llmAutoApprove,
           ...tierToPolicies(tier),
         });
         if (reasoningEffort !== 'default') {
@@ -446,7 +462,7 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
       client,
       managedProjects,
       onSelectPaneThread,
-      planMode,
+      agentMode,
       reasoningEffort,
       refreshRecentThreads,
       selectedModel,
@@ -553,6 +569,9 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
           remoteEndpoint={transportStatus.mode === 'attach' ? remoteEndpoint : undefined}
           tier={tier}
           onTierChange={(nextTier) => void changeTier(nextTier)}
+          llmAutoApprove={llmAutoApprove}
+          onToggleLlmAutoApprove={(next) => void toggleLlmAutoApprove(next)}
+          approverModelLabel={approverModelLabel}
           model={selectedModel}
           provider={selectedProvider}
           providers={providers}
@@ -591,8 +610,8 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
           sandboxBackends={sandboxBackends}
           sandboxBackend={selectedSandboxBackend}
           onSandboxBackendChange={setSelectedSandboxBackend}
-          planMode={planMode}
-          onTogglePlanMode={() => void togglePlanMode()}
+          agentMode={agentMode}
+          onAgentModeChange={(next) => void selectAgentMode(next)}
           client={client}
           slotEntries={slotEntries}
           slotConflicts={slotConflicts}

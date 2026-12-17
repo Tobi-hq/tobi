@@ -31,6 +31,10 @@ plugins.capSandbox: Sandbox
 plugins.capFrontend: Frontend UI
 plugins.capThemes: Themes
 plugins.capSkills: Skills
+plugins.capProviders: Providers
+plugins.providerWireBadge: Wire format
+plugins.providerNoMessagesTag: Auth only (no prompt access)
+plugins.manageProviderModels: Sign in / Manage models
 plugins.loadingMarketplace: Loading marketplace catalog…
 plugins.noSourcesTitle: No marketplace sources configured
 plugins.noMatchTitle: No matching plugins found
@@ -112,6 +116,7 @@ plugins.uninstallFailed: "Uninstall failed: {error}"
 plugins.detailFailed: "marketplace.detail failed: {error}"
 plugins.uninstallTitle: Uninstall plugin
 plugins.uninstallConfirm: Uninstall "{name}"? Existing threads keep their frozen toolset until closed.
+plugins.uninstallConfirmWithProviders: Uninstall "{name}"? This also deletes OAuth tokens stored for its model providers (conversation history is preserved).
 plugins.trust.official: official
 plugins.trust.verified: verified
 plugins.trust.community: community
@@ -126,6 +131,7 @@ plugins.perm.spawn: Spawn local subprocesses (spawn_subprocesses)
 plugins.perm.sandboxExec: Execute commands in sandbox (sandbox_exec)
 plugins.perm.rpcRead: Read thread metadata (rpc_read_thread)
 plugins.perm.rpcWrite: Mutate thread state (rpc_write_thread)
+plugins.perm.providerRegister: Register custom model providers & sign-in flows (provider_register)
 plugins.perm.kernel: Run in-process inside Kernel Tier (kernel_in_process)
 plugins.detail.updateTo: Update to v{version}
 plugins.detail.tabOverview: Overview
@@ -135,6 +141,9 @@ plugins.detail.about: About
 plugins.detail.noDescription: No description provided.
 plugins.detail.capabilities: Capabilities
 plugins.detail.registeredTools: Registered Tools
+plugins.detail.registeredProviders: Registered Model Providers
+plugins.detail.providerAuthCardTitle: Model provider sign-in & models
+plugins.detail.providerAuthCardDesc: Manage OAuth / device-code login, test connection, and choose default models in Settings › Models.
 plugins.detail.declaredPermissions: Declared Permissions
 plugins.detail.noElevatedPermissions: This plugin requests no elevated filesystem, network, subprocess, or kernel permissions.
 plugins.detail.metaTitle: Details
@@ -173,6 +182,7 @@ plugins.installModal.inspect: Inspect
 plugins.installModal.inspecting: Reading manifest & permissions…
 plugins.installModal.copyDest: Will be copied into {path}
 plugins.installModal.secretsDeclared: "Optional secrets: {keys}"
+plugins.installModal.providersDeclared: Registered model providers & wire formats
 plugins.installModal.kernelWarning: Kernel Tier plugins execute in-process inside tobi-app-server rather than the isolated tobi-plugin-host subprocess.
 plugins.installModal.permChanges: Permission changes ({prev} → {next})
 plugins.installModal.permRequested: Permissions requested
@@ -185,6 +195,7 @@ plugins.installedModal.title: "{id} installed"
 plugins.installedModal.versionLine: Installed version v{version}
 plugins.installedModal.frozenLine: Takes effect in new threads (Frozen Toolset preserved)
 plugins.installedModal.configureBtn: Configure settings & secrets
+plugins.installedModal.configureProviderBtn: Sign in & configure provider →
 plugins.installedModal.done: Done
 plugins.sourcesModal.title: Marketplace Sources
 plugins.sourcesModal.subtitle: Federated Git repositories cloned shallowly into ~/.tobi/marketplaces/

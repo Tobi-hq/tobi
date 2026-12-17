@@ -70,6 +70,7 @@ id = "acme/cloud-devbox"
 name = "Acme Cloud DevBox"
 version = "1.2.0"
 description = "Ephemeral cloud microVM sandbox with live port inspector and devbox tools."
+icon = "assets/logo.svg"          # 相对 SVG/PNG 路径、HTTPS URL、data URI 或 Material 图标名
 license = "Apache-2.0"
 homepage = "https://github.com/acme/tobi-cloud-devbox"
 repository = "https://github.com/acme/tobi-cloud-devbox"
@@ -134,6 +135,19 @@ icon = "cloud"
 [capabilities.skills]
 paths = ["skills/cloud-debugging/SKILL.md"]
 
+[[capabilities.providers]]
+entry = "acme_provider.plugin:AcmeOAuthProvider"
+provider_id = "acme-sub"
+label = "Acme Subscription"
+mode = "native_adapter"                     # "native_adapter" | "custom_transport" | "agent_bridge"（第 2 阶段预留）
+protocol = "openai_responses"
+billing_mode = "subscription"               # "subscription" | "pay_as_you_go" | "self_hosted"
+profile = "frontier-cloud"
+auth_modes = ["oauth_pkce", "device_code"]
+default_model = "gpt-5.4"
+default_api_base = "https://api.acme.example/v1"
+requires_api_key = false
+
 [permissions]
 fs_read = false
 fs_write = false
@@ -144,6 +158,7 @@ rpc_read_thread = true
 rpc_write_thread = false
 kernel_in_process = false
 theme_override = false
+provider_register = true
 
 [settings.region]
 type = "string"
@@ -171,6 +186,7 @@ env_hint = "ACME_DEVBOX_API_KEY"
 |---|---|---|
 | `[plugin].id` | 是 | 全局唯一的 `<publisher>/<name>` 标识符（小写 `[a-z0-9-]+/[a-z0-9-]+`）。 |
 | `[plugin].version` | 是 | 语义化版本字符串（`MAJOR.MINOR.PATCH`）。 |
+| `[plugin].icon` | 否 | 可选插件 Logo：包内相对图片路径（`.svg`/`.png`/`.webp`/`.jpg`/`.gif`/`.ico`，上限 256 KiB）、`https://` URL、安全 `data:image/...;base64,...` URI 或 Material 图标名。 |
 | `[plugin].tier` | 否 | `"stable"`（默认，运行在 `tobi-plugin-host` 中）或 `"kernel"`（进程内 `PluginScope`）。 |
 | `[plugin].plugin_api` | 是（stable） | 目标插件线协议主版本号（`"1"`）。 |
 | `[plugin].dependencies` | 否 | 解析安装到 `~/.tobi/plugin-env/` 中的 PEP 508 依赖列表（纯 Python 零依赖插件可省略，或仅列出 `tobi-plugin-sdk`）。 |
@@ -180,7 +196,8 @@ env_hint = "ACME_DEVBOX_API_KEY"
 | `[capabilities.themes]` | 否 | 纯数据 `[[capabilities.themes]]` 令牌包数组（`id`、`name`、`appearance`、`file`、`description`）；运行零 Python 宿主开销。 |
 | `[capabilities.mentions]` | 否 | 绑定到 `@app.mention_provider` 的 `[[capabilities.mentions]]` `@prefix:` 提供者数组（`prefix`、`title`、`description`、`icon`）。 |
 | `[capabilities.skills]` | 否 | 随包附带的 `SKILL.md` 指令文件的相对路径。 |
-| `[permissions]` | 是 | 在安装或升级权限扩展前由用户审核的显式能力请求声明（包含用于实时令牌覆盖的 `theme_override`）。 |
+| `[[capabilities.providers]]` | 否 | 自定义模型供应商和/或线协议适配器数组（`entry`、`provider_id`、`label`、`mode`：`"native_adapter"` \| `"custom_transport"` \| `"agent_bridge"`、`protocol`、`protocol_id`、`protocol_label`、`register_wire_format`、`billing_mode`、`profile`、`auth_modes`、`default_model`、`default_api_base`、`requires_api_key`、`supports_model_discovery`）。拒绝与内置预设或内置协议冲突。 |
+| `[permissions]` | 是 | 在安装或升级权限扩展前由用户审核的显式能力请求声明（包含用于实时令牌覆盖的 `theme_override` 与用于声明 `[[capabilities.providers]]` 的 `provider_register`）。 |
 | `[settings.*]` | 否 | 类 JSON-Schema 的类型化配置字段，存储于 Tobi 配置中并由 Desktop/CLI 自动渲染。 |
 | `[secrets.*]` | 否 | 具名密钥声明；其值绝不会存储于 `config.toml` 或明文插件目录中。 |
 
@@ -279,6 +296,7 @@ flowchart LR
 - `@app.sandbox_backend(backend_id)`：注册一个生成 `SandboxSession` 实例的 `SandboxBackend` 实现。
 - `@app.view(view_id, slot)`：注册声明式 UI 视图处理器（`render(ctx) -> PluginUiTree`、`on_action(ctx, action) -> PluginUiTree | None`）。
 - `@app.mention_provider(prefix, *, title="", description="", icon="alternate_email")`：注册 `@prefix:` 搜索/解析提供者（`search(ctx, query) -> list[MentionItem]`、`resolve(ctx, item_id) -> MentionContent`）。
+- `ProviderPlugin` *（来自 `tobi_plugin_sdk.provider`）*：模型供应商与线协议适配器基类（`auth_start`、`auth_complete`、`auth_poll`、`auth_refresh`、`auth_revoke`、`auth_status`、`resolve_request` [仅元数据，绝不传入 `messages`]、`list_models`，以及供档位 B `custom_transport` 使用的 `stream_complete` + `emit_text_delta` / `emit_reasoning_delta`）。
 - `HostClient` *（通过上下文传入）*：受限且受权限门控的异步客户端，允许插件读取自身的 `settings`/`secrets`、发送日志/进度分块、推送 UI 更新（`notify_ui_updated`）或请求宿主批准的线程元数据（需要 `rpc_read_thread` 权限）——**绝不**暴露原始 `ServerKernel` 或 `ThreadState` 内存引用。
 
 ### 4.2 插件线协议 v1（`tobi-app-server` <-> `tobi-plugin-host`）
@@ -296,6 +314,10 @@ flowchart LR
 | | `command.invoke` | Server -> Host | 执行已注册的插件斜杠命令。 |
 | | `rpc.invoke` | Server -> Host | 分发 `ext.<publisher>.<name>.*` RPC 调用。 |
 | | `mention.search` / `mention.resolve` | Server -> Host | 查询并解析来自 `@app.mention_provider` 插件的 `@prefix:` 条目。 |
+| **供应商（Provider）** | `plugin.provider.auth_start` / `complete` / `poll` / `refresh` / `revoke` / `status` | Server -> Host | 编排 PKCE / Device Code / API Key 登录、单飞（single-flight）令牌刷新、注销与认证状态查询。 |
+| | `plugin.provider.resolve_request` | Server -> Host | 档位 A（`native_adapter`）仅元数据请求解析（返回 `protocol`、`api_base`、`headers`、`extra_body`、`protocol_options`；**不包含 `messages`**），复用内核原生传输并保持 Prompt KV Cache 温暖。 |
+| | `plugin.provider.list_models` | Server -> Host | 发现插件供应商或已注册 `protocol_id` 支持的模型与能力列表。 |
+| | `plugin.provider.stream_complete` | Server -> Host | 档位 B（`custom_transport`）自定义线协议补全执行，通过 `stream.chunk` 流式回传 `provider_llm` 增量。 |
 | **沙箱（Sandbox）** | `sandbox.session.create` | Server -> Host | 实例化并启动绑定到新 `Thread` 的 `SandboxSession`。 |
 | | `sandbox.session.status` / `suspend` / `resume` / `destroy` | Server -> Host | 管理远程/容器/本地会话生命周期。 |
 | | `sandbox.exec.start` / `sandbox.exec.cancel` | Server -> Host | 在沙箱内执行命令，支持流式输出与进程树取消。 |
@@ -305,7 +327,7 @@ flowchart LR
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | 回合前检查点捕获与确定性 `turn.rollback` 恢复。 |
 | **前端 UI** | `ui.render` | Server -> Host | 渲染声明式 UI 插槽的初始/刷新后的 `PluginUiTree`。 |
 | | `ui.action` | Server -> Host | 分发用户按钮/表单/标签页交互并接收更新后的 UI 树/副作用。 |
-| **反向流（Reverse Streams）** | `stream.chunk` | Host -> Server | 为活跃的 `exec` 或 `tool.invoke` 流式传输 `stdout`/`stderr`/进度分块。 |
+| **反向流（Reverse Streams）** | `stream.chunk` | Host -> Server | 为活跃的 `exec` 或 `tool.invoke` 流式传输 `stdout`/`stderr`/进度分块，以及为档位 B `custom_transport` 传输 `stream_kind = "provider_llm"`（`text` / `reasoning` 增量）。 |
 | | `ui.updated` | Host -> Server | 向已连接的客户端推送响应式 `PluginUiTree` 更新。 |
 | | `log.emit` | Host -> Server | 将结构化插件诊断日志路由至 `tobi-app-server` 日志。 |
 | | `host.thread.read` | Host -> Server | 受权限门控的线程元数据读取（需要 `rpc_read_thread = true`）。 |
@@ -534,6 +556,7 @@ darwin = ["bin/tobi-tui-native"]
       "capabilities": ["backend", "sandbox", "frontend", "skills"],
       "tags": ["sandbox", "cloud", "microvm"],
       "homepage": "https://github.com/acme/tobi-cloud-devbox",
+      "icon": "assets/logo.svg",
       "latest": "1.2.0",
       "versions": {
         "1.2.0": {
@@ -559,6 +582,15 @@ darwin = ["bin/tobi-tui-native"]
   ]
 }
 ```
+
+> [!NOTE]
+> **插件 Logo（`icon` / 别名 `logo`）**：`tobi-plugin.toml` 的 `[plugin].icon` 与 `index.json` 的 `"icon"`（或 `"logo"`）均为可选字段，支持四种形式：
+> 1. **包内相对图片路径**（支持 `.svg`/`.png`/`.webp`/`.jpg`/`.jpeg`/`.gif`/`.ico`，最大 256 KiB，拒绝路径穿越与 `..`）——本地缓存或安装时会自动编码为 base64 `data:image/...` URI；通过 HTTP 拉取纯 `index.json` 时会自动按固定的 `commit` SHA 拼接为 GitHub/GitLab raw HTTPS 地址；
+> 2. **`https://` 外链图片 URL**；
+> 3. **安全的 `data:image/...;base64,...` URI**；或
+> 4. **Material 图标名**（如 `cloud_queue`、`travel_explore`）。
+>
+> Tobi Desktop 统一通过受控 `<img>` 标签渲染图片 Logo（SVG 内脚本不会执行），覆盖插件商店卡片、插件详情页、已安装列表及安装权限弹窗；图片加载失败时自动回退为默认 `extension` 图标。
 
 ### 7.3 版本锁定、完整性与信任层级
 
@@ -599,10 +631,10 @@ darwin = ["bin/tobi-tui-native"]
 
 | 方法 | 参数 | 返回 / 行为 |
 |---|---|---|
-| `plugin.list` | `{ thread_id? }` | 列出已安装的插件（`tobi-plugin-host` 中的 `Stable Tier` + `PluginScope` 中的 `Kernel Tier`）、`version`、`tier`、`plugin_api`、`enabled`、`capabilities`、健康状态，以及 `thread_id` 是否正运行较旧的冻结快照（`requires_new_thread`）。 |
+| `plugin.list` | `{ thread_id? }` | 列出已安装的插件（`tobi-plugin-host` 中的 `Stable Tier` + `PluginScope` 中的 `Kernel Tier`）、`version`、`tier`、`plugin_api`、`enabled`、`capabilities`、声明的 `providers` 与实时 `provider_auth_states`、健康状态，以及 `thread_id` 是否正运行较旧的冻结快照（`requires_new_thread`）。 |
 | `plugin.install` | `{ plugin_id?, source?, version?, url?, local_path?, accepted_permissions: bool }` | 安装锁定的市场插件（或显式指定的开发 URL/路径），校验哈希与依赖，并返回 `{ plugin_id, version, requires_new_thread: true }`。 |
-| `plugin.uninstall` | `{ plugin_id }` | 卸载并移除插件文件；保留 `~/.tobi/plugin-env/` 供其他插件使用。 |
-| `plugin.enable` / `plugin.disable` | `{ plugin_id }` | 切换启用状态并重载 `tobi-plugin-host`（不修改活跃线程的冻结工具集）。 |
+| `plugin.uninstall` | `{ plugin_id }` | 卸载并移除插件文件及该插件所拥有供应商的持久化 OAuth 令牌；保留 `~/.tobi/plugin-env/` 供其他插件使用。 |
+| `plugin.enable` / `plugin.disable` | `{ plugin_id }` | 切换启用状态并重载 `tobi-plugin-host`（不修改活跃线程的冻结工具集）；禁用时保留已持久化 OAuth 令牌，便于重新启用后免重登。 |
 | `plugin.configure` | `{ plugin_id, settings: object }` | 对照 `[settings]` 模式校验，持久化非敏感设置，并在插件运行时通知插件。 |
 | `plugin.secrets.set` | `{ plugin_id, secrets: Record<string, string> }` | 对照 `[secrets]` 清单校验键名并将值存入 `0600` 凭据存储（只写不回显）。 |
 | `plugin.secrets.delete` | `{ plugin_id, keys: string[] }` | 移除插件指定的密钥键。 |
@@ -623,6 +655,8 @@ darwin = ["bin/tobi-tui-native"]
 | `theme.clear_override` | `{ plugin_id? }` | 清除活跃的实时 Design Token 覆盖（由插件调用时强制校验 `theme_override` 权限）。 |
 | `mention.search` | `{ thread_id?, workspace_root?, scope?, prefix?, plugin_id?, query?, limit? }` | 跨 `files`、`rules`、`conversations`、`skills`、`archive`、`plugins`（外加 `marketplace_hints`）以及实时 `plugin_provider` `@prefix:` 提供者聚合 `@` 提及候选，而不修改静态前缀或冻结工具集。 |
 | `mention.resolve` | `{ kind, ref, plugin_id?, prefix?, thread_id?, workspace_root?, max_bytes? }` | 为 `turn.start` 的 `attachments` 解析有界（`max_bytes`，上限 65536）附件内容（`file`、`rule`、`conversation`、`skill`、`archive_step`、`plugin` 或 `plugin_item`）。 |
+| `provider.list` | `{ workspace_root? }` | 列出已配置的内置、自定义及插件（`source: "plugin"`）供应商，同时返回动态 `protocols[]`（内置格式 + `register_wire_format = true` 的插件 `protocol_id`）、OAuth `auth_state`，以及当依赖的自定义传输插件被禁用/卸载时的 `missing_protocol_plugin` 标记。 |
+| `provider.auth.start` / `poll` / `complete` / `cancel` / `logout` / `status` | `{ provider?, mode?, flow_id?, code?, redirect_url? }` | 启动由 Core 拥有的临时 `127.0.0.1` 环回 HTTP 回调服务（或手动粘贴回调 URL/授权码与 Device Code 轮询），将隔离的加密 OAuth 凭据写入 `__oauth__:<provider>`（`oauth_b64:...`），并处理注销/吊销。并发单飞 `asyncio.Lock` 刷新与 401 自动重试在对话轮次中透明执行。 |
 | `ext.<publisher>.<name>.*` | `object` | 由 `tobi-app-server` 路由至 `tobi-plugin-host` 中对应插件的命名空间插件 RPC（强制执行声明的权限）。 |
 
 ### 8.4 沙箱后端 RPC
@@ -646,6 +680,7 @@ darwin = ["bin/tobi-tui-native"]
 | `-32012` | `PLUGIN_PERMISSION_DENIED` | 请求的操作、宿主调用或沙箱策略违反了声明的 `[permissions]` 或缺少用户授权。 |
 | `-32013` | `PLUGIN_HOST_UNAVAILABLE` | `tobi-plugin-host` 子进程正在重启、超时或初始化失败。 |
 | `-32014` | `SANDBOX_BACKEND_NOT_FOUND` | `thread.create` 中请求的 `sandbox_backend` 未注册、已禁用或缺少所需的配置/密钥。 |
+| `-32015` | `PROVIDER_NOT_FOUND` | 在 `tobi-plugin-host` 内部线调用（`plugin.provider.*`）中，请求的 `provider_id` 或 `protocol_id` 未由已启用的 `ProviderPlugin` 注册。*（注：主 app-server RPC 面的 `-32015` 为 `AUTOMATION_NOT_FOUND`。）* |
 
 ---
 

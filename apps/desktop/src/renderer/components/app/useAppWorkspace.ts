@@ -19,7 +19,7 @@ import {
   type OptimisticPromptInput,
   type StreamState,
 } from '../../state/stream';
-import { tierToPolicies, type ExecEnv, type SecurityTier } from '../Composer';
+import { agentModeToFlags, tierToPolicies, type AgentMode, type ExecEnv, type SecurityTier } from '../Composer';
 import type { NavView } from '../LeftRail';
 import type { SettingsCategory, SettingsScope } from '../settings/model';
 import { cancelMessageFlight, claimPendingFlight, nextOptimisticClientKey, useFeedback } from '../ui';
@@ -45,12 +45,14 @@ export interface UseAppWorkspaceParams {
   setActiveWorkspaceRoot: Dispatch<SetStateAction<string>>;
   tier: SecurityTier;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
+  llmAutoApprove: boolean;
+  setLlmAutoApprove: Dispatch<SetStateAction<boolean>>;
   selectedProvider: string | undefined;
   selectedModel: string | undefined;
   reasoningEffort: Effort | 'default';
   setReasoningEffort: Dispatch<SetStateAction<Effort | 'default'>>;
-  planMode: boolean;
-  setPlanMode: Dispatch<SetStateAction<boolean>>;
+  agentMode: AgentMode;
+  setAgentMode: Dispatch<SetStateAction<AgentMode>>;
   selectedSandboxBackend: string | undefined;
   navHistory: { items: (string | null)[]; index: number };
   setNavHistory: Dispatch<SetStateAction<{ items: (string | null)[]; index: number }>>;
@@ -97,12 +99,14 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
     setActiveWorkspaceRoot,
     tier,
     setTier,
+    llmAutoApprove,
+    setLlmAutoApprove,
     selectedProvider,
     selectedModel,
     reasoningEffort,
     setReasoningEffort,
-    planMode,
-    setPlanMode,
+    agentMode,
+    setAgentMode,
     selectedSandboxBackend,
     navHistory,
     setNavHistory,
@@ -190,8 +194,9 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
     setStream,
     setThread,
     setTier,
+    setLlmAutoApprove,
     setReasoningEffort,
-    setPlanMode,
+    setAgentMode,
     setUnreadThreads,
     setRecentWorkspaces,
     setActiveWorkspaceRoot,
@@ -207,7 +212,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
       initialPrompt?: string,
       projectIdOverride?: string | null,
       initialAttachments?: TurnAttachment[],
-      opts?: { displayPrompt?: string; planMode?: boolean },
+      opts?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
     ) => {
       const flightId = claimPendingFlight();
       const target = workspaceRoot.trim();
@@ -241,6 +246,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
           ? matchedProj.folders.map((f) => f.path).filter((p) => normalizeWorkspaceKey(p) !== normTarget)
           : [];
         const policies = tierToPolicies(tier);
+        const modeFlags = agentModeToFlags(agentMode);
         const created = await client.call('thread.create', {
           workspace_root: target,
           project_id: matchedProj?.project_id,
@@ -249,7 +255,9 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
           provider: selectedProvider,
           model: selectedModel,
           sandbox_backend: selectedSandboxBackend,
-          plan_mode: opts?.planMode ?? planMode,
+          plan_mode: opts?.planMode ?? modeFlags.plan_mode,
+          goal_mode: opts?.goalMode ?? modeFlags.goal_mode,
+          llm_auto_approve: llmAutoApprove,
           ...policies,
         });
         setRecentWorkspaces((prev) => addRecentWorkspace(prev, target));
@@ -285,6 +293,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
               prompt: initialPrompt ?? '',
               ...(opts?.displayPrompt ? { display_prompt: opts.displayPrompt } : {}),
               ...(opts?.planMode !== undefined ? { plan_mode: opts.planMode } : {}),
+              ...(opts?.goalMode !== undefined ? { goal_mode: opts.goalMode } : {}),
               ...(initialAttachments && initialAttachments.length > 0 ? { attachments: initialAttachments } : {}),
             });
           } catch (err) {
@@ -329,7 +338,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
       managedProjects,
       notify,
       openThread,
-      planMode,
+      agentMode,
       reasoningEffort,
       refreshRecentThreads,
       selectedModel,

@@ -22,6 +22,7 @@ import {
   Icon,
   IconButton,
   OverflowTooltip,
+  ScrollArea,
   SearchField,
   cx,
 } from '../ui';
@@ -280,11 +281,14 @@ export const FilesExplorerPane = memo(function FilesExplorerPane({
             />
           </div>
 
-          <div
-            ref={treeScrollRef}
-            data-kubai-still=""
-            className="tobi-scroll-stable flex min-h-0 flex-1 flex-col gap-rel-tight overflow-y-auto p-inset-xs"
+          <ScrollArea
+            axis="y"
+            variant="menu"
+            viewportRef={treeScrollRef}
+            className="flex min-h-0 flex-1 flex-col"
+            viewportClassName="flex min-h-0 flex-1 flex-col gap-rel-tight p-inset-xs"
           >
+            <div data-kubai-still="" className="flex flex-col gap-rel-tight">
             {planDoc && (
               <div className="border-b border-hairline/70 pb-inset-xs mb-rel-tight">
                 <button
@@ -382,7 +386,8 @@ export const FilesExplorerPane = memo(function FilesExplorerPane({
                 {bottomPad > 0 && <div style={{ height: bottomPad }} aria-hidden="true" />}
               </div>
             )}
-          </div>
+            </div>
+          </ScrollArea>
         </aside>
       )}
     </div>

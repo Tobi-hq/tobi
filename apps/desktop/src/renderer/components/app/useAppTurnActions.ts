@@ -18,7 +18,13 @@ import {
   type StreamState,
 } from '../../state/stream';
 import type { PaletteScope } from '../CommandPalette';
-import { tierToPolicies, type SecurityTier } from '../Composer';
+import {
+  agentModeToFlags,
+  flagsToAgentMode,
+  tierToPolicies,
+  type AgentMode,
+  type SecurityTier,
+} from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import type { NavView } from '../LeftRail';
 import type { SettingsCategory, SettingsScope } from '../settings/model';
@@ -38,6 +44,8 @@ export interface UseAppTurnActionsParams {
   setPrompt: Dispatch<SetStateAction<string>>;
   tier: SecurityTier;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
+  llmAutoApprove: boolean;
+  setLlmAutoApprove: Dispatch<SetStateAction<boolean>>;
   serverCommands: CommandDescriptor[];
   setTheme: Dispatch<SetStateAction<Theme>>;
   setVimMode: Dispatch<SetStateAction<boolean>>;
@@ -49,7 +57,7 @@ export interface UseAppTurnActionsParams {
     initialPrompt?: string,
     projectIdOverride?: string | null,
     initialAttachments?: TurnAttachment[],
-    opts?: { displayPrompt?: string; planMode?: boolean },
+    opts?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
   ) => Promise<void>;
   openThread: (threadId: string, sinceSeq?: number | null, recordHistory?: boolean) => Promise<void>;
   refreshExtensions: () => Promise<void>;
@@ -74,8 +82,8 @@ export interface UseAppTurnActionsParams {
   setSelectedModel: Dispatch<SetStateAction<string | undefined>>;
   reasoningEffort: Effort | 'default';
   setReasoningEffort: Dispatch<SetStateAction<Effort | 'default'>>;
-  planMode: boolean;
-  setPlanMode: Dispatch<SetStateAction<boolean>>;
+  agentMode: AgentMode;
+  setAgentMode: Dispatch<SetStateAction<AgentMode>>;
   refreshActiveThreadMetadata: () => Promise<void>;
   archiveThread: (threadId: string, opts?: { silent?: boolean }) => void;
   setPinnedThreads: Dispatch<SetStateAction<string[]>>;
@@ -91,6 +99,8 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
     setPrompt,
     tier,
     setTier,
+    llmAutoApprove,
+    setLlmAutoApprove,
     setComposerError,
     openInspectorTab,
     setPendingQuote,
@@ -99,8 +109,8 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
     setSelectedModel,
     reasoningEffort,
     setReasoningEffort,
-    planMode,
-    setPlanMode,
+    agentMode,
+    setAgentMode,
     setStream,
   } = params;
 
@@ -266,23 +276,59 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
     [client, reasoningEffort, setComposerError, setReasoningEffort, setThread, thread],
   );
 
-  const togglePlanMode = useCallback(async () => {
-    const next = !planMode;
-    setPlanMode(next);
-    if (!thread) return;
-    try {
-      const updated = await client.call('thread.configure', {
-        thread_id: thread.thread_id,
-        plan_mode: next,
-      });
-      const resolved = Boolean(updated.plan_mode ?? next);
-      setPlanMode(resolved);
-      setThread((prev) => (prev ? { ...prev, plan_mode: resolved } : prev));
-    } catch (e) {
-      setPlanMode(!next);
-      setComposerError(`Plan mode unchanged: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }, [client, planMode, setComposerError, setPlanMode, setThread, thread]);
+  const selectAgentMode = useCallback(
+    async (next: AgentMode) => {
+      const previous = agentMode;
+      setAgentMode(next);
+      if (!thread) return;
+      const flags = agentModeToFlags(next);
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: thread.thread_id,
+          ...flags,
+        });
+        const resolved = flagsToAgentMode(
+          updated.plan_mode ?? flags.plan_mode,
+          updated.goal_mode ?? flags.goal_mode,
+        );
+        setAgentMode(resolved);
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                plan_mode: Boolean(updated.plan_mode ?? flags.plan_mode),
+                goal_mode: Boolean(updated.goal_mode ?? flags.goal_mode),
+              }
+            : prev,
+        );
+      } catch (e) {
+        setAgentMode(previous);
+        setComposerError(`Mode unchanged: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [agentMode, client, setAgentMode, setComposerError, setThread, thread],
+  );
+
+  const toggleLlmAutoApprove = useCallback(
+    async (next: boolean) => {
+      const previous = llmAutoApprove;
+      setLlmAutoApprove(next);
+      if (!thread) return;
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: thread.thread_id,
+          llm_auto_approve: next,
+        });
+        const resolved = Boolean(updated.llm_auto_approve ?? next);
+        setLlmAutoApprove(resolved);
+        setThread((prev) => (prev ? { ...prev, llm_auto_approve: resolved } : prev));
+      } catch (e) {
+        setLlmAutoApprove(previous);
+        setComposerError(`AI auto-approval unchanged: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [client, llmAutoApprove, setComposerError, setLlmAutoApprove, setThread, thread],
+  );
 
   return {
     ...commandActions,
@@ -294,6 +340,7 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
     changeTier,
     selectModel,
     selectReasoningEffort,
-    togglePlanMode,
+    selectAgentMode,
+    toggleLlmAutoApprove,
   };
 }

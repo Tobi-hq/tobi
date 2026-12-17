@@ -22,6 +22,7 @@ from .manifest import (
     check_plugin_api_compatibility,
     default_settings_for_manifest,
     diff_permissions,
+    encode_plugin_icon,
     load_manifest,
     validate_settings_values,
 )
@@ -31,6 +32,7 @@ from .marketplace_sources import (
     _copy_plugin_tree,
     _git_source_url,
     _iso_now,
+    _isolated_git_env,
     _rmtree,
     _safe_extract_tar,
     _safe_extract_zip,
@@ -102,30 +104,34 @@ class MarketplaceManager(MarketplaceSourcesMixin):
             return commit.lower()
         git_url = _git_source_url(url)
         dest.mkdir(parents=True, exist_ok=True)
-        init = run_sync(["git", "-C", str(dest), "init"], timeout=15)
+        git_env = _isolated_git_env(dest)
+        init = run_sync(["git", "-C", str(dest), "init"], env=git_env, timeout=15)
         if init.returncode != 0:
             raise RpcError(INVALID_PARAMS, f"git init failed: {init.stderr.strip()[:200]}")
         fetch = run_sync(
             ["git", "-C", str(dest), "fetch", "--depth", "1", git_url, commit],
+            env=git_env,
             timeout=120,
         )
         if fetch.returncode != 0:
             # Some local git configurations disallow fetching an arbitrary SHA over
             # shallow protocol without uploadpack.allowReachableSHA1InWant; fall back to full clone.
             _rmtree(dest)
-            clone = run_sync(["git", "clone", git_url, str(dest)], timeout=120)
+            clone = run_sync(["git", "clone", git_url, str(dest)], env=git_env, timeout=120)
             if clone.returncode != 0:
                 raise RpcError(
                     INVALID_PARAMS,
                     f"git fetch/clone failed for {url!r}: {clone.stderr.strip()[:300]}",
                 )
-        co = run_sync(["git", "-C", str(dest), "checkout", "--detach", commit], timeout=30)
+        co = run_sync(
+            ["git", "-C", str(dest), "checkout", "--detach", commit], env=git_env, timeout=30
+        )
         if co.returncode != 0:
             raise RpcError(
                 INVALID_PARAMS,
                 f"git checkout {commit!r} failed: {co.stderr.strip()[:300]}",
             )
-        head = run_sync(["git", "-C", str(dest), "rev-parse", "HEAD"], timeout=10)
+        head = run_sync(["git", "-C", str(dest), "rev-parse", "HEAD"], env=git_env, timeout=10)
         actual = (head.stdout or "").strip().lower()
         if actual != commit.lower():
             raise RpcError(
@@ -140,13 +146,16 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                 raise RpcError(INVALID_PARAMS, f"Invalid commit SHA: {commit!r}")
             return self._fetch_git_commit(url, commit, dest)
         git_url = _git_source_url(url)
-        clone = run_sync(["git", "clone", "--depth", "1", git_url, str(dest)], timeout=120)
+        git_env = _isolated_git_env(dest)
+        clone = run_sync(
+            ["git", "clone", "--depth", "1", git_url, str(dest)], env=git_env, timeout=120
+        )
         if clone.returncode != 0:
             raise RpcError(
                 INVALID_PARAMS,
                 f"git clone failed for {url!r}: {clone.stderr.strip()[:300]}",
             )
-        head = run_sync(["git", "-C", str(dest), "rev-parse", "HEAD"], timeout=10)
+        head = run_sync(["git", "-C", str(dest), "rev-parse", "HEAD"], env=git_env, timeout=10)
         return (head.stdout or "").strip()
 
     def _fetch_archive(self, url: str, sha256: str, kind: str, dest: Path) -> None:
@@ -247,6 +256,7 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                 be = manifest.capabilities.backend
                 tools = list(be.tools) if be else []
                 commands = list(be.commands) if be else []
+                providers = [p.model_dump() for p in manifest.capabilities.providers]
 
                 return {
                     "id": manifest.plugin_id,
@@ -255,6 +265,7 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                     "summary": manifest.plugin.description,
                     "description": manifest.plugin.description,
                     "license": manifest.plugin.license,
+                    "icon": encode_plugin_icon(stage_dir, manifest.plugin.icon),
                     "tier": manifest.tier,
                     "plugin_api": manifest.plugin_api,
                     "trust_tier": trust_tier,
@@ -263,6 +274,7 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                     "permission_diff": pdiff.to_dict(),
                     "tools": tools,
                     "commands": commands,
+                    "providers": providers,
                     "secrets": {k: v.model_dump() for k, v in manifest.secrets.items()},
                     "install_target_path": str(self._install_dir_for(manifest)),
                 }
@@ -443,6 +455,7 @@ class MarketplaceManager(MarketplaceSourcesMixin):
             "plugin_id": manifest.plugin_id,
             "name": manifest.plugin.name or manifest.plugin_id,
             "version": manifest.version,
+            "icon": manifest.plugin.icon,
             "tier": manifest.tier,
             "plugin_api": manifest.plugin_api,
             "enabled": True,
@@ -469,6 +482,7 @@ class MarketplaceManager(MarketplaceSourcesMixin):
             "install_path": str(install_dir),
             "permissions": record["permissions"],
             "permission_diff": pdiff.to_dict(),
+            "providers": [p.model_dump() for p in manifest.capabilities.providers],
             "requires_new_thread": True,
         }
 

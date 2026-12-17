@@ -20,12 +20,62 @@ from typing import Any
 
 from tobi_core.seams import ToolRegistry as ToolRegistryProto
 
-from ..errors import TOOLSET_FROZEN, RpcError
+from ..errors import SECURITY_RPC_CODES, TOOLSET_FROZEN, RpcError
 from ..hooks import HookBlock, HookWaterfall
 from . import core
 from .fs_tools import DEFAULT_READ_MAX_LINES
 
 DEFAULT_SHELL_TIMEOUT_S = 60.0
+
+_OS_SANDBOX_DENY_MARKERS = (
+    "operation not permitted",
+    "permission denied",
+    "read-only file system",
+    "access is denied",
+)
+
+
+def _rpc_error_to_tool_result(exc: RpcError, tool_name: str) -> core.ToolResult:
+    """Normalize an ``RpcError`` raised by a tool handler into a ``ToolResult``."""
+    if exc.code in SECURITY_RPC_CODES:
+        return core.ToolResult(
+            ok=False,
+            output=(
+                f"[Security / Permission Blocked] {exc.message} (code={exc.code}). "
+                "The operation was refused by security policy; try a permitted alternative "
+                "or explain the restriction to the user."
+            ),
+            error=exc.message,
+            exit_code=126,
+            tool_name=tool_name,
+        )
+    return core.ToolResult(
+        ok=False,
+        output=f"[Tool Error] {exc.message} (code={exc.code})",
+        error=exc.message,
+        exit_code=1,
+        tool_name=tool_name,
+    )
+
+
+def _format_blocked_shell_result(
+    reason_text: str,
+    *,
+    policy_name: str,
+    exit_code: int = 126,
+) -> core.ToolResult:
+    """Build a structured ``ToolResult`` for a policy/sandbox-blocked shell command."""
+    return core.ToolResult(
+        ok=False,
+        output=(
+            f"[Security / Sandbox Blocked] {reason_text} (sandbox_policy={policy_name}). "
+            "This command was NOT executed due to security policy. Use a safer alternative "
+            "within policy or explain the security restriction to the user."
+        ),
+        error=reason_text,
+        exit_code=exit_code or 126,
+        tool_name="shell",
+    )
 
 
 def _pos_int_or(val: Any, fallback: int) -> int:
@@ -566,6 +616,11 @@ class ToolRegistry(ToolRegistryProto):
             except HookBlock as block:
                 return core.ToolResult(
                     ok=False,
+                    output=(
+                        f"[Security / Hook Blocked] {block.reason}. The operation was blocked "
+                        "by a security/policy hook; choose a permitted alternative or inform "
+                        "the user."
+                    ),
                     error=f"blocked: {block.reason}",
                     exit_code=126,
                     tool_name=name,
@@ -578,8 +633,8 @@ class ToolRegistry(ToolRegistryProto):
                 res = await res
         except TypeError as exc:
             return core.ToolResult(ok=False, error=f"bad args: {exc}", exit_code=2, tool_name=name)
-        except RpcError:
-            raise
+        except RpcError as exc:
+            return _rpc_error_to_tool_result(exc, name)
         except Exception as exc:  # noqa: BLE001
             return core.ToolResult(ok=False, error=str(exc), exit_code=1, tool_name=name)
         finally:
@@ -783,6 +838,7 @@ class ToolRegistry(ToolRegistryProto):
         from ..sandbox.launcher import SandboxLauncher
 
         launcher = self.sandbox or SandboxLauncher(workspace_root=self.workspace_root)
+        policy_name = str(getattr(launcher, "policy", "workspace-write"))
         if background or (wait_ms is not None and int(wait_ms) > 0):
             if self.task_manager is None:
                 return core.ToolResult(
@@ -801,11 +857,19 @@ class ToolRegistry(ToolRegistryProto):
                 label=label,
             )
             if not res.get("ok"):
+                err_text = str(res.get("error") or "background task failed")
+                rc_bg = int(res.get("exit_code", 1) or 1)
+                if res.get("blocked"):
+                    return _format_blocked_shell_result(
+                        err_text,
+                        policy_name=policy_name,
+                        exit_code=rc_bg,
+                    )
                 return core.ToolResult(
                     ok=False,
-                    error=str(res.get("error") or "background task failed"),
+                    error=err_text,
                     output=str(res.get("output") or ""),
-                    exit_code=int(res.get("exit_code", 1) or 1),
+                    exit_code=rc_bg,
                     tool_name="shell",
                 )
             t = res.get("task") or {}
@@ -831,11 +895,34 @@ class ToolRegistry(ToolRegistryProto):
         blocked = bool(res.get("blocked", False))
         stdout = str(res.get("stdout") or "")
         stderr = str(res.get("stderr") or "")
+        if blocked:
+            return _format_blocked_shell_result(
+                stderr or "command blocked by sandbox policy",
+                policy_name=str(res.get("policy") or policy_name),
+                exit_code=rc,
+            )
         combined = stdout if not stderr else (f"{stdout}\n[stderr]\n{stderr}".strip())
+        if rc != 0:
+            sbx_enf = res.get("sandbox_enforcement")
+            low_err = stderr.lower()
+            if (
+                isinstance(sbx_enf, dict)
+                and sbx_enf.get("enforced")
+                and any(marker in low_err for marker in _OS_SANDBOX_DENY_MARKERS)
+            ):
+                backend = str(sbx_enf.get("backend") or "os-sandbox")
+                eff_pol = str(res.get("policy") or policy_name)
+                note = (
+                    f"[Security / OS Sandbox Note] Command failed inside active OS sandbox "
+                    f"({backend}, policy={eff_pol}). Writes outside the workspace or to "
+                    "protected paths such as .git are blocked by the OS sandbox. Choose an "
+                    "in-workspace alternative or explain the restriction to the user."
+                )
+                combined = f"{combined}\n{note}".strip()
         return core.ToolResult(
-            ok=(rc == 0 and not blocked),
+            ok=(rc == 0),
             output=combined,
-            error=(stderr or "command failed") if (rc != 0 or blocked) else None,
+            error=(stderr or "command failed") if rc != 0 else None,
             exit_code=rc,
             tool_name="shell",
         )
@@ -1141,6 +1228,11 @@ class ToolRegistry(ToolRegistryProto):
         except HookBlock as block:
             return core.ToolResult(
                 ok=False,
+                output=(
+                    f"[Security / Hook Blocked] {block.reason}. The operation was blocked "
+                    "by a security/policy hook; choose a permitted alternative or inform "
+                    "the user."
+                ),
                 error=f"blocked: {block.reason}",
                 exit_code=126,
                 tool_name="call_deferred_tool",
@@ -1151,8 +1243,8 @@ class ToolRegistry(ToolRegistryProto):
                 res = await res
         except TypeError as exc:
             return core.ToolResult(ok=False, error=f"bad args: {exc}", exit_code=2, tool_name=tname)
-        except RpcError:
-            raise
+        except RpcError as exc:
+            return _rpc_error_to_tool_result(exc, tname)
         except Exception as exc:  # noqa: BLE001
             return core.ToolResult(ok=False, error=str(exc), exit_code=1, tool_name=tname)
         if isinstance(res, core.ToolResult):

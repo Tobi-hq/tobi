@@ -7,7 +7,7 @@ import { useState } from 'react';
 import type { SubagentRunRecord } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { Markdown } from '../stream/MarkdownView';
-import { Button, Icon, Tag, cx } from '../ui';
+import { Button, Icon, ScrollArea, Tag, cx } from '../ui';
 import { taskStatusTone } from './ShellTaskCard';
 
 /** Card displaying a single subagent child-thread run with drill-in navigation. */
@@ -162,7 +162,13 @@ export function SubagentRunCard({
       </div>
 
       {expanded && (run.result_text || run.error) && (
-        <div className="max-h-64 overflow-auto rounded-md border border-hairline bg-surface-container-lowest p-inset-sm text-body-sm text-on-surface selectable">
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="rounded-md border border-hairline bg-surface-container-lowest"
+          viewportClassName="max-h-64 p-inset-sm text-body-sm text-on-surface selectable"
+        >
           {run.error ? (
             <pre className="whitespace-pre-wrap break-words font-code text-code-sm text-diff-del">
               {`[error] ${run.error}`}
@@ -170,7 +176,7 @@ export function SubagentRunCard({
           ) : (
             <Markdown text={run.result_text || ''} />
           )}
-        </div>
+        </ScrollArea>
       )}
 
       {!isRunning && childTid && onSendFollowUp && (

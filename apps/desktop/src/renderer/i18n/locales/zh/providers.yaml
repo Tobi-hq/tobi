@@ -17,6 +17,48 @@ providers.removed: 已移除 {name}。
 providers.connectedModels: 连接成功 —— 发现 {count} 个可用模型。
 providers.addModelPlaceholder: 输入模型 ID（例如 deepseek-chat）
 providers.defaultModelUpdated: 默认模型已设为 {model}。
+providers.pluginSourceBadge: 插件
+providers.managePlugin: 管理所属插件
+providers.browseProviderPlugins: 在插件商店浏览更多提供商（OAuth / 订阅）
+providers.managedByPluginTag: "插件 · {plugin}"
+providers.subscriptionBadge: 订阅制
+providers.subscriptionQuotaNote: 订阅额度
+providers.missingProtocolPlugin: "协议「{protocol}」由外部插件提供，但该插件当前未启用或未安装，请在「插件」页启用。"
+providers.pluginTransportSummary: 插件托管的接入协议与端点
+providers.oauth.methodLabel: 登录方式
+providers.oauth.modeBrowser: 浏览器登录 (OAuth)
+providers.oauth.modeDeviceCode: 设备码登录
+providers.oauth.modeExternalCli: 本机 CLI 会话
+providers.oauth.statusAuthorized: 已授权
+providers.oauth.statusNeedsReauth: 需重新登录
+providers.oauth.statusSignedOut: 未登录
+providers.oauth.waitingAuth: 等待授权…
+providers.oauth.waitingBrowserTitle: 正在等待浏览器完成授权…
+providers.oauth.waitingBrowserDesc: 请在弹出的浏览器窗口中完成授权，授权成功后此页面将自动更新。
+providers.oauth.reopenBrowser: 重新打开授权页
+providers.oauth.manualFallbackToggle: 手动粘贴回调链接
+providers.oauth.manualFallbackLabel: 浏览器未自动回跳？请手动粘贴回调 URL 或授权码
+providers.oauth.manualFallbackPlaceholder: http://127.0.0.1:.../auth/callback?code=...&state=...
+providers.oauth.completeManual: 提交完成
+providers.oauth.deviceCodeTitle: 设备授权验证码
+providers.oauth.deviceCodeDesc: 请打开下方验证页面并输入此验证码以关联账号。
+providers.oauth.openVerificationPage: 打开验证页面
+providers.oauth.autoRefreshHint: 授权令牌已在本地系统加密存储中托管，到期前将自动续期。
+providers.oauth.testConnection: 测试连接
+providers.oauth.reauthorize: 重新授权
+providers.oauth.reauthRequired: 授权令牌已失效或被撤销，请重新登录。
+providers.oauth.signInBrowser: 使用浏览器登录
+providers.oauth.getDeviceCode: 获取设备验证码
+providers.oauth.checkCliLogin: 检测 CLI 登录状态
+providers.oauth.notSignedInDesc: 通过该插件登录你的账号后即可直接使用模型，无需手动粘贴 API 密钥。
+providers.oauth.externalCliDesc: 复用本机已完成登录的官方 CLI 会话。
+providers.oauth.externalCliPending: 尚未检测到有效的本机 CLI 登录状态，请先在终端完成登录后重试。
+providers.oauth.signOut: 退出登录
+providers.oauth.signOutTitle: 退出提供商登录
+providers.oauth.signOutConfirm: 确定退出「{name}」并清除本机加密保存的 OAuth 令牌吗？
+providers.oauth.signedInToast: 已完成 {name} 授权登录。
+providers.oauth.signedOutToast: 已退出 {name} 登录。
+providers.oauth.expired: 授权流程已超时或被取消。
 
 # ---- modelEdit (76) ----
 modelEdit.title: 编辑模型

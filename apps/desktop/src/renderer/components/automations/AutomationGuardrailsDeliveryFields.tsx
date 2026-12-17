@@ -9,7 +9,7 @@ import type {
   DesktopNotificationPolicy,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Checkbox, Segmented } from '../ui';
+import { Checkbox, ScrollArea, Segmented } from '../ui';
 import type { AutomationFormState } from './automationEditorTypes';
 
 // ---------------------------------------------------------------------------
@@ -119,7 +119,12 @@ export function AutomationGuardrailsDeliveryFields({
             <span className="font-label text-label-sm text-on-surface-variant">
               {t('automations.modal.concurrency')}
             </span>
-            <div className="min-w-0 max-w-full overflow-x-auto">
+            <ScrollArea
+              axis="x"
+              stickyHorizontal
+              noEndClearance
+              className="min-w-0 max-w-full"
+            >
               <Segmented<ConcurrencyPolicy>
                 label={t('automations.modal.concurrency')}
                 value={form.concurrency}
@@ -130,7 +135,7 @@ export function AutomationGuardrailsDeliveryFields({
                   { value: 'cancel_previous', label: t('automations.modal.concurrencyCancel') },
                 ]}
               />
-            </div>
+            </ScrollArea>
           </div>
         </div>
       </fieldset>

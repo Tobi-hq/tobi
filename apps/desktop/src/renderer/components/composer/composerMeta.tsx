@@ -8,6 +8,45 @@ import { Icon, cx } from '../ui';
 
 export type SecurityTier = 'readonly' | 'sandbox' | 'full';
 export type ExecEnv = 'local' | 'cloud' | 'remote';
+export type AgentMode = 'normal' | 'plan' | 'goal';
+
+export function flagsToAgentMode(planMode?: boolean | null, goalMode?: boolean | null): AgentMode {
+  if (planMode) return 'plan';
+  if (goalMode) return 'goal';
+  return 'normal';
+}
+
+export function agentModeToFlags(mode: AgentMode): { plan_mode: boolean; goal_mode: boolean } {
+  if (mode === 'plan') return { plan_mode: true, goal_mode: false };
+  if (mode === 'goal') return { plan_mode: false, goal_mode: true };
+  return { plan_mode: false, goal_mode: false };
+}
+
+export const AGENT_MODES: {
+  value: AgentMode;
+  labelKey: MsgKey;
+  hintKey: MsgKey;
+  icon: string;
+}[] = [
+  {
+    value: 'normal',
+    labelKey: 'composer.modeNormal',
+    hintKey: 'composer.modeNormalHint',
+    icon: 'chat_bubble_outline',
+  },
+  {
+    value: 'plan',
+    labelKey: 'composer.modePlan',
+    hintKey: 'composer.modePlanHint',
+    icon: 'assignment',
+  },
+  {
+    value: 'goal',
+    labelKey: 'composer.modeGoal',
+    hintKey: 'composer.modeGoalHint',
+    icon: 'target',
+  },
+];
 
 export interface SandboxEnforcementInfo {
   enforced?: boolean;

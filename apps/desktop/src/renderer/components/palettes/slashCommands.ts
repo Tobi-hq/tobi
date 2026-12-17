@@ -174,7 +174,7 @@ export async function executeSlashCommand(opts: {
   onResult: (text: string, res?: CommandExecuteResult, command?: string) => void;
   onPrompt?: (
     prompt: string,
-    meta?: { displayPrompt?: string; planMode?: boolean },
+    meta?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
   ) => void | Promise<void>;
   onSwitchThread?: (threadId: string, result: CommandExecuteResult) => void | Promise<void>;
   onUiAction?: (action: CommandUiAction, result: CommandExecuteResult) => void | Promise<void>;
@@ -214,6 +214,7 @@ export async function executeSlashCommand(opts: {
       await opts.onPrompt(res.prompt, {
         displayPrompt: res.display_prompt,
         planMode: res.plan_mode,
+        goalMode: res.goal_mode,
       });
       if (res.ui_action) await opts.onUiAction?.(res.ui_action, res);
       opts.onAfterExecute?.(name, res);

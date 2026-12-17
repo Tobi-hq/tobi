@@ -10,7 +10,8 @@ import {
   resolveProviderDisplayName,
   type ProviderProfilesMap,
 } from '../ProviderAvatar';
-import { Icon, SearchField, Tooltip, cx } from '../ui';
+import { Icon, ScrollArea, SearchField, Tooltip, cx } from '../ui';
+import { PluginLogo } from '../plugins/PluginLogo';
 import type { ProviderEntry } from './providerHelpers';
 
 /** Left-hand provider navigation rail inside `ProviderManager`. */
@@ -23,6 +24,8 @@ export const ProviderRail = memo(function ProviderRail({
   onSelectProvider,
   onRequestRemove,
   onStartAdd,
+  onOpenPluginDetail,
+  onOpenProviderPlugins,
 }: {
   providersError: string | null;
   visibleProviders: ProviderEntry[];
@@ -32,6 +35,8 @@ export const ProviderRail = memo(function ProviderRail({
   onSelectProvider: (name: string) => void;
   onRequestRemove: (entry: ProviderEntry) => void;
   onStartAdd: () => void;
+  onOpenPluginDetail?: (pluginId: string) => void;
+  onOpenProviderPlugins?: () => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
@@ -62,7 +67,12 @@ export const ProviderRail = memo(function ProviderRail({
           className="bg-surface"
         />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-gutter-2xs overflow-y-auto">
+      <ScrollArea
+        axis="y"
+        variant="menu"
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="flex min-h-0 flex-1 flex-col gap-gutter-2xs"
+      >
         {providersError && (
           <span className="px-gutter-xs py-gutter-2xs font-body text-body-sm text-error">
             {t('onboarding.step2.listFailed', { error: providersError })}
@@ -91,51 +101,84 @@ export const ProviderRail = memo(function ProviderRail({
                 className="flex min-w-0 flex-1 items-center justify-between gap-gutter-xs px-gutter-xs py-gutter-xs text-left font-label text-label-md"
               >
                 <span className="flex min-w-0 items-center gap-gutter-xs">
-                  <ProviderAvatar
-                    name={p.name}
-                    displayName={resolveProviderDisplayName(p.name, p.label, providerProfiles)}
-                    fallbackIcon={p.icon}
-                    avatar={resolveProviderAvatar(p.name, providerProfiles)}
-                    size={18}
-                    active={isSelected}
-                  />
+                  {p.pluginIcon ? (
+                    <PluginLogo
+                      icon={p.pluginIcon}
+                      name={resolveProviderDisplayName(p.name, p.label, providerProfiles)}
+                      size="sm"
+                    />
+                  ) : (
+                    <ProviderAvatar
+                      name={p.name}
+                      displayName={resolveProviderDisplayName(p.name, p.label, providerProfiles)}
+                      fallbackIcon={p.icon}
+                      avatar={resolveProviderAvatar(p.name, providerProfiles)}
+                      size={18}
+                      active={isSelected}
+                    />
+                  )}
                   <span className="truncate">
                     {resolveProviderDisplayName(p.name, p.label, providerProfiles)}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 tobi-touch-hide">
-                  {p.custom && (
+                  {p.source === 'plugin' ? (
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      {t('providers.pluginSourceBadge')}
+                    </span>
+                  ) : p.custom ? (
                     <span className="font-label text-label-sm text-on-surface-variant">
                       {t('onboarding.step4.custom')}
                     </span>
-                  )}
-                  {p.isDefault && (
+                  ) : null}
+                  {p.authState?.needs_reauth ? (
+                    <span
+                      className="h-2 w-2 rounded-full bg-diff-del"
+                      title={t('providers.oauth.reauthRequired')}
+                    />
+                  ) : p.isDefault ? (
                     <span
                       className="h-2 w-2 rounded-full bg-diff-add"
                       title={t('onboarding.step2.default')}
                     />
-                  )}
+                  ) : null}
                 </span>
               </button>
               <span className="app-no-drag absolute right-1 inline-flex">
-                <Tooltip label={t('providers.remove')}>
-                  <button
-                    type="button"
-                    aria-label={t('providers.remove')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRequestRemove(p);
-                    }}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-error opacity-0 transition-opacity hover:bg-error-container/40 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
-                  >
-                    <Icon name="delete" size={14} />
-                  </button>
-                </Tooltip>
+                {p.source === 'plugin' && p.pluginId && onOpenPluginDetail ? (
+                  <Tooltip label={t('providers.managePlugin')}>
+                    <button
+                      type="button"
+                      aria-label={t('providers.managePlugin')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPluginDetail(p.pluginId!);
+                      }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
+                    >
+                      <Icon name="extension" size={14} />
+                    </button>
+                  </Tooltip>
+                ) : (
+                  <Tooltip label={t('providers.remove')}>
+                    <button
+                      type="button"
+                      aria-label={t('providers.remove')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRequestRemove(p);
+                      }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-error opacity-0 transition-opacity hover:bg-error-container/40 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
+                    >
+                      <Icon name="delete" size={14} />
+                    </button>
+                  </Tooltip>
+                )}
               </span>
             </div>
           );
         })}
-      </div>
+      </ScrollArea>
       <button
         type="button"
         onClick={onStartAdd}
@@ -150,6 +193,16 @@ export const ProviderRail = memo(function ProviderRail({
         <Icon name="add" size={15} />
         {t('onboarding.step2.addProvider')}
       </button>
+      {onOpenProviderPlugins && (
+        <button
+          type="button"
+          onClick={onOpenProviderPlugins}
+          className="flex shrink-0 items-center justify-center gap-gutter-2xs rounded px-gutter-sm py-gutter-2xs font-label text-label-sm text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+        >
+          <Icon name="extension" size={14} />
+          <span className="truncate">{t('providers.browseProviderPlugins')}</span>
+        </button>
+      )}
     </div>
   );
 });

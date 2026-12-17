@@ -22,11 +22,12 @@ import type {
 } from '../../../rpc/protocol';
 import type { StreamShellState, StreamStore } from '../../state/stream';
 import type { PaletteScope } from '../CommandPalette';
-import type { ExecEnv, SecurityTier } from '../Composer';
+import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
 import type { QueuedMessage } from '../composer/QueuedMessagesBar';
 import type { InspectorTabRequest } from '../Inspector';
 import type { PlanDocument } from '../inspector/FilesPanes';
 import type { NavView } from '../LeftRail';
+import type { PluginsInitialFocus } from '../plugins/usePluginsState';
 import type { WorkspaceOption } from '../NewConversationView';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
 import type { useSplitPanes } from './useSplitPanes';
@@ -44,13 +45,15 @@ export interface AppMainContentProps {
   activeWorkspaceRoot: string;
   activeManagedProject: ProjectSummary | null;
   workspaceOptions: WorkspaceOption[];
-  pluginsFocus: { tab?: 'marketplace' | 'installed'; section?: 'mcp'; nonce: number } | null;
+  pluginsFocus: PluginsInitialFocus | null;
   telemetry: Telemetry | null;
   telemetryOpen: boolean;
   setTelemetryOpen: Dispatch<SetStateAction<boolean>>;
   railControls: ReactNode;
   setServerReloadSeq: Dispatch<SetStateAction<number>>;
   refreshExtensions: () => Promise<void>;
+  refreshProviders?: () => Promise<void>;
+  onOpenProviderSettings?: (providerId: string) => void;
   handleSwitchThread: (
     nextThreadId: string,
     meta?: CommandExecuteResult | { archived_parent_thread_id?: string | null },
@@ -88,6 +91,9 @@ export interface AppMainContentProps {
   cancelTurn: () => Promise<void>;
   tier: SecurityTier;
   changeTier: (next: SecurityTier) => Promise<void>;
+  llmAutoApprove: boolean;
+  toggleLlmAutoApprove: (next: boolean) => Promise<void>;
+  approverModelLabel?: string;
   env: ExecEnv;
   setEnv: Dispatch<SetStateAction<ExecEnv>>;
   setRemoteModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -99,8 +105,8 @@ export interface AppMainContentProps {
   selectModel: (provName: string | undefined, modelName: string) => Promise<void>;
   reasoningEffort: Effort | 'default';
   selectReasoningEffort: (next: Effort | 'default') => Promise<void>;
-  planMode: boolean;
-  togglePlanMode: () => Promise<void>;
+  agentMode: AgentMode;
+  selectAgentMode: (next: AgentMode) => Promise<void>;
   onRequestUndo: (turnId: string) => void;
   onPin: (segmentId: string, pinned: boolean) => Promise<void>;
   forkThreadById: (threadId: string, mode: 'current' | 'worktree', fromTurnId?: string) => Promise<void>;
@@ -141,7 +147,7 @@ export interface AppMainContentProps {
     initialPrompt?: string,
     projectIdOverride?: string | null,
     initialAttachments?: TurnAttachment[],
-    opts?: { displayPrompt?: string; planMode?: boolean },
+    opts?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
   ) => Promise<void>;
   pickFolder: () => Promise<string | null>;
   sandboxBackends: SandboxBackendInfo[];

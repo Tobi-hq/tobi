@@ -30,6 +30,10 @@ settings:
   security.allow_full_access_default:
     label: 默认允许「完全访问」
     section: 启动与安全
+  security.llm_auto_approve:
+    label: 在「沙箱自动」下默认开启 AI 自动审批
+    hint: 调用轻量模型判断低风险命令是否放行，并对高风险操作向人类解释原因
+    section: 启动与安全
   notify.approval:
     label: 需要审批时通知
     section: 通知与更新
@@ -50,6 +54,10 @@ settings:
     section: 角色默认与推理
   models.subagent:
     label: 子代理模型
+    section: 角色默认与推理
+  models.approver:
+    label: 安全审批模型
+    hint: 开启 AI 自动审批后，用于评估命令安全性并解释风险的后台模型
     section: 角色默认与推理
   models.effort:
     label: 思考深度

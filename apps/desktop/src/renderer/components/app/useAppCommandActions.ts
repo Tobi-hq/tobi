@@ -27,6 +27,7 @@ import {
   type LocalCommandContext,
   type PaletteScope,
 } from '../CommandPalette';
+import { flagsToAgentMode, type AgentMode } from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import type { NavView } from '../LeftRail';
 import { SETTINGS_CATEGORY_ORDER, type SettingsCategory, type SettingsScope } from '../settings/model';
@@ -53,7 +54,7 @@ export interface UseAppCommandActionsParams {
     initialPrompt?: string,
     projectIdOverride?: string | null,
     initialAttachments?: TurnAttachment[],
-    opts?: { displayPrompt?: string; planMode?: boolean },
+    opts?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
   ) => Promise<void>;
   openThread: (threadId: string, sinceSeq?: number | null, recordHistory?: boolean) => Promise<void>;
   refreshExtensions: () => Promise<void>;
@@ -72,7 +73,7 @@ export interface UseAppCommandActionsParams {
   openPalette: (scope?: PaletteScope) => void;
   setDiffRefresh: Dispatch<SetStateAction<number>>;
   setCommandOutputModal: Dispatch<SetStateAction<{ command: string; text: string; data?: CommandExecuteResult } | null>>;
-  setPlanMode: Dispatch<SetStateAction<boolean>>;
+  setAgentMode: Dispatch<SetStateAction<AgentMode>>;
   refreshActiveThreadMetadata: () => Promise<void>;
   archiveThread: (threadId: string, opts?: { silent?: boolean }) => void;
   setPinnedThreads: Dispatch<SetStateAction<string[]>>;
@@ -106,7 +107,7 @@ export function useAppCommandActions({
   openPalette,
   setDiffRefresh,
   setCommandOutputModal,
-  setPlanMode,
+  setAgentMode,
   refreshActiveThreadMetadata,
   archiveThread,
   setPinnedThreads,
@@ -118,7 +119,7 @@ export function useAppCommandActions({
     () => ({
       openHelp: () =>
         setBanner(
-          'Desktop slash menu: /compact /btw /review /init /memory /plan /reload /export (plus plugin commands).',
+          'Desktop slash menu: /compact /btw /review /init /memory /plan /goal /reload /export (plus plugin commands).',
         ),
     }),
     [setBanner],
@@ -127,31 +128,40 @@ export function useAppCommandActions({
   const allCommands = useMemo(() => mergeCommands(serverCommands), [serverCommands]);
 
   const runSlashPrompt = useCallback(
-    async (expandedPrompt: string, meta?: { displayPrompt?: string; planMode?: boolean }) => {
-      if (meta?.planMode !== undefined) setPlanMode(meta.planMode);
+    async (
+      expandedPrompt: string,
+      meta?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
+    ) => {
+      if (meta?.planMode !== undefined || meta?.goalMode !== undefined) {
+        setAgentMode(flagsToAgentMode(meta.planMode, meta.goalMode));
+      }
       if (thread) {
         await client.call('turn.start', {
           thread_id: thread.thread_id,
           prompt: expandedPrompt,
           ...(meta?.displayPrompt ? { display_prompt: meta.displayPrompt } : {}),
           ...(meta?.planMode !== undefined ? { plan_mode: meta.planMode } : {}),
+          ...(meta?.goalMode !== undefined ? { goal_mode: meta.goalMode } : {}),
         });
         return;
       }
       const ws = resolvedWorkspaceRootRef.current || (await pickFolder());
       if (ws) await openWorkspace(ws, expandedPrompt, undefined, undefined, meta);
     },
-    [client, openWorkspace, pickFolder, resolvedWorkspaceRootRef, setPlanMode, thread],
+    [client, openWorkspace, pickFolder, resolvedWorkspaceRootRef, setAgentMode, thread],
   );
 
   const handleAfterSlashCommand = useCallback(
-    (command: string, _res: CommandExecuteResult) => {
+    (command: string, res: CommandExecuteResult) => {
+      if (res.plan_mode !== undefined || res.goal_mode !== undefined) {
+        setAgentMode(flagsToAgentMode(res.plan_mode, res.goal_mode));
+      }
       if (command === 'reload' || command === 'reload-plugins') {
         setServerReloadSeq((n) => n + 1);
         void refreshExtensions();
       }
     },
-    [refreshExtensions, setServerReloadSeq],
+    [refreshExtensions, setAgentMode, setServerReloadSeq],
   );
 
   const handleSwitchThread = useCallback(

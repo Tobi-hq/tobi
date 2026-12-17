@@ -10,7 +10,7 @@
 import { memo } from 'react';
 import type { TobiRpcClient } from '../../rpc/client';
 import { useI18n } from '../i18n';
-import { cx } from './ui';
+import { ScrollArea, cx } from './ui';
 import { AddProviderForm } from './providers/AddProviderForm';
 import { ProviderCredentialsSection } from './providers/ProviderCredentialsSection';
 import { ProviderModals } from './providers/ProviderModals';
@@ -25,16 +25,22 @@ export type { WireFormat } from './providers/providerHelpers';
 export const ProviderManager = memo(function ProviderManager({
   client,
   onProvidersChanged,
+  onOpenProviderPlugins,
+  onOpenPluginDetail,
+  initialProviderName = null,
   heightClass = 'md:h-[620px]',
   refreshToken = 0,
 }: {
   client: TobiRpcClient;
   onProvidersChanged?: () => void;
+  onOpenProviderPlugins?: () => void;
+  onOpenPluginDetail?: (pluginId: string) => void;
+  initialProviderName?: string | null;
   heightClass?: string;
   refreshToken?: number;
 }) {
   const { t } = useI18n();
-  const state = useProviderManagerState(client, refreshToken);
+  const state = useProviderManagerState(client, refreshToken, initialProviderName);
   const actions = useProviderActions(client, state, onProvidersChanged);
 
   return (
@@ -64,9 +70,16 @@ export const ProviderManager = memo(function ProviderManager({
               state.setAdding(true);
               state.setAddError(null);
             }}
+            onOpenPluginDetail={onOpenPluginDetail}
+            onOpenProviderPlugins={onOpenProviderPlugins}
           />
 
-          <div className="flex min-h-0 flex-col gap-gutter-md overflow-y-auto p-gutter-lg">
+          <ScrollArea
+            axis="y"
+            noEndClearance
+            className="flex min-h-0 flex-1 flex-col"
+            viewportClassName="flex min-h-0 flex-1 flex-col gap-gutter-md p-gutter-lg"
+          >
             {state.adding ? (
               <AddProviderForm
                 newName={state.newName}
@@ -80,6 +93,7 @@ export const ProviderManager = memo(function ProviderManager({
                 addError={state.addError}
                 savingProvider={state.savingProvider}
                 hiddenPresetsList={state.hiddenPresetsList}
+                protocols={state.protocols}
                 onCancel={() => state.setAdding(false)}
                 onSubmit={() => void actions.submitNewProvider()}
                 onRestorePreset={(preset) => void actions.restorePreset(preset)}
@@ -100,10 +114,12 @@ export const ProviderManager = memo(function ProviderManager({
             ) : (
               <>
                 <ProviderCredentialsSection
+                  client={client}
                   active={state.active}
                   activeKey={state.activeKey}
                   credentialBackend={state.credentialBackend}
                   providerProfiles={state.providerProfiles}
+                  protocols={state.protocols}
                   saving={state.saving}
                   checking={state.checking}
                   syncingModels={state.syncingModels}
@@ -111,12 +127,21 @@ export const ProviderManager = memo(function ProviderManager({
                   onOpenApiSettings={state.openActiveApiSettings}
                   onSaveProvider={(makeDefault) => void actions.saveProvider(makeDefault)}
                   onRequestRemove={() => state.setPendingRemove(state.active)}
+                  onOpenPluginDetail={onOpenPluginDetail}
                   onPatchProvider={(patch) => state.patchProvider(state.active!.name, patch)}
                   onToggleEnabled={(next) => void actions.toggleProviderEnabled(next)}
                   onApiKeyChange={(val) =>
                     state.setApiKeys((prev) => ({ ...prev, [state.active!.name]: val }))
                   }
                   onCheckConnection={() => void actions.checkConnection()}
+                  onAuthUpdated={async (autoDiscover) => {
+                    const target = state.active;
+                    await state.loadProviders(target?.name);
+                    if (autoDiscover && target && target.supportsModelDiscovery !== false) {
+                      await actions.discoverModels(target, false);
+                    }
+                    onProvidersChanged?.();
+                  }}
                 />
 
                 <ProviderModelsSection
@@ -151,7 +176,7 @@ export const ProviderManager = memo(function ProviderManager({
                 />
               </>
             )}
-          </div>
+          </ScrollArea>
         </div>
       </section>
 

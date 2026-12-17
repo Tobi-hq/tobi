@@ -8,7 +8,7 @@ import type {
   GitDiffResult,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, DelayedSkeleton, Delta, EmptyState, Tag, cx } from '../ui';
+import { Button, DelayedSkeleton, Delta, EmptyState, ScrollArea, Tag, cx } from '../ui';
 import { UnifiedDiffBox } from './AutomationSupportModals';
 import {
   formatHonestRunCost,
@@ -60,9 +60,12 @@ export const AutomationRunsTab = memo(function AutomationRunsTab({
   const { t } = useI18n();
   return (
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[336px_1fr]">
-          <section
-            aria-label={t('automations.runsAriaLabel')}
-            className="flex flex-col gap-gutter-sm overflow-y-auto border-r border-hairline p-gutter-md"
+          <ScrollArea
+            axis="y"
+            variant="menu"
+            viewportAriaLabel={t('automations.runsAriaLabel')}
+            className="flex min-h-0 flex-col border-r border-hairline"
+            viewportClassName="flex flex-1 flex-col gap-gutter-sm p-gutter-md"
           >
             <div className="inline-flex flex-wrap items-center gap-gutter-2xs self-start rounded border border-hairline bg-surface-container p-gutter-2xs">
               {(
@@ -129,11 +132,14 @@ export const AutomationRunsTab = memo(function AutomationRunsTab({
                 ))}
               </div>
             )}
-          </section>
+          </ScrollArea>
 
-          <section
-            aria-label={t('automations.inspectorAriaLabel')}
-            className="flex min-w-0 flex-col gap-gutter-md overflow-y-auto p-gutter-lg"
+          <ScrollArea
+            axis="y"
+            noEndClearance
+            viewportAriaLabel={t('automations.inspectorAriaLabel')}
+            className="flex min-w-0 min-h-0 flex-1 flex-col"
+            viewportClassName="flex min-w-0 flex-1 flex-col gap-gutter-md p-gutter-lg"
           >
             {!activeDetail ? (
               <EmptyState
@@ -276,7 +282,7 @@ export const AutomationRunsTab = memo(function AutomationRunsTab({
                 </section>
               </>
             )}
-          </section>
+          </ScrollArea>
         </div>
   );
 });

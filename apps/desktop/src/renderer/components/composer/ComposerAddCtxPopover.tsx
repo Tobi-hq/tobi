@@ -6,7 +6,7 @@ import { memo, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { FsEntry } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { DelayedSkeleton, Icon, Tooltip } from '../ui';
+import { DelayedSkeleton, Icon, ScrollArea, Tooltip } from '../ui';
 
 export interface PopoverPos {
   left: number;
@@ -174,7 +174,12 @@ export const ComposerAddCtxPopover = memo(function ComposerAddCtxPopover({
                         />
                       </div>
 
-                      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">
+                      <ScrollArea
+                        axis="y"
+                        variant="menu"
+                        className="flex min-h-0 flex-1 flex-col"
+                        viewportClassName="flex min-h-0 flex-1 flex-col gap-1 p-1"
+                      >
                         <DelayedSkeleton
                           loading={ctxLoading && filteredPickerEntries.length === 0}
                           rows={4}
@@ -209,7 +214,7 @@ export const ComposerAddCtxPopover = memo(function ComposerAddCtxPopover({
                             </button>
                           ))
                         )}
-                      </div>
+                      </ScrollArea>
 
                       {addCtxMode === 'folders' && onAttach && (
                         <div className="shrink-0 border-t border-hairline p-1">

@@ -9,7 +9,7 @@ import type {
   SubagentRunRecord,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Icon, cx } from '../ui';
+import { Icon, ScrollArea, cx } from '../ui';
 import { TOOL_CATALOG, type TabKind } from './inspectorTypes';
 
 export interface InspectorLauncherProps {
@@ -64,7 +64,12 @@ export const InspectorLauncher = memo(function InspectorLauncher({
   }, [runs, tasks]);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-surface-container-lowest p-gutter-xl">
+    <ScrollArea
+      axis="y"
+      noEndClearance
+      className="flex min-h-0 flex-1 flex-col"
+      viewportClassName="flex flex-1 flex-col items-center justify-center bg-surface-container-lowest p-gutter-xl"
+    >
       <div className="flex w-full max-w-sm flex-col gap-5">
         <div className="grid w-full grid-cols-2 gap-2">
           {TOOL_CATALOG.map((tool) => (
@@ -164,6 +169,6 @@ export const InspectorLauncher = memo(function InspectorLauncher({
           </div>
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 });

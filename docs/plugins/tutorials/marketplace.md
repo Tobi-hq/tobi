@@ -66,6 +66,7 @@ Tobi uses a decentralized Tap/Bucket model: **any Git repository with a root `in
       "capabilities": ["backend"],
       "tags": ["release", "workflow"],
       "homepage": "https://github.com/acme/tobi-release-helper",
+      "icon": "assets/logo.svg",
       "latest": "0.1.0",
       "versions": {
         "0.1.0": {
@@ -93,6 +94,9 @@ Tobi uses a decentralized Tap/Bucket model: **any Git repository with a root `in
 > [!CAUTION]
 > **Immutable Pinning Required!**  
 > `marketplace.sync` and `plugin.install` reject floating git branches (`"main"`) without a full **40-char hex `commit` SHA**. Artifact (`wheel` / `tarball`) entries must provide an HTTPS `url` and 64-char hex `sha256` checksum.
+
+> [!TIP]
+> **Optional Plugin Logo (`icon`)**: Add `icon = "assets/logo.svg"` under `[plugin]` in `tobi-plugin.toml` and `"icon": "assets/logo.svg"` in `index.json`. Square `.svg`/`.png` files ≤ 256 KiB work best (or `https://` URLs / Material icon names). Relative paths automatically resolve to GitHub/GitLab raw URLs at your pinned `commit` in the marketplace and base64 data URIs once installed locally.
 
 Register, sync, search, and test-install your tap:
 

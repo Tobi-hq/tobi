@@ -45,6 +45,10 @@ export interface PendingApproval {
   command_preview: string;
   suggested_prefix?: string | null;
   affected_paths: string[];
+  llm_verdict?: 'ask' | 'deny' | null;
+  llm_summary?: string | null;
+  llm_risk_reason?: string | null;
+  llm_model?: string | null;
   status: 'pending' | 'resolved';
   created_at: string;
   resolved_at: string | null;
@@ -265,6 +269,8 @@ export interface Thread {
   billing_mode?: BillingMode;
   reasoning_effort?: Effort | null;
   plan_mode?: boolean;
+  goal_mode?: boolean;
+  llm_auto_approve?: boolean;
   plan_goal?: string;
   plan_steps?: PlanStepItem[];
   pending_plan_approval?: PendingPlanApproval | null;

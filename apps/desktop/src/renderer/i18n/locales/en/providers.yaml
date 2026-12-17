@@ -17,6 +17,48 @@ providers.removed: Removed {name}.
 providers.connectedModels: Connected — {count} model(s) discovered.
 providers.addModelPlaceholder: Enter model ID (e.g. deepseek-chat)
 providers.defaultModelUpdated: Default model set to {model}.
+providers.pluginSourceBadge: Plugin
+providers.managePlugin: Manage provider plugin
+providers.browseProviderPlugins: Browse provider plugins (OAuth / subscription)
+providers.managedByPluginTag: "Plugin · {plugin}"
+providers.subscriptionBadge: Subscription
+providers.subscriptionQuotaNote: Subscription quota
+providers.missingProtocolPlugin: "Protocol \"{protocol}\" requires an enabled provider plugin. Enable or reinstall the plugin in Plugins."
+providers.pluginTransportSummary: Managed plugin endpoint & protocol
+providers.oauth.methodLabel: Sign-in method
+providers.oauth.modeBrowser: Browser (OAuth)
+providers.oauth.modeDeviceCode: Device code
+providers.oauth.modeExternalCli: Local CLI
+providers.oauth.statusAuthorized: Authorized
+providers.oauth.statusNeedsReauth: Re-auth needed
+providers.oauth.statusSignedOut: Not signed in
+providers.oauth.waitingAuth: Waiting…
+providers.oauth.waitingBrowserTitle: Waiting for browser authorization…
+providers.oauth.waitingBrowserDesc: Complete sign-in in the browser window that opened. This page will update automatically as soon as authorization finishes.
+providers.oauth.reopenBrowser: Re-open browser
+providers.oauth.manualFallbackToggle: Paste redirect URL manually
+providers.oauth.manualFallbackLabel: Browser didn't redirect? Paste the callback URL or authorization code
+providers.oauth.manualFallbackPlaceholder: http://127.0.0.1:.../auth/callback?code=...&state=...
+providers.oauth.completeManual: Complete
+providers.oauth.deviceCodeTitle: Device authorization code
+providers.oauth.deviceCodeDesc: Open the verification page and enter the code below to link your account.
+providers.oauth.openVerificationPage: Open verification page
+providers.oauth.autoRefreshHint: Tokens are encrypted locally and refreshed automatically before expiry.
+providers.oauth.testConnection: Test connection
+providers.oauth.reauthorize: Re-authorize
+providers.oauth.reauthRequired: Your authorization token expired or was revoked. Please sign in again.
+providers.oauth.signInBrowser: Sign in with browser
+providers.oauth.getDeviceCode: Get device code
+providers.oauth.checkCliLogin: Check CLI login
+providers.oauth.notSignedInDesc: Sign in via this plugin to use your account without pasting raw API keys.
+providers.oauth.externalCliDesc: Uses your locally authenticated CLI session.
+providers.oauth.externalCliPending: Local CLI session is not authenticated yet. Follow the CLI login step above and check again.
+providers.oauth.signOut: Sign out
+providers.oauth.signOutTitle: Sign out of provider
+providers.oauth.signOutConfirm: Sign out of "{name}" and delete its encrypted OAuth tokens from this device?
+providers.oauth.signedInToast: Signed in to {name}.
+providers.oauth.signedOutToast: Signed out of {name}.
+providers.oauth.expired: Authorization flow expired or was cancelled.
 
 # ---- modelEdit (76) ----
 modelEdit.title: Edit model

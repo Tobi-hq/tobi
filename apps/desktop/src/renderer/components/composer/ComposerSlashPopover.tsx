@@ -6,7 +6,7 @@ import { memo, type CSSProperties, type MutableRefObject } from 'react';
 import type { CommandDescriptor } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { CLIENT_LOCAL_COMMANDS, COMMAND_ARG_HINT } from '../CommandPalette';
-import { Icon, cx } from '../ui';
+import { Icon, ScrollArea, cx } from '../ui';
 
 interface IndexedCommand {
   cmd: CommandDescriptor;
@@ -128,8 +128,9 @@ export const ComposerSlashPopover = memo(function ComposerSlashPopover({
           {t('composer.slashHint')}
         </span>
       </div>
-      <ul role="listbox" className="max-h-72 overflow-y-auto p-1">
-        {filteredCommands.length > 0 ? (
+      <ScrollArea axis="y" variant="menu" viewportClassName="max-h-72 p-1">
+        <ul role="listbox">
+          {filteredCommands.length > 0 ? (
           <>
             {commandItems.length > 0 && (
               <li
@@ -160,7 +161,8 @@ export const ComposerSlashPopover = memo(function ComposerSlashPopover({
             {t('composer.slashNoMatch')}
           </li>
         )}
-      </ul>
+        </ul>
+      </ScrollArea>
     </div>
   );
 });

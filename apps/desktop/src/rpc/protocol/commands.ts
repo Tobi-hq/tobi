@@ -191,6 +191,7 @@ export interface CommandExecuteResult {
   prompt?: string;
   display_prompt?: string;
   plan_mode?: boolean;
+  goal_mode?: boolean;
   items?: Array<Item | Record<string, unknown> | string>;
   seq_id?: number;
   action?: 'switch_thread' | string;

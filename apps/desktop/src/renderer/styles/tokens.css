@@ -53,6 +53,16 @@
   /* Structure */
   --hairline: #e5e1e5;
 
+  /* Overlay scrollbars & annotations */
+  --scrollbar-ink: var(--on-surface);
+  --scrollbar-sticky-thumb: #d6d6d6;
+  --scrollbar-sticky-ring: var(--surface-container-lowest);
+  --scrollbar-match: #f59e0b;
+  --scrollbar-match-active: #d97706;
+  --scrollbar-card-bg: var(--surface-container-lowest);
+  --scrollbar-bubble-bg: var(--inverse-surface);
+  --scrollbar-bubble-fg: var(--inverse-on-surface);
+
   /* Corner radius tokens (4px grid, concentric r = R - p) */
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -181,6 +191,10 @@
 
   --hairline: #262528;
 
+  --scrollbar-sticky-thumb: #4a494e;
+  --scrollbar-match: #fbbf24;
+  --scrollbar-match-active: #f59e0b;
+
   --btn-top-highlight: rgba(255, 255, 255, 0.1);
   --btn-bottom-shade: rgba(0, 0, 0, 0.35);
   --btn-contact-shadow: rgba(0, 0, 0, 0.36);
@@ -230,18 +244,12 @@ body {
   text-wrap: auto;
 }
 
-/* Layout stability: reserve scrollbar gutter (#028) */
-.tobi-scroll-stable {
-  scrollbar-gutter: stable;
-}
-
 /* Progressive continuous corners (Chrome / Edge 139+; graceful fallback elsewhere) */
 @supports (corner-shape: superellipse(1.25)) {
   :where(*) {
     corner-shape: superellipse(1.25);
   }
-  .rounded-full,
-  ::-webkit-scrollbar-thumb {
+  .rounded-full {
     corner-shape: round;
   }
 }

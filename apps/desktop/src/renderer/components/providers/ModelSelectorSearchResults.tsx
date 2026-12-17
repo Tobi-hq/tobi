@@ -10,7 +10,7 @@ import {
   resolveProviderDisplayName,
   type ProviderProfilesMap,
 } from '../ProviderAvatar';
-import { Icon, ModelBrandIcon, cx } from '../ui';
+import { Icon, ModelBrandIcon, ScrollArea, cx, resolveDomGroupLabelAtRatio } from '../ui';
 
 /** Option entry rendered inside `ModelSelectorPopover`. */
 export interface SelectorModelOption {
@@ -36,10 +36,14 @@ export function ModelSelectorSearchResults({
   const { t } = useI18n();
 
   return (
-    <div
-      role="listbox"
-      aria-label={t('composer.modelsLabel')}
-      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2"
+    <ScrollArea
+      axis="y"
+      variant="menu"
+      viewportRole="listbox"
+      viewportAriaLabel={t('composer.modelsLabel')}
+      getGroupLabelAtRatio={resolveDomGroupLabelAtRatio}
+      className="flex min-h-0 flex-1 flex-col"
+      viewportClassName="flex min-h-0 flex-1 flex-col gap-2 p-2"
     >
       {groups.length === 0 ? (
         <span className="px-2 py-3 font-body text-body-sm text-on-surface-variant">
@@ -47,7 +51,11 @@ export function ModelSelectorSearchResults({
         </span>
       ) : (
         groups.map(({ provider: prov, models }) => (
-          <div key={prov.name} className="flex flex-col gap-1">
+          <div
+            key={prov.name}
+            data-scroll-group={resolveProviderDisplayName(prov.name, prov.name, providerProfiles)}
+            className="flex flex-col gap-1"
+          >
             <div className="flex items-center gap-1 px-2 py-0 font-label text-label-sm text-on-surface-variant">
               <ProviderAvatar
                 name={prov.name}
@@ -105,6 +113,6 @@ export function ModelSelectorSearchResults({
           </div>
         ))
       )}
-    </div>
+    </ScrollArea>
   );
 }

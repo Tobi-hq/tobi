@@ -27,6 +27,10 @@ approval.deny: 拒绝
 approval.allowPrefix: '始终允许「{prefix}」'
 approval.allowThread: 本会话内允许
 approval.allowOnce: 仅允许这一次
+approval.aiReviewDanger: AI 安全审查提示存在风险
+approval.aiReviewCaution: AI 安全审查建议人工确认
+approval.aiWhatItDoes: 这条命令在做什么
+approval.aiWhyRisky: 为什么有风险 / 需要确认
 
 # ---- notifications (20) ----
 notifications.title: 通知中心
@@ -132,3 +136,15 @@ errorBoundary.reload: 重新加载窗口
 errorBoundary.tryRecover: 尝试恢复
 errorBoundary.reportIssue: 反馈问题
 errorBoundary.detailsSummary: 技术详情（堆栈信息）
+
+scroll.findPlaceholder: 在当前视图中查找...
+scroll.findNoMatches: 无匹配
+scroll.findPrev: 上一处匹配
+scroll.findNext: 下一处匹配
+scroll.tagTableHeader: 表头
+scroll.tagTableCell: 表格
+scroll.tagCodeBlock: 代码块
+scroll.tagHeading: 标题
+scroll.tagToolOutput: 工具输出
+scroll.tagDiff: 变更对比
+scroll.tagTableRows: "含 {count} 行的表格"

@@ -146,11 +146,18 @@ export function useSettingsState({
           typeof prev['models.subagent'] === 'string' ? prev['models.subagent'] : 'Inherit default';
         const nextSub =
           curSub === 'Inherit default' || seen.has(curSub) ? curSub : 'Inherit default';
-        if (nextDefault === curDefault && nextSub === curSub) return prev;
+        const curApprover =
+          typeof prev['models.approver'] === 'string' ? prev['models.approver'] : 'Inherit default';
+        const nextApprover =
+          curApprover === 'Inherit default' || seen.has(curApprover) ? curApprover : 'Inherit default';
+        if (nextDefault === curDefault && nextSub === curSub && nextApprover === curApprover) {
+          return prev;
+        }
         const updated = {
           ...prev,
           'models.default': nextDefault,
           'models.subagent': nextSub,
+          'models.approver': nextApprover,
         };
         persistLocalSettings(updated);
         return updated;
@@ -284,7 +291,7 @@ export function useSettingsState({
         }
         return modelOptions;
       }
-      if (def.key === 'models.subagent') {
+      if (def.key === 'models.subagent' || def.key === 'models.approver') {
         return ['Inherit default', ...modelOptions];
       }
       return def.control.type === 'select' ? def.control.options : [];

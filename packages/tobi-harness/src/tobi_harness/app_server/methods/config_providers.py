@@ -55,24 +55,127 @@ class ConfigProviderMethodsMixin:
         return {"key": key, "value": value, "requires_new_thread": requires_new_thread}
 
     async def _rpc_provider_list(self, params: dict[str, Any]) -> dict[str, Any]:
-        from ...providers import list_configured_providers
+        from ...providers import (
+            PROVIDER_PRESETS,
+            list_configured_providers,
+            load_all_oauth_tokens,
+            load_config,
+            load_credentials,
+        )
+        from ...providers.store import _VALID_PROTOCOLS
+
+        if hasattr(self, "_ensure_stable_plugins_loaded"):
+            await self._ensure_stable_plugins_loaded()
 
         ws = params.get("workspace_root") or self.default_workspace
-        return list_configured_providers(workspace_root=ws)
+        status = list_configured_providers(workspace_root=ws)
+        prov_mgr = getattr(self, "provider_plugins", None)
+        protocols = prov_mgr.list_protocols() if prov_mgr is not None else []
+        allowed_proto_ids = set(_VALID_PROTOCOLS) | {
+            str(p.get("id") or "").strip().lower() for p in protocols if p.get("id")
+        }
+        if prov_mgr is not None:
+            status["protocols"] = protocols
+            cfg = load_config(workspace_root=ws, scope="effective")
+            oauth_map = load_all_oauth_tokens()
+            api_creds = load_credentials()
+            plugin_items = prov_mgr.list_plugin_providers(
+                cfg=cfg,
+                oauth_map=oauth_map,
+                api_creds=api_creds,
+            )
+            plugin_by_name = {item["name"]: item for item in plugin_items}
+        else:
+            plugin_items = []
+            plugin_by_name = {}
+
+        merged_providers: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        for raw_item in status.get("providers", []):
+            item = dict(raw_item)
+            name = str(item.get("name") or "")
+            seen_names.add(name)
+            p_override = plugin_by_name.get(name)
+            if p_override is not None:
+                merged_providers.append(p_override)
+                continue
+            is_preset = name in PROVIDER_PRESETS
+            proto = str(item.get("protocol") or "openai_chat")
+            item["source"] = "builtin" if is_preset else "custom"
+            item["plugin_id"] = None
+            item["plugin_name"] = None
+            item["auth_modes"] = (
+                ["none"] if is_preset and not PROVIDER_PRESETS[name].requires_key else ["api_key"]
+            )
+            item["auth_state"] = {
+                "authenticated": bool(item.get("has_key")),
+                "mode": "api_key" if item.get("has_key") else None,
+                "account_id": None,
+                "account_label": None,
+                "expires_at": None,
+                "needs_reauth": False,
+            }
+            if proto not in allowed_proto_ids:
+                item["missing_protocol_plugin"] = True
+            merged_providers.append(item)
+
+        for p_item in plugin_items:
+            if p_item["name"] not in seen_names:
+                merged_providers.append(p_item)
+
+        status["providers"] = merged_providers
+        return status
 
     async def _rpc_provider_set(self, params: dict[str, Any]) -> dict[str, Any]:
         from ...providers import (
             PROVIDER_PRESETS,
-            list_configured_providers,
             save_provider_config,
         )
+
+        if hasattr(self, "_ensure_stable_plugins_loaded"):
+            await self._ensure_stable_plugins_loaded()
 
         name = params.get("name")
         if not name or not isinstance(name, str):
             raise invalid_params("provider name is required")
+
+        prov_mgr = getattr(self, "provider_plugins", None)
+        protocols = prov_mgr.list_protocols() if prov_mgr is not None else []
+        allowed_proto_ids = {
+            str(p.get("id") or "").strip().lower() for p in protocols if p.get("id")
+        }
+        plugin_meta = (
+            self.plugin_host.get_provider_meta(name) if hasattr(self, "plugin_host") else None
+        )
         preset = PROVIDER_PRESETS.get(name)
-        protocol = params.get("protocol") or (preset.protocol if preset else "openai_chat")
-        api_base = params.get("api_base") or (preset.api_base if preset else "")
+
+        default_plugin_proto = None
+        if plugin_meta is not None:
+            default_plugin_proto = (
+                plugin_meta.get("protocol_id")
+                if plugin_meta.get("mode") == "custom_transport" and plugin_meta.get("protocol_id")
+                else plugin_meta.get("protocol")
+            )
+        protocol = (
+            params.get("protocol")
+            or default_plugin_proto
+            or (preset.protocol if preset else "openai_chat")
+        )
+        proto_meta = (
+            self.plugin_host.get_protocol_meta(str(protocol))
+            if hasattr(self, "plugin_host")
+            else None
+        )
+        api_base = (
+            params.get("api_base")
+            or (plugin_meta.get("default_api_base") if plugin_meta else "")
+            or (proto_meta.get("default_api_base") if proto_meta else "")
+            or (preset.api_base if preset else "")
+        )
+        if not api_base and plugin_meta is not None:
+            api_base = f"plugin://{name}"
+        if not api_base and proto_meta is not None:
+            api_base = f"plugin-protocol://{protocol}"
         if not api_base:
             raise invalid_params("api_base is required for custom provider")
         try:
@@ -82,27 +185,42 @@ class ConfigProviderMethodsMixin:
                 api_base=api_base,
                 default_model=params.get("default_model")
                 or params.get("model")
+                or (plugin_meta.get("default_model") if plugin_meta else "")
                 or (preset.default_model if preset else ""),
-                profile=params.get("profile") or (preset.profile if preset else None),
+                profile=params.get("profile")
+                or (plugin_meta.get("profile") if plugin_meta else None)
+                or (preset.profile if preset else None),
                 billing_mode=params.get("billing_mode")
+                or (plugin_meta.get("billing_mode") if plugin_meta else None)
                 or (preset.billing_mode if preset else None),
                 api_key_env=params.get("api_key_env"),
                 api_key=params.get("api_key"),
                 set_default=bool(params.get("set_default", False)),
                 scope=params.get("scope", "user"),
                 workspace_root=params.get("workspace_root") or self.default_workspace,
+                allowed_protocols=allowed_proto_ids,
             )
         except ValueError as exc:
             raise invalid_params(str(exc)) from exc
         ws = params.get("workspace_root") or self.default_workspace
-        return {"saved": saved, "status": list_configured_providers(workspace_root=ws)}
+        return {"saved": saved, "status": await self._rpc_provider_list({"workspace_root": ws})}
 
     async def _rpc_provider_remove(self, params: dict[str, Any]) -> dict[str, Any]:
-        from ...providers import list_configured_providers, remove_provider_config
+        from ...providers import remove_provider_config
+
+        if hasattr(self, "_ensure_stable_plugins_loaded"):
+            await self._ensure_stable_plugins_loaded()
 
         name = params.get("name")
         if not name or not isinstance(name, str):
             raise invalid_params("provider name is required")
+        plugin_meta = (
+            self.plugin_host.get_provider_meta(name) if hasattr(self, "plugin_host") else None
+        )
+        if plugin_meta is not None and not params.get("force"):
+            raise invalid_params(
+                f"Provider {name!r} is managed by plugin {plugin_meta.get('plugin_id')!r}; disable or uninstall the plugin to remove it."
+            )
         try:
             removed = remove_provider_config(
                 name,
@@ -113,7 +231,7 @@ class ConfigProviderMethodsMixin:
         except ValueError as exc:
             raise invalid_params(str(exc)) from exc
         ws = params.get("workspace_root") or self.default_workspace
-        return {"removed": removed, "status": list_configured_providers(workspace_root=ws)}
+        return {"removed": removed, "status": await self._rpc_provider_list({"workspace_root": ws})}
 
     async def _fetch_and_cache_provider_models(
         self,
@@ -138,6 +256,29 @@ class ConfigProviderMethodsMixin:
         entry = provs.get(prov_name) if prov_name and isinstance(provs.get(prov_name), dict) else {}
         preset = PROVIDER_PRESETS.get(prov_name) if prov_name else None
 
+        if hasattr(self, "_ensure_stable_plugins_loaded"):
+            await self._ensure_stable_plugins_loaded()
+        prov_mgr = getattr(self, "provider_plugins", None)
+        if prov_name and hasattr(self, "plugin_host") and prov_mgr is not None:
+            pmeta = self.plugin_host.get_provider_meta(str(prov_name))
+            if pmeta is not None:
+                p_proto = str(
+                    pmeta.get("protocol_id")
+                    if pmeta.get("mode") == "custom_transport" and pmeta.get("protocol_id")
+                    else pmeta.get("protocol") or "openai_responses"
+                )
+                p_base = str(entry.get("api_base") or pmeta.get("default_api_base") or "")
+                try:
+                    p_models = await prov_mgr.list_plugin_provider_models(str(prov_name))
+                except Exception as exc:  # noqa: BLE001
+                    return prov_name, p_proto, p_base, [], str(exc), 0
+                cached = (
+                    cache_discovered_models(p_models, provider=str(prov_name)) if p_models else 0
+                )
+                if cached > 0:
+                    self._reload_pricing_state()
+                return prov_name, p_proto, p_base, p_models, None, cached
+
         protocol = (
             params.get("protocol")
             or entry.get("protocol")
@@ -151,6 +292,20 @@ class ConfigProviderMethodsMixin:
             or (creds.get(prov_name, "") if prov_name else "")
             or str(entry.get("api_key") or "")
         )
+
+        if hasattr(self, "plugin_host") and prov_mgr is not None:
+            proto_meta = self.plugin_host.get_protocol_meta(str(protocol))
+            if proto_meta is not None:
+                try:
+                    p_models = await prov_mgr.list_protocol_models(
+                        str(protocol), api_base=api_base, api_key=api_key
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    return prov_name, str(protocol), api_base, [], str(exc), 0
+                cached = cache_discovered_models(p_models, provider=prov_name) if p_models else 0
+                if cached > 0:
+                    self._reload_pricing_state()
+                return prov_name, str(protocol), api_base, p_models, None, cached
 
         if not api_base:
             return prov_name, protocol, api_base, [], "missing api_base", 0
@@ -206,6 +361,68 @@ class ConfigProviderMethodsMixin:
             "models": out_models,
             "error": err,
         }
+
+    # ------------------------------------------------------------------
+    # §7.4b Provider Plugin OAuth / Device-Code Auth RPCs (provider.auth.*)
+    # ------------------------------------------------------------------
+    async def _rpc_provider_auth_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        provider = str(params.get("provider") or "").strip()
+        if not provider:
+            raise invalid_params("provider is required")
+        mode = params.get("mode")
+        try:
+            return await self.provider_plugins.auth_start(
+                provider, mode=str(mode) if mode else None
+            )
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+
+    async def _rpc_provider_auth_poll(self, params: dict[str, Any]) -> dict[str, Any]:
+        flow_id = str(params.get("flow_id") or "").strip()
+        if not flow_id:
+            raise invalid_params("flow_id is required")
+        try:
+            return await self.provider_plugins.auth_poll(flow_id)
+        except KeyError as exc:
+            raise invalid_params(str(exc)) from exc
+
+    async def _rpc_provider_auth_complete(self, params: dict[str, Any]) -> dict[str, Any]:
+        flow_id = str(params.get("flow_id") or "").strip()
+        if not flow_id:
+            raise invalid_params("flow_id is required")
+        code = params.get("code")
+        redirect_url = params.get("redirect_url")
+        if not code and not redirect_url:
+            raise invalid_params("code or redirect_url is required")
+        try:
+            return await self.provider_plugins.auth_complete(
+                flow_id,
+                code=str(code) if code is not None else None,
+                redirect_url=str(redirect_url) if redirect_url is not None else None,
+            )
+        except (KeyError, ValueError, RuntimeError) as exc:
+            raise invalid_params(str(exc)) from exc
+
+    async def _rpc_provider_auth_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        flow_id = str(params.get("flow_id") or "").strip()
+        if not flow_id:
+            raise invalid_params("flow_id is required")
+        return await self.provider_plugins.auth_cancel(flow_id)
+
+    async def _rpc_provider_auth_logout(self, params: dict[str, Any]) -> dict[str, Any]:
+        provider = str(params.get("provider") or "").strip()
+        if not provider:
+            raise invalid_params("provider is required")
+        ws = params.get("workspace_root") or self.default_workspace
+        res = await self.provider_plugins.auth_logout(provider)
+        status = await self._rpc_provider_list({"workspace_root": ws})
+        return {**res, "status": status}
+
+    async def _rpc_provider_auth_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        provider = str(params.get("provider") or "").strip()
+        if not provider:
+            raise invalid_params("provider is required")
+        return await self.provider_plugins.auth_status(provider)
 
     def _reload_pricing_state(self) -> None:
         from ...providers import load_pricing_overrides

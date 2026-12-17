@@ -17,7 +17,7 @@ import { applyEvent, initialState, type StreamState } from '../state/stream';
 import { useI18n } from '../i18n';
 import { Composer } from './Composer';
 import { StreamView } from './StreamView';
-import { EmptyState, Icon, cx } from './ui';
+import { EmptyState, Icon, ScrollArea, cx } from './ui';
 
 /** Ephemeral `/btw` side-question request payload passed from App/Inspector. */
 export interface SideQuestionRequest {
@@ -319,7 +319,13 @@ export const SideQuestionPane = memo(function SideQuestionPane({
 
       {/* Main-style message stream */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <div ref={scrollRef} onScroll={handleScroll} className="tobi-scroll-stable h-full overflow-y-auto">
+        <ScrollArea
+          axis="y"
+          viewportRef={scrollRef}
+          onScroll={handleScroll}
+          className="h-full"
+          viewportClassName="h-full pr-inset-md"
+        >
           {stream.rows.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center p-6">
               <EmptyState
@@ -346,7 +352,7 @@ export const SideQuestionPane = memo(function SideQuestionPane({
               />
             </div>
           )}
-        </div>
+        </ScrollArea>
         {isScrolledUp && (
           <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
             <button

@@ -9,6 +9,7 @@ import {
   IconButton,
   LEFT_RAIL_RESIZE_CONFIG,
   ResizeOverlay,
+  ScrollArea,
   SearchField,
   cx,
   isMacDesktop,
@@ -111,11 +112,14 @@ export function SettingsRail({
           />
         </div>
 
-        <nav
-          aria-label="Settings categories"
-          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-1"
+        <ScrollArea
+          axis="y"
+          variant="menu"
+          className="flex min-h-0 flex-1 flex-col"
+          viewportClassName="flex min-h-0 flex-1 flex-col gap-1 px-2 py-1"
         >
-          {SETTINGS_CATEGORY_ORDER.map((c) => {
+          <nav aria-label="Settings categories" className="flex flex-col gap-1">
+            {SETTINGS_CATEGORY_ORDER.map((c) => {
             const meta = CATEGORY_META[c];
             const active = !query && !selectedProjectKey && c === category;
             const catLabel = t(`settings.cat.${c}` as MsgKey);
@@ -204,7 +208,8 @@ export function SettingsRail({
               </button>
             );
           })}
-        </nav>
+          </nav>
+        </ScrollArea>
       </div>
 
       <div className="border-t border-hairline p-gutter-xs">

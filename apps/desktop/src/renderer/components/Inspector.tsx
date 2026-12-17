@@ -15,7 +15,7 @@ import { SideQuestionPane } from './SideQuestionPane';
 import { TasksPane } from './TasksPane';
 import { TerminalPane } from './TerminalPane';
 import { SwarmBoardPane } from './panes/SwarmBoardPane';
-import { ResizeOverlay, cx, usePanelResize } from './ui';
+import { ResizeOverlay, ScrollArea, cx, usePanelResize } from './ui';
 import {
   FileViewerPane,
   FilesExplorerPane,
@@ -391,10 +391,13 @@ export const Inspector = memo(function Inspector({
         )}
 
         {activeTab?.kind === 'plugin_view' && activeTab.pluginView && (
-          <div
-            role="tabpanel"
-            aria-label={activeTab.pluginView.title}
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-container-lowest p-gutter-md"
+          <ScrollArea
+            axis="y"
+            noEndClearance
+            viewportRole="tabpanel"
+            viewportAriaLabel={activeTab.pluginView.title}
+            className="flex min-h-0 flex-1 flex-col"
+            viewportClassName="flex min-h-0 flex-1 flex-col bg-surface-container-lowest p-gutter-md"
           >
             {entryLayer(activeTab.pluginView) === 'webview' ? (
               <SandboxedWebview
@@ -417,7 +420,7 @@ export const Inspector = memo(function Inspector({
                 threadId={threadId}
               />
             )}
-          </div>
+          </ScrollArea>
         )}
       </aside>
     </div>

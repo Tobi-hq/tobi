@@ -723,6 +723,70 @@ class CommandCoreMethodsMixin:
             "prompt": raw,
             "display_prompt": raw,
             "plan_mode": True,
+            "goal_mode": False,
+            "output": raw,
+        }
+
+    async def _cmd_goal(self, params: dict[str, Any]) -> dict[str, Any]:
+        tid = params.get("thread_id")
+        st = self._require_thread(str(tid)) if tid else None
+        raw = str(params.get("args") or "").strip()
+        low = raw.lower()
+        if not raw:
+            if st is None:
+                return {
+                    "kind": "message",
+                    "output": (
+                        "Goal mode enabled for the next conversation. "
+                        "Send your goal or run /goal <task>."
+                    ),
+                    "goal_mode": True,
+                    "plan_mode": False,
+                }
+            res = await self._rpc_thread_configure(
+                {"thread_id": st.thread_id, "goal_mode": not getattr(st, "goal_mode", False)}
+            )
+            state_str = "ON" if res["goal_mode"] else "OFF"
+            return {
+                "kind": "message",
+                "output": f"Goal mode is now {state_str} for thread {st.thread_id}.",
+                "ui_action": {"type": "refresh_thread"},
+                **res,
+            }
+        if low in ("on", "off", "enable", "disable", "status"):
+            if low == "status":
+                if st is None:
+                    return {"kind": "message", "output": "Goal mode: OFF (no active thread)"}
+                state_str = "ON" if getattr(st, "goal_mode", False) else "OFF"
+                return {"kind": "message", "output": f"Goal mode: {state_str}"}
+            target = low in ("on", "enable")
+            if st is None:
+                out: dict[str, Any] = {
+                    "kind": "message",
+                    "output": (
+                        f"Goal mode {'enabled' if target else 'disabled'} for the next conversation."
+                    ),
+                    "goal_mode": target,
+                }
+                if target:
+                    out["plan_mode"] = False
+                return out
+            res = await self._rpc_thread_configure({"thread_id": st.thread_id, "goal_mode": target})
+            state_str = "ON" if res["goal_mode"] else "OFF"
+            return {
+                "kind": "message",
+                "output": f"Goal mode is now {state_str} for thread {st.thread_id}.",
+                "ui_action": {"type": "refresh_thread"},
+                **res,
+            }
+        if st is not None and not getattr(st, "goal_mode", False):
+            await self._rpc_thread_configure({"thread_id": st.thread_id, "goal_mode": True})
+        return {
+            "kind": "prompt",
+            "prompt": raw,
+            "display_prompt": raw,
+            "goal_mode": True,
+            "plan_mode": False,
             "output": raw,
         }
 

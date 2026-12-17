@@ -53,7 +53,7 @@ Why did Tobi deliberately add three extra guardrails instead of running every pl
 
 ---
 
-## 3. Pick a Chapter (All 8 Plugin Types)
+## 3. Pick a Chapter (All 9 Plugin Types)
 
 Start with the [5-Minute Quickstart](quickstart.md) to run your first `/hello` plugin, then jump straight to the chapter matching what you want to build:
 
@@ -68,6 +68,7 @@ Start with the [5-Minute Quickstart](quickstart.md) to run your first `/hello` p
 | **Ch 6** | [Sandboxed WebViews & Pets](tutorials/webview-and-companions.md) | Custom `<canvas>` & Black-Eared Kite pet | `webview_slots` → `tobi:ready`/`theme`/`context` → `tobi:rpc` → `conversation.composer.above` + `tobi:activity` |
 | **Ch 7** | [Sandbox Backends](tutorials/sandbox.md) | `host_shared` starter upgraded to full `proxied` cloud VM | `SandboxBackend` + `SandboxSession` → `exec`/`cancel` → 5 base `fs_*` → 3 single-RTT ops → `git_*` / `checkpoint_*` |
 | **Ch 8** | [Testing, Reload, Marketplace & Kernel Tier](tutorials/marketplace.md) | Unit tests, Git taps, and entering Kernel Tier | `PluginApp` helpers → `/reload --apply` → SHA-pinned `index.json` → `PluginScope` (`async def apply(ctx)`) |
+| **Ch 9** | [Model Providers & Wire Formats](tutorials/provider-plugin.md) | OAuth PKCE / Device Code providers & custom wire protocols | `[[capabilities.providers]]` → `ProviderPlugin` → `resolve_request` (Tier A) → `stream_complete` (Tier B) |
 
 - **Complete Lookup Table:** Need every `tobi-plugin.toml` key, canonical slot path, 19 UI primitives, 48 theme tokens, or error code? Jump to [Plugin Reference](reference.md).
 

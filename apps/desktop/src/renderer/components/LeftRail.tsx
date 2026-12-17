@@ -11,8 +11,10 @@ import {
   IconButton,
   LEFT_RAIL_RESIZE_CONFIG,
   ResizeOverlay,
+  ScrollArea,
   cx,
   isMacDesktop,
+  resolveDomGroupLabelAtRatio,
   usePanelResize,
 } from './ui';
 import { AppMenuButton } from './rail/AppMenu';
@@ -302,7 +304,13 @@ export const LeftRail = memo(function LeftRail({
             })}
           </nav>
 
-          <div className="mt-rel-group flex min-h-0 flex-1 flex-col gap-rel-tight overflow-y-auto px-inset-xs pb-inset-xs">
+          <ScrollArea
+            axis="y"
+            variant="menu"
+            getGroupLabelAtRatio={resolveDomGroupLabelAtRatio}
+            className="mt-rel-group flex min-h-0 flex-1 flex-col"
+            viewportClassName="flex min-h-0 flex-1 flex-col gap-rel-tight pl-inset-xs pr-inset-sm pb-inset-xs"
+          >
             <div className="flex items-center justify-between px-inset-xs">
               <span className="font-label text-label-sm text-on-surface-variant">{t('nav.projects')}</span>
               <IconButton icon="add" label={t('nav.openProjectFolder')} onClick={onAddProject} />
@@ -351,7 +359,7 @@ export const LeftRail = memo(function LeftRail({
               onRequestDeleteThread={onDeleteThread ? setPendingDeleteThread : undefined}
               onOpenArchivedSettings={onOpenArchivedSettings}
             />
-          </div>
+          </ScrollArea>
         </div>
 
         <div className="border-t border-hairline p-inset-xs">

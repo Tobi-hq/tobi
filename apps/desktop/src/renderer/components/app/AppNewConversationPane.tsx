@@ -20,7 +20,7 @@ import type {
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import type { PaletteScope } from '../CommandPalette';
-import type { ExecEnv, SecurityTier } from '../Composer';
+import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
 import type { NavView } from '../LeftRail';
 import type { WorkspaceOption } from '../NewConversationView';
 import { PluginSlotHost } from '../plugins/PluginSlotHost';
@@ -70,6 +70,9 @@ export interface AppNewConversationPaneProps {
   remoteEndpoint: string;
   tier: SecurityTier;
   changeTier: (next: SecurityTier) => Promise<void>;
+  llmAutoApprove: boolean;
+  toggleLlmAutoApprove: (next: boolean) => Promise<void>;
+  approverModelLabel?: string;
   selectedModel: string | undefined;
   selectedProvider: string | undefined;
   providers: ProviderSummary[];
@@ -96,8 +99,8 @@ export interface AppNewConversationPaneProps {
   sandboxBackends: SandboxBackendInfo[];
   selectedSandboxBackend: string | undefined;
   setSelectedSandboxBackend: Dispatch<SetStateAction<string | undefined>>;
-  planMode: boolean;
-  togglePlanMode: () => Promise<void>;
+  agentMode: AgentMode;
+  selectAgentMode: (next: AgentMode) => Promise<void>;
   activity: ActivityEvent;
   onPluginNotify: (msg: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   isSplitPane?: boolean;
@@ -143,6 +146,9 @@ export function AppNewConversationPane({
   remoteEndpoint,
   tier,
   changeTier,
+  llmAutoApprove,
+  toggleLlmAutoApprove,
+  approverModelLabel,
   selectedModel,
   selectedProvider,
   providers,
@@ -164,8 +170,8 @@ export function AppNewConversationPane({
   sandboxBackends,
   selectedSandboxBackend,
   setSelectedSandboxBackend,
-  planMode,
-  togglePlanMode,
+  agentMode,
+  selectAgentMode,
   activity,
   onPluginNotify,
   isSplitPane = false,
@@ -267,6 +273,9 @@ export function AppNewConversationPane({
           remoteEndpoint={transportStatus.mode === 'attach' ? remoteEndpoint : undefined}
           tier={tier}
           onTierChange={(nextTier) => void changeTier(nextTier)}
+          llmAutoApprove={llmAutoApprove}
+          onToggleLlmAutoApprove={(next) => void toggleLlmAutoApprove(next)}
+          approverModelLabel={approverModelLabel}
           model={selectedModel}
           provider={selectedProvider}
           providers={providers}
@@ -308,8 +317,8 @@ export function AppNewConversationPane({
           sandboxBackends={sandboxBackends}
           sandboxBackend={selectedSandboxBackend}
           onSandboxBackendChange={setSelectedSandboxBackend}
-          planMode={planMode}
-          onTogglePlanMode={() => void togglePlanMode()}
+          agentMode={agentMode}
+          onAgentModeChange={(next) => void selectAgentMode(next)}
           client={client}
           slotEntries={slotEntries}
           slotConflicts={slotConflicts}

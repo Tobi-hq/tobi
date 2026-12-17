@@ -19,9 +19,15 @@ import { AssistantMessage } from '../stream/MarkdownView';
 import {
   DelayedSkeleton,
   IconButton,
+  InPageFindBar,
   OverflowTooltip,
+  ScrollArea,
   Segmented,
+  buildHeadingLandmarks,
+  resolveActiveLandmarkId,
   splitSmartPath,
+  useDomInPageSearch,
+  type ScrollLandmark,
 } from '../ui';
 import {
   extractRelativeImagePaths,
@@ -101,6 +107,42 @@ export const FileViewerPane = memo(function FileViewerPane({
   const [resolvedImages, setResolvedImages] = useState<Record<string, string>>({});
   const resolvedImagesRef = useRef<Record<string, string>>({});
   const sourceScrollRef = useRef<HTMLDivElement>(null);
+  const previewScrollRef = useRef<HTMLDivElement>(null);
+  const activeScrollerRef = viewMode === 'preview' && markdownDoc ? previewScrollRef : sourceScrollRef;
+  const [previewLandmarks, setPreviewLandmarks] = useState<ScrollLandmark[]>([]);
+  const [activePreviewLandmarkId, setActivePreviewLandmarkId] = useState<string | null>(null);
+
+  const searchTagLabels = useMemo(
+    () => ({
+      tableHeader: t('scroll.tagTableHeader'),
+      tableCell: t('scroll.tagTableCell'),
+      codeBlock: t('scroll.tagCodeBlock'),
+      heading: t('scroll.tagHeading'),
+      toolOutput: t('scroll.tagToolOutput'),
+      diff: t('scroll.tagDiff'),
+    }),
+    [t],
+  );
+
+  const findSearch = useDomInPageSearch({
+    scrollerRef: activeScrollerRef,
+    tagLabels: searchTagLabels,
+    refreshDeps: [filePath, viewMode, fileData?.content],
+  });
+
+  useEffect(() => {
+    if (!(markdownDoc && viewMode === 'preview' && fileData)) {
+      setPreviewLandmarks([]);
+      setActivePreviewLandmarkId(null);
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      const next = buildHeadingLandmarks(previewScrollRef.current);
+      setPreviewLandmarks(next);
+      setActivePreviewLandmarkId(resolveActiveLandmarkId(next, previewScrollRef.current));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [markdownDoc, viewMode, fileData]);
 
   useEffect(() => {
     setViewMode(markdownDoc ? 'preview' : 'source');
@@ -314,48 +356,88 @@ export const FileViewerPane = memo(function FileViewerPane({
         </p>
       )}
       <DelayedSkeleton loading={loading && !fileData} rows={10} variant="code" />
-      {fileData && viewMode === 'preview' && markdownDoc && (
-        <div className="tobi-scroll-stable min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {frontmatter.length > 0 && (
-            <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-b border-hairline pb-3 font-body text-body-sm">
-              {frontmatter.map((item) => (
-                <div key={item.key} className="contents">
-                  <dt className="font-code text-code-sm text-on-surface-variant">{item.key}</dt>
-                  <dd className="min-w-0 break-words text-on-surface">{item.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          <AssistantMessage
-            text={previewMd}
-            streaming={false}
-            showActions={false}
-            onOpenLocalLink={
-              onOpenWorkspaceFile
-                ? (href) => {
-                    const resolved = resolveRelativeWorkspacePath(filePath, href);
-                    if (resolved) onOpenWorkspaceFile(resolved);
-                  }
-                : undefined
-            }
+      {fileData && (
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <InPageFindBar
+            open={findSearch.isOpen}
+            query={findSearch.query}
+            onChangeQuery={findSearch.setQuery}
+            matchCount={findSearch.matches.length}
+            activeIndex={findSearch.activeIndex}
+            onNext={findSearch.nextMatch}
+            onPrev={findSearch.prevMatch}
+            onClose={findSearch.close}
+            placeholder={t('scroll.findPlaceholder')}
+            noMatchesLabel={t('scroll.findNoMatches')}
+            prevLabel={t('scroll.findPrev')}
+            nextLabel={t('scroll.findNext')}
+            closeLabel={t('common.dismiss')}
           />
+          {viewMode === 'preview' && markdownDoc && (
+            <ScrollArea
+              axis="y"
+              noEndClearance
+              viewportRef={previewScrollRef}
+              landmarks={previewLandmarks}
+              activeLandmarkId={activePreviewLandmarkId}
+              searchMatches={findSearch.matches}
+              activeMatchIndex={findSearch.activeIndex}
+              onSelectMatch={(idx) => findSearch.setActiveIndex(idx)}
+              onScroll={() => {
+                const next = resolveActiveLandmarkId(previewLandmarks, previewScrollRef.current);
+                setActivePreviewLandmarkId((prev) => (prev === next ? prev : next));
+              }}
+              className="flex min-h-0 flex-1 flex-col"
+              viewportClassName="min-h-0 flex-1 px-5 py-4"
+            >
+              {frontmatter.length > 0 && (
+                <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-b border-hairline pb-3 font-body text-body-sm">
+                  {frontmatter.map((item) => (
+                    <div key={item.key} className="contents">
+                      <dt className="font-code text-code-sm text-on-surface-variant">{item.key}</dt>
+                      <dd className="min-w-0 break-words text-on-surface">{item.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              <AssistantMessage
+                text={previewMd}
+                streaming={false}
+                showActions={false}
+                onOpenLocalLink={
+                  onOpenWorkspaceFile
+                    ? (href) => {
+                        const resolved = resolveRelativeWorkspacePath(filePath, href);
+                        if (resolved) onOpenWorkspaceFile(resolved);
+                      }
+                    : undefined
+                }
+              />
+            </ScrollArea>
+          )}
+          {showSource && (
+            <>
+              <div className="border-b border-hairline px-gutter-md py-1 font-label text-label-sm text-on-surface-variant tabular-nums">
+                {fileData.total_lines} lines
+                {fileData.truncated ? ' · truncated' : ''}
+              </div>
+              <ScrollArea
+                axis="both"
+                noEndClearance
+                viewportRef={sourceScrollRef}
+                searchMatches={findSearch.matches}
+                activeMatchIndex={findSearch.activeIndex}
+                onSelectMatch={(idx) => findSearch.setActiveIndex(idx)}
+                className="flex min-h-0 flex-1 flex-col"
+                viewportClassName="min-h-0 flex-1 py-gutter-xs font-code text-code-sm"
+              >
+                {topPad > 0 && <div style={{ height: topPad }} aria-hidden="true" />}
+                {visibleLines}
+                {bottomPad > 0 && <div style={{ height: bottomPad }} aria-hidden="true" />}
+              </ScrollArea>
+            </>
+          )}
         </div>
-      )}
-      {showSource && fileData && (
-        <>
-          <div className="border-b border-hairline px-gutter-md py-1 font-label text-label-sm text-on-surface-variant tabular-nums">
-            {fileData.total_lines} lines
-            {fileData.truncated ? ' · truncated' : ''}
-          </div>
-          <div
-            ref={sourceScrollRef}
-            className="tobi-scroll-stable min-h-0 flex-1 overflow-auto py-gutter-xs font-code text-code-sm"
-          >
-            {topPad > 0 && <div style={{ height: topPad }} aria-hidden="true" />}
-            {visibleLines}
-            {bottomPad > 0 && <div style={{ height: bottomPad }} aria-hidden="true" />}
-          </div>
-        </>
       )}
     </div>
   );

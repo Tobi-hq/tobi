@@ -12,17 +12,27 @@ from typing import Any
 from tobi_core.compact import SummarizeFn
 from tobi_core.types import TokenUsage, TurnMeta
 
+from ..errors import SECURITY_RPC_CODES, RpcError
 from ..providers import ProviderRequest, ProviderTransport
 from .lazy_context import DEFAULT_TOOL_OUTPUT_SPILL_CHARS, spill_tool_output
 
 DEFAULT_MAX_STEPS = 30
+DEFAULT_GOAL_MAX_STEPS = 120
 DEFAULT_MAX_TOKENS = 8192
 DEFAULT_WRAP_UP_MAX_TOKENS = 2048
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TRUNCATION_CONTINUATIONS = 2
+DEFAULT_MAX_GOAL_CONTINUATIONS = 3
 DEFAULT_MAX_EMERGENCY_COMPACTIONS = 2
 DEFAULT_REPEAT_WARN_THRESHOLD = 3
 DEFAULT_REPEAT_BREAK_THRESHOLD = 5
+
+_GOAL_DONE_MARKERS = (
+    "[goal_complete]",
+    "<goal_complete/>",
+    "[goal_blocked]",
+    "<goal_blocked/>",
+)
 
 
 def _load_agent_section(workspace_root: str | None = None) -> dict[str, Any]:
@@ -313,12 +323,23 @@ class AgentLoop:
                 cfg_break if cfg_break is not None else DEFAULT_REPEAT_BREAK_THRESHOLD,
             )
 
+        cfg_goal_steps = _opt_int(agent_cfg.get("goal_max_steps"), minimum=10)
+        goal_max_steps = (
+            cfg_goal_steps if cfg_goal_steps is not None else max(max_steps, DEFAULT_GOAL_MAX_STEPS)
+        )
+        cfg_goal_cont = _opt_int(agent_cfg.get("max_goal_continuations"), minimum=0)
+        max_goal_cont = (
+            cfg_goal_cont if cfg_goal_cont is not None else DEFAULT_MAX_GOAL_CONTINUATIONS
+        )
+
         return {
             "max_steps": max_steps,
+            "goal_max_steps": goal_max_steps,
             "max_tokens": max_tokens,
             "wrap_up_max_tokens": wrap_up_max_tokens,
             "temperature": temperature,
             "max_truncation_continuations": max_trunc,
+            "max_goal_continuations": max_goal_cont,
             "max_emergency_compactions": max_emerg,
             "repeat_warn_threshold": repeat_warn,
             "repeat_break_threshold": repeat_break,
@@ -601,11 +622,17 @@ class AgentLoop:
     ) -> None:
         """Execute up to ``max_steps`` LLM <-> tool cycles for a single user turn."""
         settings = self._resolve_settings(st)
+        is_goal_mode = bool(getattr(st, "goal_mode", False)) and not bool(
+            getattr(st, "plan_mode", False)
+        )
         eff_max_steps: int = settings["max_steps"]
+        if is_goal_mode and self._explicit_max_steps is None:
+            eff_max_steps = max(eff_max_steps, settings["goal_max_steps"])
         eff_max_tokens: int = settings["max_tokens"]
         eff_wrap_up_max_tokens: int = settings["wrap_up_max_tokens"]
         eff_temperature: float = settings["temperature"]
         eff_max_trunc_cont: int = settings["max_truncation_continuations"]
+        eff_max_goal_cont: int = settings["max_goal_continuations"]
         eff_max_emerg_comp: int = settings["max_emergency_compactions"]
         eff_repeat_warn: int = settings["repeat_warn_threshold"]
         eff_repeat_break: int = settings["repeat_break_threshold"]
@@ -618,6 +645,7 @@ class AgentLoop:
         last_prompt_tokens = 0
         emergency_compactions = 0
         truncation_continuations = 0
+        goal_continuations = 0
         last_fail_call_key: tuple[str, str] | None = None
         consec_same_call_fails = 0
         last_fail_error_sig: tuple[str, str] | None = None
@@ -807,6 +835,22 @@ class AgentLoop:
                     ]
                     continue
 
+                if (
+                    not is_truncated
+                    and is_goal_mode
+                    and goal_continuations < eff_max_goal_cont
+                    and (loop_idx + 1) < eff_max_steps
+                ):
+                    low_text = (resp.text or "").lower()
+                    if not any(marker in low_text for marker in _GOAL_DONE_MARKERS):
+                        from ..prompts import load_prompt
+
+                        goal_continuations += 1
+                        pending_user = [
+                            {"role": "user", "content": load_prompt("goal_continuation")}
+                        ]
+                        continue
+
                 if is_truncated:
                     notice = (
                         "Response reached the max_tokens output limit and was truncated. "
@@ -874,9 +918,31 @@ class AgentLoop:
                         item_status = "failed"
                         cmd_summary = str(getattr(tc, "raw_arguments", None) or "")[:200]
                     else:
-                        res = await self.kernel._execute_tool(st, turn_id, tc.name, tc.arguments)
-                        res_dict = res.to_dict() if hasattr(res, "to_dict") else dict(res)
-                        item_status = "completed"
+                        try:
+                            res = await self.kernel._execute_tool(
+                                st, turn_id, tc.name, tc.arguments
+                            )
+                            res_dict = res.to_dict() if hasattr(res, "to_dict") else dict(res)
+                            item_status = "completed"
+                        except RpcError as exc:
+                            is_sec = exc.code in SECURITY_RPC_CODES
+                            prefix = (
+                                "[Security / Permission Blocked]"
+                                if is_sec
+                                else "[Tool Execution Error]"
+                            )
+                            msg = exc.message
+                            res_dict = {
+                                "ok": False,
+                                "exit_code": 126 if is_sec else 1,
+                                "error": msg,
+                                "output": (
+                                    f"{prefix} `{tc.name}` failed: {msg}. "
+                                    "Choose a permitted alternative or explain the issue to "
+                                    "the user."
+                                ),
+                            }
+                            item_status = "failed"
                         cmd_summary = json.dumps(tc.arguments, ensure_ascii=False)[:200]
 
                     out_text = str(res_dict.get("output") or res_dict.get("error") or "")

@@ -123,27 +123,6 @@ code {
   contain-intrinsic-size: auto 64px;
 }
 
-/* Quiet scrollbars matching the neutral palette. */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--outline-variant);
-  border: 2px solid transparent;
-  background-clip: content-box;
-  border-radius: var(--radius-full);
-}
-@media (hover: hover) {
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--outline);
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;

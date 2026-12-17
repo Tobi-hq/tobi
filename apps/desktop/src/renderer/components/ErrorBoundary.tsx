@@ -6,7 +6,7 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import { APP_CHANNEL, APP_VERSION } from '../appVersion';
 import { useI18n } from '../i18n';
-import { Button, Icon, WindowControls, getHostPlatform } from './ui';
+import { Button, Icon, ScrollArea, WindowControls, getHostPlatform } from './ui';
 
 const ISSUE_URL = 'https://github.com/Tobi-hq/tobi/issues/new';
 
@@ -161,7 +161,12 @@ function ErrorBoundaryFallback({
       <header className="app-drag flex h-12 shrink-0 items-center justify-end border-b border-hairline px-inset-sm">
         <WindowControls showNotifications={false} />
       </header>
-      <div className="flex flex-1 flex-col items-center justify-center gap-rel-group overflow-y-auto px-inset-xl py-inset-lg text-center">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="flex flex-1 flex-col items-center justify-center gap-rel-group px-inset-xl py-inset-lg text-center"
+      >
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-hairline bg-error-container/40 text-error">
           <Icon name="error" size={22} />
         </div>
@@ -210,12 +215,20 @@ function ErrorBoundaryFallback({
           <summary className="cursor-pointer select-none px-inset-sm py-inset-xs font-label text-label-sm text-on-surface-variant">
             {t('errorBoundary.detailsSummary')}
           </summary>
-          <pre className="max-h-56 overflow-auto border-t border-hairline p-inset-sm font-code text-code-xs text-on-surface-variant whitespace-pre-wrap break-words selectable">
-            {[payload.error.stack, payload.componentStack].filter(Boolean).join('\n\n') ||
-              payload.error.message}
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="border-t border-hairline"
+            viewportClassName="max-h-56 p-inset-sm"
+          >
+            <pre className="font-code text-code-xs text-on-surface-variant whitespace-pre-wrap break-words selectable">
+              {[payload.error.stack, payload.componentStack].filter(Boolean).join('\n\n') ||
+                payload.error.message}
+            </pre>
+          </ScrollArea>
         </details>
-      </div>
+      </ScrollArea>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
   resolveProviderDisplayName,
   type ProviderProfilesMap,
 } from '../ProviderAvatar';
-import { Icon, ModelBrandIcon, cx } from '../ui';
+import { Icon, ModelBrandIcon, ScrollArea, cx } from '../ui';
 import type { SelectorModelOption } from './ModelSelectorSearchResults';
 
 /** Two-column provider rail and per-provider model list. */
@@ -43,10 +43,13 @@ export function ModelSelectorTwoColumn({
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[164px_1fr]">
-      <div
-        role="listbox"
-        aria-label={t('composer.providersLabel')}
-        className="flex flex-col gap-1 overflow-y-auto border-r border-hairline bg-surface-container-low/30 p-1"
+      <ScrollArea
+        axis="y"
+        variant="menu"
+        viewportRole="listbox"
+        viewportAriaLabel={t('composer.providersLabel')}
+        className="flex min-h-0 flex-col border-r border-hairline bg-surface-container-low/30"
+        viewportClassName="flex flex-1 flex-col gap-1 p-1"
       >
         {sortedProviders.map((p) => {
           const isPanelActive = activePanelProv?.name === p.name;
@@ -93,13 +96,16 @@ export function ModelSelectorTwoColumn({
             </button>
           );
         })}
-      </div>
+      </ScrollArea>
 
       <div className="flex min-h-0 flex-col overflow-hidden">
-        <div
-          role="listbox"
-          aria-label={t('composer.modelsLabel')}
-          className="flex flex-1 flex-col gap-1 overflow-y-auto p-1"
+        <ScrollArea
+          axis="y"
+          variant="menu"
+          viewportRole="listbox"
+          viewportAriaLabel={t('composer.modelsLabel')}
+          className="flex min-h-0 flex-1 flex-col"
+          viewportClassName="flex flex-1 flex-col gap-1 p-1"
         >
           {panelModels.length > 0 ? (
             panelModels.map((m) => {
@@ -156,7 +162,7 @@ export function ModelSelectorTwoColumn({
               {t('composer.noModelsForProvider')}
             </span>
           )}
-        </div>
+        </ScrollArea>
 
         {activePanelProv && (
           <div className="flex shrink-0 items-center gap-1 border-t border-hairline p-1">

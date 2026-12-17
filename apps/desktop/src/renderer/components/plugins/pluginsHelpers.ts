@@ -37,12 +37,14 @@ type CapLabelKey =
   | 'plugins.capSandbox'
   | 'plugins.capFrontend'
   | 'plugins.capSkills'
-  | 'plugins.capThemes';
+  | 'plugins.capThemes'
+  | 'plugins.capProviders';
 
 export const CAPABILITY_META: Record<PluginCapability, { labelKey: CapLabelKey; icon: string }> = {
   backend: { labelKey: 'plugins.capBackend', icon: 'terminal' },
   sandbox: { labelKey: 'plugins.capSandbox', icon: 'deployed_code' },
   frontend: { labelKey: 'plugins.capFrontend', icon: 'widgets' },
+  providers: { labelKey: 'plugins.capProviders', icon: 'hub' },
   skills: { labelKey: 'plugins.capSkills', icon: 'auto_stories' },
   themes: { labelKey: 'plugins.capThemes', icon: 'palette' },
 };
@@ -92,6 +94,7 @@ export function describePermissions(
   if (perms.sandbox_exec) rows.push({ label: t('plugins.perm.sandboxExec') });
   if (perms.rpc_read_thread) rows.push({ label: t('plugins.perm.rpcRead') });
   if (perms.rpc_write_thread) rows.push({ label: t('plugins.perm.rpcWrite'), risky: true });
+  if (perms.provider_register) rows.push({ label: t('plugins.perm.providerRegister'), risky: true });
   if (perms.kernel_in_process) rows.push({ label: t('plugins.perm.kernel'), risky: true });
   return rows;
 }

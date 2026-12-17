@@ -862,6 +862,45 @@ maximum = 5
             self.assertEqual(res_tar["trust_tier"], "community")
             self.assertEqual(res_tar["version"], "1.0.0")
 
+    def test_broken_git_subdir_does_not_reset_parent_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent_repo = root / "parent_repo"
+            parent_repo.mkdir()
+            (parent_repo / "tracked.txt").write_text("committed\n", encoding="utf-8")
+            _git(parent_repo, "init", "-b", "main")
+            _git(parent_repo, "config", "user.email", "test@tobi.example")
+            _git(parent_repo, "config", "user.name", "Tobi Test")
+            _git(parent_repo, "add", "-A")
+            _git(parent_repo, "commit", "-m", "parent init")
+            parent_head_before = _git(parent_repo, "rev-parse", "HEAD")
+
+            # Make dirty uncommitted edit in parent repo
+            (parent_repo / "tracked.txt").write_text("UNCOMMITTED_WORK\n", encoding="utf-8")
+
+            # Place TOBI_HOME *inside* parent_repo and corrupt dest/.git (no HEAD/objects)
+            home = parent_repo / "nested_home"
+            mkt_src = root / "mkt_src"
+            self._create_marketplace_repo(
+                mkt_src,
+                {"schema_version": "1", "plugins": []},
+            )
+            mgr = MarketplaceManager(home_dir=home)
+            mgr.source_add("custom", str(mkt_src), sync=False)
+            broken_dest = home / "marketplaces" / "custom"
+            (broken_dest / ".git").mkdir(parents=True, exist_ok=True)
+
+            out = mgr.sync(alias="custom")
+            self.assertEqual(out["synced"][0]["alias"], "custom")
+            # Parent repo MUST remain untouched with its dirty edit intact
+            self.assertEqual(_git(parent_repo, "rev-parse", "HEAD"), parent_head_before)
+            self.assertEqual(
+                (parent_repo / "tracked.txt").read_text(encoding="utf-8"),
+                "UNCOMMITTED_WORK\n",
+            )
+            # And broken destination recovered via clean clone
+            self.assertTrue((broken_dest / "index.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

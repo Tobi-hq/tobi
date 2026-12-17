@@ -25,7 +25,15 @@ import {
   useStreamShell,
 } from '../../state/stream';
 import { executeSlashCommand, resolveSlashCommand, type LocalCommandContext } from '../CommandPalette';
-import { policiesToTier, tierToPolicies, type ExecEnv, type SecurityTier } from '../Composer';
+import {
+  agentModeToFlags,
+  flagsToAgentMode,
+  policiesToTier,
+  tierToPolicies,
+  type AgentMode,
+  type ExecEnv,
+  type SecurityTier,
+} from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import { cancelMessageFlight, claimPendingFlight, nextOptimisticClientKey, useFeedback } from '../ui';
 import { seedStreamFromAttach } from './seedStream';
@@ -79,7 +87,8 @@ export function useSplitPaneThread({
   const [tier, setTier] = useState<SecurityTier>('sandbox');
   const [env, setEnv] = useState<ExecEnv>('local');
   const [reasoningEffort, setReasoningEffort] = useState<Effort | 'default'>('default');
-  const [planMode, setPlanMode] = useState(false);
+  const [agentMode, setAgentMode] = useState<AgentMode>('normal');
+  const [llmAutoApprove, setLlmAutoApprove] = useState(false);
   const [pendingQuote, setPendingQuote] = useState<{ nonce: number; text: string } | null>(null);
   const [composerFocusSeq, setComposerFocusSeq] = useState(0);
 
@@ -95,7 +104,8 @@ export function useSplitPaneThread({
     setTelemetry(latestTelemetry);
     setTier(policiesToTier(threadSnap.sandbox_policy, threadSnap.approval_policy));
     setReasoningEffort(threadSnap.reasoning_effort ?? 'default');
-    setPlanMode(Boolean(threadSnap.plan_mode));
+    setAgentMode(flagsToAgentMode(threadSnap.plan_mode, threadSnap.goal_mode));
+    setLlmAutoApprove(Boolean(threadSnap.llm_auto_approve));
     setComposerError(null);
     onThreadLoaded(threadSnap);
   }, [client, onThreadLoaded, streamStore, threadId]);
@@ -137,14 +147,33 @@ export function useSplitPaneThread({
           setThread((prev) => (prev ? { ...prev, title: nextTitle } : prev));
         } else if (evt.event === 'thread.configured') {
           const settings = p.settings as Record<string, unknown> | undefined;
-          if (settings && typeof settings.plan_mode === 'boolean') {
-            setPlanMode(settings.plan_mode);
-            setThread((prev) => (prev ? { ...prev, plan_mode: settings.plan_mode as boolean } : prev));
+          if (settings) {
+            const hasPm = typeof settings.plan_mode === 'boolean';
+            const hasGm = typeof settings.goal_mode === 'boolean';
+            if (hasPm || hasGm) {
+              setThread((prev) => {
+                const nextPm = hasPm ? (settings.plan_mode as boolean) : Boolean(prev?.plan_mode);
+                const nextGm = hasGm ? (settings.goal_mode as boolean) : Boolean(prev?.goal_mode);
+                setAgentMode(flagsToAgentMode(nextPm, nextGm));
+                return prev ? { ...prev, plan_mode: nextPm, goal_mode: nextGm } : prev;
+              });
+            }
+            if (typeof settings.llm_auto_approve === 'boolean') {
+              setLlmAutoApprove(settings.llm_auto_approve);
+              setThread((prev) =>
+                prev ? { ...prev, llm_auto_approve: settings.llm_auto_approve as boolean } : prev,
+              );
+            }
           }
         } else if (evt.event === 'plan.mode_changed' && typeof p.plan_mode === 'boolean') {
           const pm = p.plan_mode;
-          setPlanMode(pm);
-          setThread((prev) => (prev ? { ...prev, plan_mode: pm } : prev));
+          if (pm) {
+            setAgentMode('plan');
+            setThread((prev) => (prev ? { ...prev, plan_mode: true, goal_mode: false } : prev));
+          } else {
+            setAgentMode((cur) => (cur === 'plan' ? 'normal' : cur));
+            setThread((prev) => (prev ? { ...prev, plan_mode: false } : prev));
+          }
         } else if (
           evt.event === 'turn.completed' ||
           evt.event === 'turn.cancelled' ||
@@ -182,7 +211,7 @@ export function useSplitPaneThread({
     () => ({
       openHelp: () =>
         setBanner(
-          'Desktop slash menu: /compact /btw /review /init /memory /plan /reload /export (plus plugin commands).',
+          'Desktop slash menu: /compact /btw /review /init /memory /plan /goal /reload /export (plus plugin commands).',
         ),
     }),
     [],
@@ -228,12 +257,15 @@ export function useSplitPaneThread({
         local: localCommands,
         onResult: handleCommandResult,
         onPrompt: async (expandedPrompt, meta) => {
-          if (meta?.planMode !== undefined) setPlanMode(meta.planMode);
+          if (meta?.planMode !== undefined || meta?.goalMode !== undefined) {
+            setAgentMode(flagsToAgentMode(meta.planMode, meta.goalMode));
+          }
           await client.call('turn.start', {
             thread_id: threadId,
             prompt: expandedPrompt,
             ...(meta?.displayPrompt ? { display_prompt: meta.displayPrompt } : {}),
             ...(meta?.planMode !== undefined ? { plan_mode: meta.planMode } : {}),
+            ...(meta?.goalMode !== undefined ? { goal_mode: meta.goalMode } : {}),
           });
         },
         onSwitchThread: async (nextTid) => {
@@ -247,7 +279,10 @@ export function useSplitPaneThread({
             setTelemetryOpen(true);
           }
         },
-        onAfterExecute: (cmd) => {
+        onAfterExecute: (cmd, res) => {
+          if (res.plan_mode !== undefined || res.goal_mode !== undefined) {
+            setAgentMode(flagsToAgentMode(res.plan_mode, res.goal_mode));
+          }
           if (cmd === 'reload' || cmd === 'reload-plugins') {
             onServerReloadNeeded();
             void refreshExtensions();
@@ -394,22 +429,57 @@ export function useSplitPaneThread({
     [client, reasoningEffort, threadId],
   );
 
-  const togglePlanMode = useCallback(async () => {
-    const next = !planMode;
-    setPlanMode(next);
-    try {
-      const updated = await client.call('thread.configure', {
-        thread_id: threadId,
-        plan_mode: next,
-      });
-      const resolved = Boolean(updated.plan_mode ?? next);
-      setPlanMode(resolved);
-      setThread((prev) => (prev ? { ...prev, plan_mode: resolved } : prev));
-    } catch (e) {
-      setPlanMode(!next);
-      setComposerError(`Plan mode unchanged: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }, [client, planMode, threadId]);
+  const selectAgentMode = useCallback(
+    async (next: AgentMode) => {
+      const previous = agentMode;
+      setAgentMode(next);
+      const flags = agentModeToFlags(next);
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: threadId,
+          ...flags,
+        });
+        const resolved = flagsToAgentMode(
+          updated.plan_mode ?? flags.plan_mode,
+          updated.goal_mode ?? flags.goal_mode,
+        );
+        setAgentMode(resolved);
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                plan_mode: Boolean(updated.plan_mode ?? flags.plan_mode),
+                goal_mode: Boolean(updated.goal_mode ?? flags.goal_mode),
+              }
+            : prev,
+        );
+      } catch (e) {
+        setAgentMode(previous);
+        setComposerError(`Mode unchanged: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [agentMode, client, threadId],
+  );
+
+  const toggleLlmAutoApprove = useCallback(
+    async (next: boolean) => {
+      const previous = llmAutoApprove;
+      setLlmAutoApprove(next);
+      try {
+        const updated = await client.call('thread.configure', {
+          thread_id: threadId,
+          llm_auto_approve: next,
+        });
+        const resolved = Boolean(updated.llm_auto_approve ?? next);
+        setLlmAutoApprove(resolved);
+        setThread((prev) => (prev ? { ...prev, llm_auto_approve: resolved } : prev));
+      } catch (e) {
+        setLlmAutoApprove(previous);
+        setComposerError(`AI auto-approval unchanged: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [client, llmAutoApprove, threadId],
+  );
 
   const onPin = useCallback(
     async (segmentId: string, pinned: boolean) => {
@@ -479,7 +549,8 @@ export function useSplitPaneThread({
     env,
     setEnv,
     reasoningEffort,
-    planMode,
+    agentMode,
+    llmAutoApprove,
     pendingQuote,
     composerFocusSeq,
     running,
@@ -488,7 +559,8 @@ export function useSplitPaneThread({
     changeTier,
     selectModel,
     selectReasoningEffort,
-    togglePlanMode,
+    selectAgentMode,
+    toggleLlmAutoApprove,
     onPin,
     onRenameTitle,
     onFork,

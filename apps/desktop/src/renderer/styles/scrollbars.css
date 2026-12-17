@@ -1,0 +1,339 @@
+/* Thin, quiet, system-aware overlay scrollbars, sticky wide bars, marks, landmarks, and bubbles. */
+
+.tobi-scroll-area {
+  position: relative;
+}
+
+.tobi-scroll-viewport {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+@media not (forced-colors: active) {
+  .tobi-scroll-viewport::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Menu / popover variant keeps a 12px (4px grid) lane so the thumb never overlaps row highlights. */
+.tobi-scroll-viewport--menu {
+  padding-right: var(--space-3);
+}
+
+/* Overlay layer pinned over the scroll area without taking layout width. */
+.tobi-scrollbar-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  overflow: visible;
+}
+
+/* Vertical hit zone & track/thumb */
+.tobi-scrollbar-hitzone-y {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  pointer-events: auto;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.tobi-scrollbar-hitzone-y[data-visible='true'] {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+
+.tobi-scrollbar-hitzone-y[data-variant='menu'] {
+  width: 12px;
+}
+
+.tobi-scrollbar-track-y {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  right: 3px;
+  width: 8px;
+  border-radius: 9999px;
+  background: transparent;
+  transition: background-color 150ms ease-out;
+}
+
+.tobi-scrollbar-hitzone-y[data-variant='menu'] .tobi-scrollbar-track-y {
+  right: 2px;
+  width: 8px;
+}
+
+.tobi-scrollbar-hitzone-y[data-hovered='true'] .tobi-scrollbar-track-y,
+.tobi-scrollbar-hitzone-y[data-dragging='true'] .tobi-scrollbar-track-y {
+  background: color-mix(in srgb, var(--scrollbar-ink) 6%, transparent);
+}
+
+.tobi-scrollbar-thumb-y {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 4px;
+  min-height: 32px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 40%, transparent);
+  transition:
+    width 150ms ease-out,
+    background-color 150ms ease-out;
+  will-change: transform, height;
+}
+
+.tobi-scrollbar-hitzone-y[data-variant='menu'] .tobi-scrollbar-thumb-y {
+  right: 2px;
+}
+
+.tobi-scrollbar-hitzone-y[data-mode='overlay'] .tobi-scrollbar-thumb-y {
+  background: color-mix(in srgb, var(--scrollbar-ink) 30%, transparent);
+}
+
+.tobi-scrollbar-hitzone-y[data-hovered='true'] .tobi-scrollbar-thumb-y {
+  width: 8px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 50%, transparent);
+}
+
+.tobi-scrollbar-hitzone-y[data-variant='menu'][data-hovered='true'] .tobi-scrollbar-thumb-y,
+.tobi-scrollbar-hitzone-y[data-variant='menu'][data-dragging='true'] .tobi-scrollbar-thumb-y {
+  width: 6px;
+}
+
+.tobi-scrollbar-hitzone-y[data-dragging='true'] .tobi-scrollbar-thumb-y {
+  width: 8px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 60%, transparent);
+}
+
+/* Horizontal hit zone & track/thumb */
+.tobi-scrollbar-hitzone-x {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 16px;
+  pointer-events: auto;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.tobi-scrollbar-hitzone-x[data-visible='true'] {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+
+.tobi-scrollbar-track-x {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  height: 8px;
+  border-radius: 9999px;
+  background: transparent;
+  transition: background-color 150ms ease-out;
+}
+
+.tobi-scrollbar-hitzone-x[data-hovered='true'] .tobi-scrollbar-track-x,
+.tobi-scrollbar-hitzone-x[data-dragging='true'] .tobi-scrollbar-track-x {
+  background: color-mix(in srgb, var(--scrollbar-ink) 6%, transparent);
+}
+
+.tobi-scrollbar-thumb-x {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  min-width: 32px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 40%, transparent);
+  transition:
+    height 150ms ease-out,
+    background-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+  will-change: transform, width;
+}
+
+.tobi-scrollbar-hitzone-x[data-mode='overlay'] .tobi-scrollbar-thumb-x {
+  background: color-mix(in srgb, var(--scrollbar-ink) 30%, transparent);
+}
+
+.tobi-scrollbar-hitzone-x[data-hovered='true'] .tobi-scrollbar-thumb-x {
+  height: 8px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 50%, transparent);
+}
+
+.tobi-scrollbar-hitzone-x[data-dragging='true'] .tobi-scrollbar-thumb-x {
+  height: 8px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 60%, transparent);
+}
+
+/* Section 4: Sticky horizontal scrollbar for wide tables / code blocks inside a vertical scroller. */
+.tobi-scrollbar-sticky-host {
+  position: sticky;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  height: 16px;
+  margin-top: calc(-1 * var(--space-4));
+  pointer-events: none;
+  z-index: 12;
+}
+
+.tobi-scrollbar-sticky-host .tobi-scrollbar-hitzone-x[data-stuck='true']:not([data-hovered='true']):not([data-dragging='true']) .tobi-scrollbar-thumb-x {
+  background: var(--scrollbar-sticky-thumb);
+  box-shadow: 0 0 0 2px var(--scrollbar-sticky-ring);
+}
+
+/* Section 5: Search match marks on the vertical track. */
+.tobi-scrollbar-mark {
+  position: absolute;
+  right: 1px;
+  width: 12px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--scrollbar-match);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: width 120ms ease-out, background-color 120ms ease-out;
+}
+
+.tobi-scrollbar-mark::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
+.tobi-scrollbar-mark[data-active='true'] {
+  background: var(--scrollbar-match-active);
+}
+
+.tobi-scrollbar-mark[data-hovered='true'],
+.tobi-scrollbar-mark:hover {
+  width: 16px;
+}
+
+/* Native CSS Custom Highlight API styling for in-page search (zero DOM mutation) */
+::highlight(tobi-find) {
+  background-color: color-mix(in srgb, var(--scrollbar-match) 32%, transparent);
+  color: inherit;
+}
+
+::highlight(tobi-find-active) {
+  background-color: color-mix(in srgb, var(--scrollbar-match-active) 55%, transparent);
+  color: var(--on-surface);
+}
+
+/* Section 6: Landmark ticks on the vertical track. */
+.tobi-scrollbar-tick {
+  position: absolute;
+  right: 14px;
+  height: 3px;
+  min-width: 6px;
+  width: 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--scrollbar-ink) 22%, transparent);
+  cursor: pointer;
+  transform: translateY(-50%);
+  opacity: 0;
+  transition:
+    opacity 180ms ease-out,
+    width 80ms ease-out,
+    background-color 120ms ease-out;
+}
+
+.tobi-scrollbar-tick::before {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.tobi-scrollbar-hitzone-y[data-landmarks-visible='true'] .tobi-scrollbar-tick {
+  opacity: 1;
+  transition-delay: calc(var(--tick-idx, 0) * 30ms), 0ms, 0ms;
+}
+
+.tobi-scrollbar-tick[data-active='true'] {
+  background: color-mix(in srgb, var(--scrollbar-ink) 55%, transparent);
+}
+
+/* Section 8: Hover preview card & Section 7: Position group bubble. */
+.tobi-scrollbar-hover-card {
+  position: fixed;
+  z-index: 90;
+  width: 330px;
+  padding: var(--space-4);
+  border-radius: 18px;
+  background: var(--scrollbar-card-bg);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--toast-shadow);
+  color: var(--on-surface);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.tobi-scrollbar-group-bubble {
+  position: fixed;
+  z-index: 90;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 9999px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  background: var(--scrollbar-bubble-bg);
+  color: var(--scrollbar-bubble-fg);
+  box-shadow: var(--toast-shadow);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateY(-50%);
+  transition: opacity 140ms ease-out;
+}
+
+/* Touch devices: drop hover cards, enlarge drag hit zones */
+@media (hover: none), (pointer: coarse) {
+  .tobi-scrollbar-hover-card {
+    display: none !important;
+  }
+  .tobi-scrollbar-hitzone-y {
+    width: 24px;
+  }
+  .tobi-scrollbar-hitzone-x {
+    height: 24px;
+  }
+}
+
+/* Reduced motion: disable fades, delays, and size transitions */
+@media (prefers-reduced-motion: reduce) {
+  .tobi-scrollbar-hitzone-y,
+  .tobi-scrollbar-hitzone-x,
+  .tobi-scrollbar-track-y,
+  .tobi-scrollbar-track-x,
+  .tobi-scrollbar-thumb-y,
+  .tobi-scrollbar-thumb-x,
+  .tobi-scrollbar-mark,
+  .tobi-scrollbar-tick,
+  .tobi-scrollbar-group-bubble {
+    transition: none !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* Windows High Contrast: restore native scrollbars and hide custom overlays */
+@media (forced-colors: active) {
+  .tobi-scroll-viewport {
+    scrollbar-width: auto !important;
+  }
+  .tobi-scrollbar-layer,
+  .tobi-scrollbar-sticky-host,
+  .tobi-scrollbar-hover-card,
+  .tobi-scrollbar-group-bubble {
+    display: none !important;
+  }
+}

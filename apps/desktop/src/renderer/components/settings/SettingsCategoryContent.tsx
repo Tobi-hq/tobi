@@ -72,6 +72,9 @@ export interface SettingsCategoryContentProps {
   onThemeApplied?: () => void;
   onNotice: (msg: string | null) => void;
   onProvidersChanged: () => void;
+  initialProviderName?: string | null;
+  onOpenProviderPlugins?: () => void;
+  onOpenPluginDetail?: (pluginId: string) => void;
   onReloadPlugins: () => Promise<void>;
   onRestartServer?: () => void;
   onRunDoctor: () => void;
@@ -115,6 +118,9 @@ export function SettingsCategoryContent({
   onThemeApplied,
   onNotice,
   onProvidersChanged,
+  initialProviderName = null,
+  onOpenProviderPlugins,
+  onOpenPluginDetail,
   onReloadPlugins,
   onRestartServer,
   onRunDoctor,
@@ -250,7 +256,10 @@ export function SettingsCategoryContent({
           <ProviderManager
             client={client}
             refreshToken={providerRefreshToken}
+            initialProviderName={initialProviderName}
             onProvidersChanged={onProvidersChanged}
+            onOpenProviderPlugins={onOpenProviderPlugins}
+            onOpenPluginDetail={onOpenPluginDetail}
             heightClass="md:h-[640px]"
           />
         </section>

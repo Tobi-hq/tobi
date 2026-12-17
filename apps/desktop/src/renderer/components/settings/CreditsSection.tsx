@@ -7,7 +7,7 @@ import { CREDITS_MD, LICENSE_TXT, NOTICE_TXT } from 'virtual:tobi-credits';
 import { useI18n } from '../../i18n';
 import { Markdown } from '../stream/MarkdownView';
 import { LocalLinkContext } from '../stream/markdownPrimitives';
-import { Button, Icon, Segmented } from '../ui';
+import { Button, Icon, ScrollArea, Segmented } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -96,9 +96,11 @@ export function CreditsSection() {
             <Markdown text={creditsBody} />
           </LocalLinkContext.Provider>
         ) : (
-          <pre className="overflow-x-auto whitespace-pre-wrap font-code text-code-sm leading-relaxed text-on-surface selectable">
-            {docTab === 'notice' ? NOTICE_TXT : LICENSE_TXT}
-          </pre>
+          <ScrollArea axis="x" variant="compact" noEndClearance>
+            <pre className="whitespace-pre-wrap font-code text-code-sm leading-relaxed text-on-surface selectable">
+              {docTab === 'notice' ? NOTICE_TXT : LICENSE_TXT}
+            </pre>
+          </ScrollArea>
         )}
       </div>
     </div>

@@ -6,7 +6,7 @@ import { memo, useState } from 'react';
 import type { TurnAttachment } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { formatAttachmentToken, iconForMentionKind } from '../InlineComposerEditor';
-import { ExpandChevron, Expandable, Icon, IconButton, cx } from '../ui';
+import { ExpandChevron, Expandable, Icon, IconButton, ScrollArea, cx } from '../ui';
 
 export interface QueuedMessage {
   id: string;
@@ -94,7 +94,13 @@ export const QueuedMessagesBar = memo(function QueuedMessagesBar({
       </div>
 
       <Expandable open={expanded}>
-        <div className="max-h-40 overflow-y-auto border-t border-hairline/60 divide-y divide-hairline/50">
+        <ScrollArea
+          axis="y"
+          variant="compact"
+          noEndClearance
+          className="border-t border-hairline/60"
+          viewportClassName="max-h-40 divide-y divide-hairline/50"
+        >
           {messages.map((msg) => {
             const atts = msg.attachments ?? [];
             const shownAtts = atts.slice(0, 2);
@@ -165,7 +171,7 @@ export const QueuedMessagesBar = memo(function QueuedMessagesBar({
               </div>
             );
           })}
-        </div>
+        </ScrollArea>
       </Expandable>
     </div>
   );

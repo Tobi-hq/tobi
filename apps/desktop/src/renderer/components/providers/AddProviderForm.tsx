@@ -3,10 +3,10 @@
  * provider or restore a previously hidden built-in preset.
  */
 import { memo } from 'react';
-import type { ProviderPreset } from '../../../rpc/protocol';
+import type { ProviderPreset, ProviderProtocolOption } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { Button, Icon, IconTipButton, Select } from '../ui';
-import { WIRE_FORMATS, type WireFormat } from './providerHelpers';
+import { FALLBACK_PROTOCOLS, type WireFormat } from './providerHelpers';
 
 /** Inline form for creating a custom provider or restoring hidden presets. */
 export const AddProviderForm = memo(function AddProviderForm({
@@ -21,6 +21,7 @@ export const AddProviderForm = memo(function AddProviderForm({
   addError,
   savingProvider,
   hiddenPresetsList,
+  protocols = FALLBACK_PROTOCOLS,
   onCancel,
   onSubmit,
   onRestorePreset,
@@ -36,11 +37,22 @@ export const AddProviderForm = memo(function AddProviderForm({
   addError: string | null;
   savingProvider: boolean;
   hiddenPresetsList: ProviderPreset[];
+  protocols?: ProviderProtocolOption[];
   onCancel: () => void;
   onSubmit: () => void;
   onRestorePreset: (preset: ProviderPreset) => void;
 }) {
   const { t } = useI18n();
+  const wireOptions = (protocols.length > 0 ? protocols : FALLBACK_PROTOCOLS).map((p) => ({
+    value: p.id,
+    label:
+      p.source === 'plugin'
+        ? `${p.label || p.id} · ${t('providers.pluginSourceBadge')}`
+        : p.label && p.label !== p.id
+          ? `${p.id} (${p.label})`
+          : p.id,
+  }));
+  const selectedProto = protocols.find((p) => p.id === newWire);
 
   return (
     <>
@@ -83,10 +95,16 @@ export const AddProviderForm = memo(function AddProviderForm({
           id="pm-new-provider-wire"
           label={t('onboarding.step2.wireFormat')}
           value={newWire}
-          onChange={onNewWireChange}
+          onChange={(nextWire) => {
+            onNewWireChange(nextWire);
+            const nextMeta = protocols.find((p) => p.id === nextWire);
+            if (!newHost.trim() && nextMeta?.default_api_base) {
+              onNewHostChange(nextMeta.default_api_base);
+            }
+          }}
           align="left"
           buttonClassName="w-full max-w-none font-code text-code-sm"
-          options={WIRE_FORMATS.map((w) => ({ value: w, label: w }))}
+          options={wireOptions}
         />
       </div>
 
@@ -102,7 +120,7 @@ export const AddProviderForm = memo(function AddProviderForm({
           type="url"
           value={newHost}
           onChange={(e) => onNewHostChange(e.target.value)}
-          placeholder="https://api.example.com/v1"
+          placeholder={selectedProto?.default_api_base || 'https://api.example.com/v1'}
           className="w-full rounded border border-hairline bg-surface-container-low px-gutter-sm py-gutter-xs font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
         />
       </div>

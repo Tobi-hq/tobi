@@ -234,6 +234,29 @@ class KernelThreadsMixin:
         provider_protocol: ProviderProtocol = defaults["provider_protocol"]
         profile_name: ProfileName = defaults["profile"]
         billing_mode: BillingMode = defaults["billing_mode"]
+        raw_param_model = str(params.get("model") or "").strip()
+        if provider is None and "/" in raw_param_model:
+            p_prefix, p_rest = raw_param_model.split("/", 1)
+            if self.plugin_host.get_provider_meta(p_prefix) is not None:
+                provider = p_prefix
+                model = p_rest
+        if provider:
+            pmeta = self.plugin_host.get_provider_meta(provider)
+            if pmeta is not None:
+                if not raw_param_model and pmeta.get("default_model"):
+                    model = str(pmeta["default_model"])
+                if not params.get("provider_protocol"):
+                    p_proto = (
+                        pmeta.get("protocol_id")
+                        if pmeta.get("mode") == "custom_transport" and pmeta.get("protocol_id")
+                        else pmeta.get("protocol")
+                    )
+                    if p_proto:
+                        provider_protocol = p_proto  # type: ignore[assignment]
+                if not params.get("profile") and pmeta.get("profile"):
+                    profile_name = str(pmeta["profile"])  # type: ignore[assignment]
+                if not params.get("billing_mode") and pmeta.get("billing_mode"):
+                    billing_mode = str(pmeta["billing_mode"])  # type: ignore[assignment]
         sandbox_policy: SandboxPolicy = params.get("sandbox_policy") or "workspace-write"
         approval_policy: ApprovalPolicy = normalize_approval_policy(
             params.get("approval_policy") or "on-request"
@@ -247,9 +270,16 @@ class KernelThreadsMixin:
             if eff_norm in ("low", "medium", "high", "max"):
                 reasoning_effort = eff_norm
         plan_mode = bool(params.get("plan_mode", False))
+        goal_mode = bool(params.get("goal_mode", False))
+        if plan_mode:
+            goal_mode = False
+        toml_cfg = _load_workspace_config(workspace_root)
+        if params.get("llm_auto_approve") is not None:
+            llm_auto_approve = bool(params.get("llm_auto_approve"))
+        else:
+            llm_auto_approve = bool(toml_cfg.get("security.llm_auto_approve", False))
         thread_id = _uid("thr")
 
-        toml_cfg = _load_workspace_config(workspace_root)
         shell_pref = _resolve_shell_pref(toml_cfg)
         tools_kwargs = _resolve_tools_kwargs(toml_cfg)
         eff_sandbox_config = dict(sandbox_config) if isinstance(sandbox_config, dict) else None
@@ -330,6 +360,8 @@ class KernelThreadsMixin:
                 "additional_roots": additional_roots,
                 "reasoning_effort": reasoning_effort,
                 "plan_mode": plan_mode,
+                "goal_mode": goal_mode,
+                "llm_auto_approve": llm_auto_approve,
             }
         )
         self.threads[thread_id] = self._new_thread_state(
@@ -357,6 +389,8 @@ class KernelThreadsMixin:
             run_id=params.get("run_id"),
             reasoning_effort=reasoning_effort,
             plan_mode=plan_mode,
+            goal_mode=goal_mode,
+            llm_auto_approve=llm_auto_approve,
             compaction_overrides=(
                 params.get("compaction") if isinstance(params.get("compaction"), dict) else None
             ),
@@ -401,6 +435,8 @@ class KernelThreadsMixin:
             "approval_policy": approval_policy,
             "reasoning_effort": reasoning_effort,
             "plan_mode": plan_mode,
+            "goal_mode": goal_mode,
+            "llm_auto_approve": llm_auto_approve,
         }
 
     def _config_for(
@@ -482,6 +518,8 @@ class KernelThreadsMixin:
         run_id: str | None = None,
         reasoning_effort: str | None = None,
         plan_mode: bool = False,
+        goal_mode: bool = False,
+        llm_auto_approve: bool = False,
         compaction_overrides: dict[str, Any] | None = None,
     ) -> ThreadState:
         """Construct a ThreadState with a fresh (frozen) tool registry and engine.
@@ -576,6 +614,8 @@ class KernelThreadsMixin:
             resolver=self.pricing_resolver, model=model, billing_mode=billing_mode
         )
         from ..providers import make_transport, resolve_provider_config
+        from ..providers.plugin_bridge import DeferredPluginTransport
+        from ..providers.store import _VALID_PROTOCOLS
         from ..runtime import make_summarize_fn
 
         prov_cfg = resolve_provider_config(
@@ -584,17 +624,58 @@ class KernelThreadsMixin:
             provider=provider,
             workspace_root=workspace_root,
         )
-        summarize_fn = (
-            make_summarize_fn(
+        plugin_mgr = getattr(self, "provider_plugins", None)
+        is_plugin_owned = bool(
+            plugin_mgr is not None
+            and prov_cfg is not None
+            and (
+                prov_cfg.protocol not in _VALID_PROTOCOLS
+                or (
+                    prov_cfg.provider
+                    and self.plugin_host.get_provider_meta(prov_cfg.provider) is not None
+                )
+            )
+        )
+        if is_plugin_owned and plugin_mgr is not None:
+            summarize_fn = make_summarize_fn(
+                transport=DeferredPluginTransport(
+                    plugin_mgr,
+                    model=model,
+                    protocol=provider_protocol,
+                    provider=provider,
+                    workspace_root=workspace_root,
+                    thread_id=thread_id,
+                ),
+                model=(prov_cfg.model if prov_cfg is not None else model),
+                system_prompt=static_prefix,
+                tools=registry.schema(),
+                cache_key=thread_id,
+            )
+        elif prov_cfg is not None:
+            summarize_fn = make_summarize_fn(
                 transport=make_transport(prov_cfg),
                 model=prov_cfg.model,
                 system_prompt=static_prefix,
                 tools=registry.schema(),
                 cache_key=thread_id,
             )
-            if prov_cfg is not None
-            else None
-        )
+        elif plugin_mgr is not None and plugin_mgr.has_configured_provider_plugins(workspace_root):
+            summarize_fn = make_summarize_fn(
+                transport=DeferredPluginTransport(
+                    plugin_mgr,
+                    model=model,
+                    protocol=provider_protocol,
+                    provider=provider,
+                    workspace_root=workspace_root,
+                    thread_id=thread_id,
+                ),
+                model=model,
+                system_prompt=static_prefix,
+                tools=registry.schema(),
+                cache_key=thread_id,
+            )
+        else:
+            summarize_fn = None
         engine = CompactContextEngine(
             config=self._config_for(
                 profile_name,
@@ -637,6 +718,8 @@ class KernelThreadsMixin:
             run_id=run_id,
             reasoning_effort=reasoning_effort,
             plan_mode=plan_mode,
+            goal_mode=goal_mode,
+            llm_auto_approve=llm_auto_approve,
         )
 
     async def _rpc_thread_list(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -786,9 +869,36 @@ class KernelThreadsMixin:
                 raise invalid_params(f"invalid reasoning_effort: {eff!r}")
             st.reasoning_effort = None if eff == "default" else eff
             self.store.update_thread(st.thread_id, reasoning_effort=st.reasoning_effort)
-        if "plan_mode" in params and params["plan_mode"] is not None:
-            st.plan_mode = bool(params["plan_mode"])
-            self.store.update_thread(st.thread_id, plan_mode=st.plan_mode)
+        emitted_settings: dict[str, Any] = {k: v for k, v in params.items() if k != "thread_id"}
+        has_pm = "plan_mode" in params and params["plan_mode"] is not None
+        has_gm = "goal_mode" in params and params["goal_mode"] is not None
+        if has_pm and bool(params["plan_mode"]):
+            st.plan_mode = True
+            st.goal_mode = False
+            self.store.update_thread(st.thread_id, plan_mode=True, goal_mode=False)
+            emitted_settings["plan_mode"] = True
+            emitted_settings["goal_mode"] = False
+        elif has_gm and bool(params["goal_mode"]):
+            st.goal_mode = True
+            st.plan_mode = False
+            self.store.update_thread(st.thread_id, goal_mode=True, plan_mode=False)
+            emitted_settings["goal_mode"] = True
+            emitted_settings["plan_mode"] = False
+        else:
+            mode_updates: dict[str, bool] = {}
+            if has_pm:
+                st.plan_mode = False
+                mode_updates["plan_mode"] = False
+                emitted_settings["plan_mode"] = False
+            if has_gm:
+                st.goal_mode = False
+                mode_updates["goal_mode"] = False
+                emitted_settings["goal_mode"] = False
+            if mode_updates:
+                self.store.update_thread(st.thread_id, **mode_updates)
+        if "llm_auto_approve" in params and params["llm_auto_approve"] is not None:
+            st.llm_auto_approve = bool(params["llm_auto_approve"])
+            self.store.update_thread(st.thread_id, llm_auto_approve=st.llm_auto_approve)
         if rebind_provider or "profile" in params or isinstance(params.get("compaction"), dict):
             new_cfg = self._config_for(
                 st.profile_name,
@@ -805,24 +915,25 @@ class KernelThreadsMixin:
             st.engine.config.keep_recent_turns = new_cfg.keep_recent_turns
             st.engine.config.max_segment_steps = new_cfg.max_segment_steps
         if rebind_provider:
-            from ..providers import make_transport, resolve_provider_config
             from ..runtime import make_summarize_fn
 
-            prov_cfg = resolve_provider_config(
+            resolved = await self.resolve_provider_and_transport(
                 model=st.model,
                 protocol=st.provider_protocol,
                 provider=st.provider,
                 workspace_root=st.workspace_root,
+                thread_id=st.thread_id,
+                cache_key=st.thread_id,
             )
             st.engine.summarize_fn = (
                 make_summarize_fn(
-                    transport=make_transport(prov_cfg),
-                    model=prov_cfg.model,
+                    transport=resolved[1],
+                    model=resolved[0].model,
                     system_prompt=st.static_prefix,
                     tools=st.registry.schema(),
                     cache_key=st.thread_id,
                 )
-                if prov_cfg is not None
+                if resolved is not None
                 else None
             )
         self._emit(
@@ -830,7 +941,7 @@ class KernelThreadsMixin:
             "thread.configured",
             {
                 "thread_id": st.thread_id,
-                "settings": {k: v for k, v in params.items() if k != "thread_id"},
+                "settings": emitted_settings,
             },
         )
         return {
@@ -843,5 +954,7 @@ class KernelThreadsMixin:
             "approval_policy": st.approval_policy,
             "reasoning_effort": st.reasoning_effort,
             "plan_mode": st.plan_mode,
+            "goal_mode": st.goal_mode,
+            "llm_auto_approve": st.llm_auto_approve,
             "mid_turn_blocked": False,
         }

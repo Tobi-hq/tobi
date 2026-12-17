@@ -8,8 +8,32 @@ import type { CredentialBackendName, CredentialBackendStatus } from './commands'
 
 export * from './commands';
 
+export type ProviderMode = 'native_adapter' | 'custom_transport' | 'agent_bridge';
+export type ProviderAuthMode = 'oauth_pkce' | 'device_code' | 'api_key' | 'external_cli' | 'none';
+
+export interface ProviderAuthState {
+  authenticated: boolean;
+  mode?: string | null;
+  account_id?: string | null;
+  account_label?: string | null;
+  expires_at?: number | null;
+  needs_reauth?: boolean;
+  detail?: string | null;
+}
+
+export interface ProviderProtocolOption {
+  id: string;
+  label: string;
+  source: 'builtin' | 'plugin';
+  plugin_id?: string | null;
+  plugin_name?: string | null;
+  default_api_base?: string;
+  requires_api_key?: boolean;
+}
+
 export interface ProviderSummary {
   name: string;
+  label?: string;
   protocol: ProviderProtocol | string;
   api_base: string;
   default_model: string;
@@ -21,6 +45,17 @@ export interface ProviderSummary {
   has_key: boolean;
   key_source: string;
   key_masked: string;
+  docs_url?: string;
+  source?: 'builtin' | 'custom' | 'plugin';
+  plugin_id?: string | null;
+  plugin_name?: string | null;
+  plugin_icon?: string | null;
+  mode?: ProviderMode;
+  auth_modes?: ProviderAuthMode[];
+  auth_state?: ProviderAuthState | null;
+  supports_model_discovery?: boolean;
+  requires_api_key?: boolean;
+  missing_protocol_plugin?: boolean;
 }
 
 export interface ProviderPreset {
@@ -42,6 +77,43 @@ export interface ProviderListResult {
   credential_backend?: CredentialBackendName | CredentialBackendStatus;
   providers: ProviderSummary[];
   presets?: ProviderPreset[];
+  protocols?: ProviderProtocolOption[];
+}
+
+export interface ProviderAuthStartResult {
+  flow_id: string;
+  provider_id: string;
+  kind: ProviderAuthMode;
+  status: 'pending' | 'completed' | 'failed' | 'expired';
+  auth_url?: string | null;
+  callback_mode?: 'loopback' | 'manual_paste' | 'both';
+  callback_url?: string | null;
+  verification_uri?: string | null;
+  user_code?: string | null;
+  interval_s?: number;
+  expires_in_s?: number;
+  cli_hint?: string | null;
+  auth_state?: ProviderAuthState | null;
+}
+
+export interface ProviderAuthPollResult {
+  flow_id: string;
+  provider_id: string;
+  status: 'pending' | 'completed' | 'failed' | 'expired';
+  auth_state?: ProviderAuthState | null;
+  error?: string | null;
+  interval_s?: number;
+}
+
+export interface ProviderAuthCompleteResult {
+  status: 'completed';
+  auth_state: ProviderAuthState;
+}
+
+export interface ProviderAuthLogoutResult {
+  logged_out: boolean;
+  provider_id: string;
+  status?: ProviderListResult;
 }
 
 export interface ProviderSetParams {

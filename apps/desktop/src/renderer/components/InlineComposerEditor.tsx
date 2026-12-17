@@ -19,7 +19,7 @@ import {
 import type { TobiRpcClient } from '../../rpc/client';
 import type { TurnAttachment } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
-import { cx } from './ui';
+import { cx, useExternalOverlayScrollbar } from './ui';
 import {
   attachmentKey,
   buildChipDomElement,
@@ -118,6 +118,10 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
   ) {
     const { t } = useI18n();
     const editorRef = useRef<HTMLDivElement | null>(null);
+    const { wake: wakeScrollbar, layerNode: scrollbarLayer } = useExternalOverlayScrollbar(
+      editorRef,
+      'compact',
+    );
     const chipMapRef = useRef(new WeakMap<HTMLElement, TurnAttachment>());
     const chipByIdRef = useRef(new Map<string, TurnAttachment>());
     const savedRangeRef = useRef<Range | null>(null);
@@ -534,11 +538,13 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
           onCompositionStart={events.handleCompositionStart}
           onCompositionUpdate={events.handleCompositionUpdate}
           onCompositionEnd={events.handleCompositionEnd}
+          onScroll={wakeScrollbar}
           className={cx(
-            'tobi-inline-editor w-full min-h-[56px] max-h-48 overflow-y-auto bg-transparent font-body text-body-md text-on-surface leading-relaxed focus:outline-none',
+            'tobi-inline-editor tobi-scroll-viewport w-full min-h-[56px] max-h-48 overflow-y-auto bg-transparent pr-inset-md font-body text-body-md text-on-surface leading-relaxed focus:outline-none',
             disabled && 'opacity-60 cursor-not-allowed',
           )}
         />
+        {scrollbarLayer}
         {hoveredSkill && (
           <SkillChipHoverCard
             name={hoveredSkill.name}

@@ -8,7 +8,7 @@ import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } fr
 import { createPortal } from 'react-dom';
 import type { SubagentRunRecord } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
-import { Icon, IconButton, cx } from './ui';
+import { Icon, IconButton, ScrollArea, cx } from './ui';
 
 /** Active thread entry displayed in `RunningAgentsPopover`. */
 export interface RunningAgentThread {
@@ -168,7 +168,7 @@ export const RunningAgentsPopover = memo(function RunningAgentsPopover({
               </span>
             </div>
 
-            <div className="max-h-80 overflow-y-auto p-inset-xs">
+            <ScrollArea axis="y" variant="menu" viewportClassName="max-h-80 p-inset-xs">
               {totalCount === 0 ? (
                 <div className="px-inset-sm py-inset-md text-center font-body text-body-sm text-on-surface-variant">
                   {t('thread.noRunningAgents')}
@@ -304,7 +304,7 @@ export const RunningAgentsPopover = memo(function RunningAgentsPopover({
                   )}
                 </div>
               )}
-            </div>
+            </ScrollArea>
 
             {onOpenTasks && (
               <div className="border-t border-hairline p-inset-xs">

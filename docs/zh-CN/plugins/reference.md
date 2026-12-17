@@ -17,6 +17,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 | `[plugin].name` | `str` | `""` | 人类可读展示名称 |
 | `[plugin].version` | `str` | **必填** | SemVer 版本号（`MAJOR.MINOR.PATCH`） |
 | `[plugin].description` | `str` | `""` | 简明功能描述 |
+| `[plugin].icon` | `str \| None` | `None` | 插件 Logo：相对图片路径（`.svg`/`.png`/`.webp`/`.jpg`/`.gif`/`.ico`，≤256 KiB）、`https://` URL、安全 `data:image/...;base64,...` URI 或 Material 图标名 |
 | `[plugin].license` | `str` | `"Apache-2.0"` | SPDX 许可证标识 |
 | `[plugin].homepage` / `repository` | `str \| None` | `None` | 项目主页与源码仓库 URL |
 | `[plugin].tier` | `"stable" \| "kernel"` | `"stable"` | 运行时隔离层级 |
@@ -32,8 +33,9 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 | `[[capabilities.triggers]]` | list | 可选 | 自动化事件触发器声明（`event_type`, `title`, `description`, `payload_schema`） |
 | `[[capabilities.sinks]]` | list | 可选 | 自动化结果投递接收器声明（`sink_id`, `title`, `description`, `config_schema`） |
 | `[[capabilities.mentions]]` | list | 可选 | 统一 `@prefix:` 提及提供者声明（`prefix`: `[a-z0-9][a-z0-9_-]*`, `title`, `description`, `icon`） |
+| `[[capabilities.providers]]` | list | 可选 | 模型供应商与协议格式插件（`entry`, `provider_id`, `label`, `mode`: `"native_adapter"\|"custom_transport"\|"agent_bridge"`, `protocol`, `protocol_id`, `protocol_label`, `register_wire_format`, `billing_mode`, `profile`, `auth_modes`, `default_model`, `default_api_base`, `requires_api_key`, `docs_url`, `supports_model_discovery`, `supports_custom_transport`） |
 | `[capabilities.skills]` | object | 可选 | `paths = ["skills/<name>/SKILL.md"]` |
-| `[permissions]` | object | **必填** | `fs_read`、`fs_write`、`network_hosts`、`spawn_subprocesses`、`sandbox_exec`、`rpc_read_thread`、`rpc_write_thread`、`kernel_in_process`、`theme_override` |
+| `[permissions]` | object | **必填** | `fs_read`、`fs_write`、`network_hosts`、`spawn_subprocesses`、`sandbox_exec`、`rpc_read_thread`、`rpc_write_thread`、`kernel_in_process`、`theme_override`、`provider_register` |
 | `[settings.<key>]` | object | 可选 | `type`（`string` \| `integer` \| `number` \| `boolean`）、`title`、`description`、`default`、`enum`、`minimum`、`maximum` |
 | `[secrets.<KEY>]` | object | 可选 | `title`、`description`、`required`、`env_hint` |
 
@@ -82,6 +84,11 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 - **`SandboxBackend`：** 属性 `backend_id`、`kind`、`fs_mode`、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_grep`、`supports_glob`、`supports_apply_patch`；方法 `capabilities() -> SandboxCapabilities`、`async create_session(req: SessionCreateRequest) -> SandboxSession`
 - **`SandboxSession`：** `status()`、`suspend()`、`resume()`、`destroy()`、`exec(ExecRequest) -> ExecResult`、`cancel(exec_id)`、`fs_list()`、`fs_stat()`、`fs_read()`、`fs_write()`、`fs_delete()`、可选单 RTT 批量方法 `fs_apply_patch()` / `fs_grep()` / `fs_glob()`、`git_status()`、`git_diff()`、`checkpoint_create()`、`checkpoint_restore()`
 - **沙箱 DTO：** `SandboxCapabilities`、`SessionCreateRequest`、`SandboxSessionInfo`、`ExecRequest`、`ExecResult`、`FsEntry`、`FsStat`、`GrepMatch`、`PatchResult`、`GitStatus`、`GitDiff`、`CheckpointRef`
+
+### 模型供应商基类与 DTO（`tobi_plugin_sdk.provider`）
+
+- **`ProviderPlugin`：** 由 `[[capabilities.providers]].entry` 引用的子类；实例挂载 `self.settings`、`self.secrets`、`self.permissions`、`self.host`。方法：`auth_start(AuthStartRequest) -> AuthStartResult`、`auth_complete(AuthCompleteRequest) -> AuthTokens`、`auth_poll(AuthPollRequest) -> AuthPollResult`、`auth_refresh(AuthRefreshRequest) -> AuthTokens`、`auth_revoke(AuthRevokeRequest) -> None`、`auth_status(AuthStatusRequest) -> AuthStatusResult`、`resolve_request(ProviderResolveRequest) -> ResolvedProviderRequest` *（仅接收元数据，绝不传入 `messages`）*、`list_models(ModelListRequest) -> list[ProviderModelInfo]`，以及档位 B `stream_complete(CustomTransportRequest) -> CustomTransportResponse`（支持 `await self.emit_text_delta(request_id, text)` / `await self.emit_reasoning_delta(request_id, text)`）。
+- **供应商 DTO：** `AuthTokens(access_token, refresh_token?, expires_at?: float, account_id?, account_label?, extra)`、`AuthStartRequest`/`Result`、`AuthCompleteRequest`、`AuthPollRequest`/`Result`、`AuthRefreshRequest`、`AuthRevokeRequest`、`AuthStatusRequest`/`Result`、`ProviderResolveRequest`、`ResolvedProviderRequest(protocol, api_base, headers, extra_body, protocol_options, cache_ttl_s)`、`ModelListRequest`、`ProviderModelInfo`、`CustomTransportToolCall`、`CustomTransportRequest`、`CustomTransportResponse(text, tool_calls, reasoning_content, content_blocks, prompt_tokens, cached_tokens, uncached_tokens, cache_write_tokens, completion_tokens, stop_reason, truncated, raw)`。
 
 ---
 
@@ -181,7 +188,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 - **市场：** `marketplace.source.list`、`marketplace.source.add`、`marketplace.source.remove`、`marketplace.sync`、`marketplace.search`、`marketplace.detail`
 - **生命周期与配置：** `plugin.list`、`plugin.install`、`plugin.uninstall`、`plugin.enable`、`plugin.disable`、`plugin.configure`、`plugin.reload`、`plugin.secrets.set`、`plugin.secrets.delete`、`plugin.secrets.status`、`thread.reload`
 - **UI 与主题：** `plugin.ui.list`、`plugin.ui.render`、`plugin.ui.action`、`plugin.ui.token`、`theme.list`、`theme.get`、`theme.override`、`theme.clear_override`、`ext.<publisher>.<name>.*`
-- **沙箱与自动化：** `sandbox.backend.list`、`sandbox.session.status`、`sandbox.session.suspend`、`sandbox.session.resume`、`automation.*`、`daemon.*`
+- **沙箱、供应商与自动化：** `sandbox.backend.list`、`sandbox.session.status`、`sandbox.session.suspend`、`sandbox.session.resume`、`provider.list`、`provider.auth.{start,poll,complete,cancel,logout,status}`、`automation.*`、`daemon.*`
 - **统一 `@` 提及与附件：** `mention.search`（`scope`: `"all"|"files"|"rules"|"conversations"|"skills"|"archive"|"plugins"|"plugin_provider"`）、`mention.resolve`（`kind`: `"file"|"rule"|"conversation"|"skill"|"archive_step"|"plugin"|"plugin_item"`，默认 `max_bytes=32768`、上限 `65536`）、`turn.start` `attachments`（不改写静态前缀与 Frozen Toolset）
 
 ### 扩展错误码
@@ -194,7 +201,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 | `-32012` | `PLUGIN_PERMISSION_DENIED` | 越权调用（未授权的 `host` RPC、未批准 `[permissions]`、注册 `core.*` 或跨插件 `ext.*`、或沙箱策略不满足） |
 | `-32013` | `PLUGIN_HOST_UNAVAILABLE` | `tobi-plugin-host` 子进程正在重启、超时或初始化失败 |
 | `-32014` | `SANDBOX_BACKEND_NOT_FOUND` | `thread.create` 指定的 `sandbox_backend` 未注册、已禁用或缺少必填配置/密钥 |
-| *相关错误码* | `-32003` / `-32006` / `-32015`..`-32019` / `-32601` / `-32602` | `-32003 TURN_ALREADY_RUNNING`（活跃 Turn 期间拒绝 `thread.reload`）；`-32006 SANDBOX_SWITCH_FORBIDDEN`（禁止中途切换沙箱）；`-32015`..`-32019`（`AUTOMATION_*` 自动化相关错误）；`-32601`（省略可选 `fs_grep`/`fs_glob`/`fs_apply_patch` 触发降级）；`-32602`（`slot_mode="keyed"` 缺少 `slot_key` 等参数错误） |
+| *相关错误码* | `-32003` / `-32006` / `-32015`..`-32019` / `-32601` / `-32602` | `-32003 TURN_ALREADY_RUNNING`（活跃 Turn 期间拒绝 `thread.reload`）；`-32006 SANDBOX_SWITCH_FORBIDDEN`（禁止中途切换沙箱）；`-32015`（`tobi-plugin-host` 线协议内为 `PROVIDER_NOT_FOUND`，app-server 面为 `AUTOMATION_NOT_FOUND`）..`-32019`（`AUTOMATION_*` 自动化相关错误）；`-32601`（省略可选 `fs_grep`/`fs_glob`/`fs_apply_patch` 触发降级）；`-32602`（`slot_mode="keyed"` 缺少 `slot_key` 等参数错误） |
 
 ---
 

@@ -31,7 +31,10 @@ export const ArchivedSection = memo(function ArchivedSection({
   if (archivedThreads.length === 0) return null;
 
   return (
-    <div className="mt-2 border-t border-hairline/70 pt-2">
+    <div
+      data-scroll-group={t('threadMenu.archivedSection', { count: archivedThreads.length })}
+      className="mt-2 border-t border-hairline/70 pt-2"
+    >
       <div className="flex items-center justify-between gap-1">
         <button
           type="button"

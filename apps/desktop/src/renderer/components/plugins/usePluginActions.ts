@@ -232,7 +232,7 @@ export function usePluginActions({
           plugin_id: summary.id,
           source: summary.source_alias,
         });
-        setDetailPlugin(full);
+        setDetailPlugin({ ...full, icon: full.icon ?? summary.icon });
         setDetailInstalled(installedById.get(summary.id) ?? null);
         setDetailTab(initialTab);
       } catch (e) {
@@ -260,9 +260,11 @@ export function usePluginActions({
         plugin_api: p.plugin_api,
         capabilities: p.capabilities ?? [],
         homepage: p.homepage,
+        icon: p.icon,
         latest: p.version,
         version: p.version,
         permissions: p.permissions ?? {},
+        providers: p.providers,
         settings: p.settings_schema,
         secrets: p.secrets_schema,
         installed: true,

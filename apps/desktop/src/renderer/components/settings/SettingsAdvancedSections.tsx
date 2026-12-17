@@ -18,7 +18,7 @@ import {
   type CommandId,
   type KeybindingMap,
 } from '../../state/keybindings';
-import { Button, Icon, IconButton, SearchField, cx } from '../ui';
+import { Button, Icon, IconButton, ScrollArea, SearchField, cx } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -184,7 +184,13 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
 
       {kbError && <span className="font-body text-body-sm text-error">{kbError}</span>}
 
-      <div className="overflow-x-auto rounded-xl border border-hairline">
+      <ScrollArea
+        axis="x"
+        stickyHorizontal
+        noEndClearance
+        className="rounded-xl border border-hairline"
+        viewportClassName="rounded-xl"
+      >
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-hairline bg-surface-container-low">
@@ -269,7 +275,7 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       <span className="font-body text-body-sm text-on-surface-variant">{t('kb.hint')}</span>
     </section>
   );
@@ -314,9 +320,17 @@ export function AdvancedSection({
             </Button>
           </div>
           {doctor && checks.length === 0 && (
-            <pre className="overflow-x-auto rounded bg-surface-container-low p-gutter-sm font-code text-code-sm text-on-surface">
-              {JSON.stringify(doctor, null, 2)}
-            </pre>
+            <ScrollArea
+              axis="x"
+              variant="compact"
+              noEndClearance
+              className="rounded bg-surface-container-low"
+              viewportClassName="p-gutter-sm"
+            >
+              <pre className="font-code text-code-sm text-on-surface">
+                {JSON.stringify(doctor, null, 2)}
+              </pre>
+            </ScrollArea>
           )}
           {checks.length > 0 && (
             <ul className="flex flex-col gap-gutter-xs">

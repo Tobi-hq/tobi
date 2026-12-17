@@ -7,7 +7,7 @@ import type { SwarmMessageRecord } from '../../../../rpc/protocol';
 import { useI18n } from '../../../i18n';
 import { Markdown } from '../../stream/MarkdownView';
 import { handleMarkdownCopyEvent } from '../../stream/selectionMarkdown';
-import { Button, EmptyState, Icon, cx } from '../../ui';
+import { Button, EmptyState, Icon, ScrollArea, cx, resolveDomGroupLabelAtRatio } from '../../ui';
 import { SwarmAvatar } from './SwarmAvatar';
 import type { SwarmMemberNode } from './swarmModel';
 
@@ -188,10 +188,14 @@ export const SwarmMessageFeedTab = memo(function SwarmMessageFeedTab({
       </div>
 
       {/* Editorial Message Timeline */}
-      <div
-        ref={feedRef}
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        viewportRef={feedRef}
         onCopy={(e) => handleMarkdownCopyEvent(e, feedRef.current)}
-        className="flex min-h-0 flex-1 flex-col divide-y divide-hairline/60 overflow-y-auto px-inset-md py-inset-xs"
+        getGroupLabelAtRatio={resolveDomGroupLabelAtRatio}
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="flex min-h-0 flex-1 flex-col divide-y divide-hairline/60 px-inset-md py-inset-xs"
       >
         {messages.length === 0 ? (
           <EmptyState
@@ -212,6 +216,7 @@ export const SwarmMessageFeedTab = memo(function SwarmMessageFeedTab({
             return (
               <div
                 key={msg.seq}
+                data-scroll-group={`@${msg.sender}`}
                 ref={(el) => {
                   if (el) msgRefs.current.set(msg.seq, el);
                   else msgRefs.current.delete(msg.seq);
@@ -258,7 +263,7 @@ export const SwarmMessageFeedTab = memo(function SwarmMessageFeedTab({
             );
           })
         )}
-      </div>
+      </ScrollArea>
 
       {/* Pinned Quick-Post Bar */}
       <div className="border-t border-hairline bg-surface-container-low/50 p-inset-sm">

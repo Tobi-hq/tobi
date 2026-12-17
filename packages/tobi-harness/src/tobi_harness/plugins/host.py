@@ -95,6 +95,9 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._loaded_meta: dict[str, dict[str, Any]] = {}
         self._rpc_owner: dict[str, str] = {}
         self._backend_owner: dict[str, str] = {}
+        self._provider_owner: dict[str, str] = {}
+        self._protocol_owner: dict[str, str] = {}
+        self._provider_stream_listeners: dict[str, Callable[[dict[str, Any]], Any]] = {}
         self._stderr_tail: list[str] = []
 
     @property
@@ -162,7 +165,13 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                 {
                     "plugin_api": "1",
                     "server_version": __version__,
-                    "capabilities": ["stream.chunk", "ui.updated", "log.emit", "host.thread.read"],
+                    "capabilities": [
+                        "stream.chunk",
+                        "ui.updated",
+                        "log.emit",
+                        "host.thread.read",
+                        "provider.v1",
+                    ],
                 },
                 timeout=self.request_timeout_s,
                 require_initialized=False,
@@ -217,6 +226,16 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
 
         await self._terminate_proc()
         self._initialized = False
+        self._clear_loaded_state()
+
+    def _clear_loaded_state(self) -> None:
+        self._loaded_specs.clear()
+        self._loaded_meta.clear()
+        self._rpc_owner.clear()
+        self._backend_owner.clear()
+        self._provider_owner.clear()
+        self._protocol_owner.clear()
+        self._provider_stream_listeners.clear()
 
     async def _terminate_proc(self) -> None:
         proc = self._proc
@@ -386,6 +405,15 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         req_id = env.get("id")
 
         if req_id is None:
+            if method == "stream.chunk" and params.get("stream_kind") == "provider_llm":
+                req_key = str(params.get("request_id") or "")
+                listener = self._provider_stream_listeners.get(req_key)
+                if listener is not None:
+                    with contextlib.suppress(Exception):
+                        res = listener(params)
+                        if asyncio.iscoroutine(res):
+                            await res
+                    return
             cb = {
                 "stream.chunk": self.on_stream_chunk,
                 "ui.updated": self.on_ui_updated,
@@ -499,7 +527,47 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         return await self._raw_call("host.ping", {}, timeout=5.0, require_initialized=True)
 
     async def _load_plugin_raw(self, spec: PluginLoadSpec) -> dict[str, Any]:
+        from ..providers.store import PROVIDER_PRESETS
+
+        builtin_protocols = frozenset(
+            {"openai_responses", "openai_chat", "anthropic_messages", "gemini"}
+        )
         res = await self._raw_call("host.load_plugin", spec.to_rpc_params())
+        for prov in res.get("providers", []):
+            pid_key = str(prov.get("provider_id") or "").strip().lower()
+            if not pid_key:
+                continue
+            if pid_key in PROVIDER_PRESETS:
+                await self._raw_call("host.unload_plugin", {"plugin_id": spec.plugin_id})
+                raise RpcError(
+                    -32602,
+                    f"Plugin {spec.plugin_id!r} cannot override built-in provider {pid_key!r}",
+                )
+            existing_owner = self._provider_owner.get(pid_key)
+            if existing_owner and existing_owner != spec.plugin_id:
+                await self._raw_call("host.unload_plugin", {"plugin_id": spec.plugin_id})
+                raise RpcError(
+                    -32602,
+                    f"Provider {pid_key!r} is already registered by plugin {existing_owner!r}",
+                )
+        for proto in res.get("protocols", []):
+            proto_key = str(proto.get("protocol_id") or "").strip().lower()
+            if not proto_key:
+                continue
+            if proto_key in builtin_protocols:
+                await self._raw_call("host.unload_plugin", {"plugin_id": spec.plugin_id})
+                raise RpcError(
+                    -32602,
+                    f"Plugin {spec.plugin_id!r} cannot override built-in protocol {proto_key!r}",
+                )
+            existing_owner = self._protocol_owner.get(proto_key)
+            if existing_owner and existing_owner != spec.plugin_id:
+                await self._raw_call("host.unload_plugin", {"plugin_id": spec.plugin_id})
+                raise RpcError(
+                    -32602,
+                    f"Protocol {proto_key!r} is already registered by plugin {existing_owner!r}",
+                )
+
         self._loaded_specs[spec.plugin_id] = spec
         self._loaded_meta[spec.plugin_id] = dict(res)
         for rpc in res.get("rpcs", []):
@@ -510,6 +578,14 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             bid = sb.get("backend_id")
             if bid:
                 self._backend_owner[str(bid)] = spec.plugin_id
+        for prov in res.get("providers", []):
+            pid_key = str(prov.get("provider_id") or "").strip().lower()
+            if pid_key:
+                self._provider_owner[pid_key] = spec.plugin_id
+        for proto in res.get("protocols", []):
+            proto_key = str(proto.get("protocol_id") or "").strip().lower()
+            if proto_key:
+                self._protocol_owner[proto_key] = spec.plugin_id
         return res
 
     async def load_plugin(self, spec: PluginLoadSpec | dict[str, Any]) -> dict[str, Any]:
@@ -526,6 +602,10 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             self._rpc_owner.pop(k, None)
         for k in [k for k, v in self._backend_owner.items() if v == plugin_id]:
             self._backend_owner.pop(k, None)
+        for k in [k for k, v in self._provider_owner.items() if v == plugin_id]:
+            self._provider_owner.pop(k, None)
+        for k in [k for k, v in self._protocol_owner.items() if v == plugin_id]:
+            self._protocol_owner.pop(k, None)
         if not self.is_running:
             return {"plugin_id": plugin_id, "unloaded": True}
         return await self._raw_call("host.unload_plugin", {"plugin_id": plugin_id})
@@ -548,11 +628,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
 
         specs = list(plugins) if plugins is not None else list(self._loaded_specs.values())
         await self.stop()
-
-        self._loaded_specs.clear()
-        self._loaded_meta.clear()
-        self._rpc_owner.clear()
-        self._backend_owner.clear()
+        self._clear_loaded_state()
 
         await self.start()
         loaded: list[dict[str, Any]] = []
@@ -620,6 +696,61 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             for mention in meta.get("mentions", []):
                 out.append({"plugin_id": pid, **mention})
         return out
+
+    def list_providers(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for pid, meta in self._loaded_meta.items():
+            spec = self._loaded_specs.get(pid)
+            p_meta = (spec.manifest.get("plugin") or {}) if spec else {}
+            p_name = str(p_meta.get("name") or pid)
+            for prov in meta.get("providers", []):
+                out.append(
+                    {
+                        "plugin_id": pid,
+                        "plugin_name": p_name,
+                        **prov,
+                    }
+                )
+        return out
+
+    def list_custom_protocols(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for pid, meta in self._loaded_meta.items():
+            spec = self._loaded_specs.get(pid)
+            p_meta = (spec.manifest.get("plugin") or {}) if spec else {}
+            p_name = str(p_meta.get("name") or pid)
+            for proto in meta.get("protocols", []):
+                out.append(
+                    {
+                        "plugin_id": pid,
+                        "plugin_name": p_name,
+                        **proto,
+                    }
+                )
+        return out
+
+    def get_provider_meta(self, provider_id: str) -> dict[str, Any] | None:
+        target = (provider_id or "").strip().lower()
+        for item in self.list_providers():
+            if str(item.get("provider_id") or "").strip().lower() == target:
+                return item
+        return None
+
+    def get_protocol_meta(self, protocol_id: str) -> dict[str, Any] | None:
+        target = (protocol_id or "").strip().lower()
+        if not target:
+            return None
+        for item in self.list_custom_protocols():
+            if str(item.get("protocol_id") or "").strip().lower() == target:
+                return item
+        # Also allow custom_transport provider registered without register_wire_format if protocol_id matches
+        for item in self.list_providers():
+            if (
+                str(item.get("mode") or "") == "custom_transport"
+                and str(item.get("protocol_id") or "").strip().lower() == target
+            ):
+                return item
+        return None
 
     def resolve_rpc_plugin(self, method: str) -> str | None:
         return self._rpc_owner.get(method)

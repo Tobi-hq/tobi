@@ -31,6 +31,10 @@ plugins.capSandbox: 沙箱
 plugins.capFrontend: 前端 UI
 plugins.capThemes: 主题
 plugins.capSkills: 技能
+plugins.capProviders: 模型提供商
+plugins.providerWireBadge: 协议格式
+plugins.providerNoMessagesTag: 仅处理认证（不接触对话正文）
+plugins.manageProviderModels: 登录 / 管理模型
 plugins.loadingMarketplace: 正在加载插件市场目录…
 plugins.noSourcesTitle: 尚未配置插件市场源
 plugins.noMatchTitle: 未找到匹配的插件
@@ -112,6 +116,7 @@ plugins.uninstallFailed: 卸载失败：{error}
 plugins.detailFailed: 获取插件详情失败：{error}
 plugins.uninstallTitle: 卸载插件
 plugins.uninstallConfirm: 确定卸载「{name}」吗？现有会话在关闭前仍保留其已冻结的工具集。
+plugins.uninstallConfirmWithProviders: 确定卸载「{name}」吗？卸载将一并清除该插件托管的 OAuth 凭证并停用其模型提供商（不影响历史对话）。
 plugins.trust.official: 官方
 plugins.trust.verified: 已认证
 plugins.trust.community: 社区
@@ -126,6 +131,7 @@ plugins.perm.spawn: 启动本地子进程 (spawn_subprocesses)
 plugins.perm.sandboxExec: 在沙箱中执行命令 (sandbox_exec)
 plugins.perm.rpcRead: 读取会话元数据 (rpc_read_thread)
 plugins.perm.rpcWrite: 修改会话状态 (rpc_write_thread)
+plugins.perm.providerRegister: 注册自定义模型提供商及登录流程 (provider_register)
 plugins.perm.kernel: 在内核进程内运行 (kernel_in_process)
 plugins.detail.updateTo: 更新至 v{version}
 plugins.detail.tabOverview: 概览
@@ -135,6 +141,9 @@ plugins.detail.about: 简介
 plugins.detail.noDescription: 暂无说明。
 plugins.detail.capabilities: 声明能力
 plugins.detail.registeredTools: 注册的工具
+plugins.detail.registeredProviders: 注册的模型提供商
+plugins.detail.providerAuthCardTitle: 模型提供商授权与模型目录
+plugins.detail.providerAuthCardDesc: 前往「设置 › 模型供应商」完成 OAuth / 设备码登录、测试连接或切换默认模型。
 plugins.detail.declaredPermissions: 声明的权限
 plugins.detail.noElevatedPermissions: 该插件未请求文件系统、网络、子进程或内核级高危权限。
 plugins.detail.metaTitle: 详细信息
@@ -173,6 +182,7 @@ plugins.installModal.inspect: 检查清单
 plugins.installModal.inspecting: 正在读取插件清单与权限…
 plugins.installModal.copyDest: 安装时将自动复制到 {path}
 plugins.installModal.secretsDeclared: "声明的密钥项：{keys}"
+plugins.installModal.providersDeclared: 注册的模型提供商与协议格式
 plugins.installModal.kernelWarning: 内核层（Kernel Tier）插件将直接运行在 tobi-app-server 进程内部，而不是隔离的 tobi-plugin-host 子进程。
 plugins.installModal.permChanges: 权限变更 ({prev} → {next})
 plugins.installModal.permRequested: 请求的权限
@@ -185,6 +195,7 @@ plugins.installedModal.title: 已安装 {id}
 plugins.installedModal.versionLine: 已安装版本 v{version}
 plugins.installedModal.frozenLine: 将在新建会话后生效（当前会话冻结工具集保持不变）
 plugins.installedModal.configureBtn: 配置设置与密钥
+plugins.installedModal.configureProviderBtn: 立即前往登录配置 →
 plugins.installedModal.done: 完成
 plugins.sourcesModal.title: 插件市场源
 plugins.sourcesModal.subtitle: 浅克隆至 ~/.tobi/marketplaces/ 的联邦 Git 索引仓库

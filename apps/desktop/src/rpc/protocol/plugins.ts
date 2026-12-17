@@ -1,6 +1,11 @@
 import type {
   SandboxPolicy,
 } from './core';
+import type {
+  ProviderAuthMode,
+  ProviderAuthState,
+  ProviderMode,
+} from './commands_providers';
 
 // ---------------------------------------------------------------------------
 // Plugins, Marketplace, Declarative UI, Sandboxed WebView & Sandbox Backends
@@ -9,7 +14,26 @@ import type {
 
 export type PluginTier = 'stable' | 'kernel';
 export type PluginTrustTier = 'official' | 'verified' | 'community' | 'local' | 'unverified';
-export type PluginCapability = 'backend' | 'sandbox' | 'frontend' | 'skills' | 'themes';
+export type PluginCapability = 'backend' | 'sandbox' | 'frontend' | 'skills' | 'themes' | 'providers';
+
+export interface PluginProviderSpec {
+  entry?: string;
+  provider_id?: string;
+  label?: string;
+  mode?: ProviderMode;
+  protocol?: string;
+  protocol_id?: string | null;
+  protocol_label?: string;
+  register_wire_format?: boolean;
+  billing_mode?: string;
+  profile?: string;
+  auth_modes?: ProviderAuthMode[];
+  default_model?: string;
+  default_api_base?: string;
+  requires_api_key?: boolean;
+  docs_url?: string;
+  supports_model_discovery?: boolean;
+}
 
 export interface PluginPermissions {
   fs_read?: boolean;
@@ -21,6 +45,7 @@ export interface PluginPermissions {
   rpc_write_thread?: boolean;
   kernel_in_process?: boolean;
   theme_override?: boolean;
+  provider_register?: boolean;
   [key: string]: unknown;
 }
 
@@ -79,7 +104,8 @@ export interface MarketplacePluginSummary {
   installed?: boolean;
   installed_version?: string | null;
   permissions?: PluginPermissions;
-  icon?: string;
+  providers?: PluginProviderSpec[];
+  icon?: string | null;
 }
 
 export interface MarketplaceVersionMeta {
@@ -116,12 +142,14 @@ export interface MarketplacePluginDetail {
   tags?: string[];
   homepage?: string;
   repository?: string;
+  icon?: string | null;
   latest: string;
   version?: string;
   versions?: Record<string, MarketplaceVersionMeta>;
   source_alias?: string;
   permissions: PluginPermissions;
   permission_diff?: PermissionDiff | null;
+  providers?: PluginProviderSpec[];
   settings?: Record<string, PluginSettingSchema>;
   secrets?: Record<string, PluginSecretSchema>;
   installed?: boolean;
@@ -136,6 +164,7 @@ export interface PluginInspectResult {
   summary: string;
   description?: string;
   license?: string;
+  icon?: string | null;
   tier: PluginTier;
   plugin_api: string;
   trust_tier: PluginTrustTier;
@@ -144,6 +173,7 @@ export interface PluginInspectResult {
   permission_diff?: PermissionDiff | null;
   tools: string[];
   commands: string[];
+  providers?: PluginProviderSpec[];
   secrets: Record<string, PluginSecretSchema>;
   install_target_path: string;
 }
@@ -176,6 +206,7 @@ export interface InstalledPluginInfo {
   summary?: string;
   description?: string;
   homepage?: string;
+  icon?: string | null;
   requires_new_thread?: boolean;
   permissions?: PluginPermissions;
   settings_schema?: Record<string, PluginSettingSchema>;
@@ -184,6 +215,8 @@ export interface InstalledPluginInfo {
   tools?: string[];
   commands?: string[];
   rpc_namespace?: string | null;
+  providers?: PluginProviderSpec[];
+  provider_auth_states?: Record<string, ProviderAuthState>;
 }
 
 export type PluginUiShortSlot =

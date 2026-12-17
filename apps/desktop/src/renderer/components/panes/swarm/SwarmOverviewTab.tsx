@@ -4,7 +4,7 @@
  */
 import { memo, useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { Icon, Tag, cx } from '../../ui';
+import { Icon, ScrollArea, Tag, cx } from '../../ui';
 import { taskStatusTone } from '../ShellTaskCard';
 import { SwarmAvatar } from './SwarmAvatar';
 import { normalizePreviewText, type SwarmMemberNode } from './swarmModel';
@@ -52,7 +52,12 @@ export const SwarmOverviewTab = memo(function SwarmOverviewTab({
   }, [workers]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-rel-section overflow-y-auto px-inset-md py-inset-md">
+    <ScrollArea
+      axis="y"
+      noEndClearance
+      className="flex min-h-0 flex-1 flex-col"
+      viewportClassName="flex min-h-0 flex-1 flex-col gap-rel-section px-inset-md py-inset-md"
+    >
       {workers.length > 0 && (
         <div className="overflow-hidden rounded-xl border border-hairline bg-surface-container-low/40">
           <button
@@ -223,6 +228,6 @@ export const SwarmOverviewTab = memo(function SwarmOverviewTab({
           })}
         </div>
       </section>
-    </div>
+    </ScrollArea>
   );
 });

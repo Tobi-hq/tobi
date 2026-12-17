@@ -11,7 +11,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n } from '../../i18n';
-import { Button, TobiLogoMark, WindowControls, cx, isMacDesktop } from '../ui';
+import { Button, ScrollArea, TobiLogoMark, WindowControls, cx, isMacDesktop } from '../ui';
 import {
   OpenProjectStep,
   ProviderSetupStep,
@@ -160,8 +160,13 @@ export const OnboardingFlow = memo(function OnboardingFlow({
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex min-h-full flex-col items-center justify-center px-gutter-lg py-gutter-lg">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="min-h-0 flex-1"
+      >
+        <main className="flex min-h-full flex-col items-center justify-center px-gutter-lg py-gutter-lg">
           {step === 1 && <WelcomeThemeStep theme={theme} onThemeChange={onThemeChange} />}
           {step === 2 && <ProviderSetupStep client={client} />}
           {step === 3 && (
@@ -184,8 +189,8 @@ export const OnboardingFlow = memo(function OnboardingFlow({
               onSelectProject={setSelectedProject}
             />
           )}
-        </div>
-      </main>
+        </main>
+      </ScrollArea>
 
       <footer className="shrink-0 border-t border-hairline bg-surface-container-lowest px-gutter-xl py-gutter-md">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-between">

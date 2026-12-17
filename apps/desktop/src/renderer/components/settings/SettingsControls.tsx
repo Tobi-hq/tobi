@@ -14,7 +14,7 @@ import type { SettingDef, SettingValue } from './model';
 // Constants & Pure Helpers
 // ---------------------------------------------------------------------------
 
-const ROLE_MODEL_KEYS = new Set(['models.default', 'models.subagent']);
+const ROLE_MODEL_KEYS = new Set(['models.default', 'models.subagent', 'models.approver']);
 
 function parseRoleModelValue(raw: SettingValue | undefined): { provider: string; model: string } {
   const s = typeof raw === 'string' ? raw.trim() : '';

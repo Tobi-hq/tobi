@@ -100,16 +100,33 @@ class KernelTurnsMixin:
             raise invalid_params("prompt must be a string")
         raw_display = params.get("display_prompt")
         visible_prompt = raw_display if isinstance(raw_display, str) else prompt
-        if "plan_mode" in params and params["plan_mode"] is not None:
-            want_plan = bool(params["plan_mode"])
-            if want_plan != st.plan_mode:
-                st.plan_mode = want_plan
-                self.store.update_thread(st.thread_id, plan_mode=st.plan_mode)
-                self._emit(
-                    st.thread_id,
-                    "thread.configured",
-                    {"thread_id": st.thread_id, "settings": {"plan_mode": st.plan_mode}},
-                )
+        has_pm = "plan_mode" in params and params["plan_mode"] is not None
+        has_gm = "goal_mode" in params and params["goal_mode"] is not None
+        mode_updates: dict[str, bool] = {}
+        if has_pm and bool(params["plan_mode"]):
+            if not st.plan_mode or st.goal_mode:
+                st.plan_mode = True
+                st.goal_mode = False
+                mode_updates = {"plan_mode": True, "goal_mode": False}
+        elif has_gm and bool(params["goal_mode"]):
+            if not st.goal_mode or st.plan_mode:
+                st.goal_mode = True
+                st.plan_mode = False
+                mode_updates = {"goal_mode": True, "plan_mode": False}
+        else:
+            if has_pm and st.plan_mode:
+                st.plan_mode = False
+                mode_updates["plan_mode"] = False
+            if has_gm and st.goal_mode:
+                st.goal_mode = False
+                mode_updates["goal_mode"] = False
+        if mode_updates:
+            self.store.update_thread(st.thread_id, **mode_updates)
+            self._emit(
+                st.thread_id,
+                "thread.configured",
+                {"thread_id": st.thread_id, "settings": mode_updates},
+            )
         raw_attachments = params.get("attachments")
         resolved_attachments: list[dict[str, Any]] = []
         image_blocks: list[dict[str, Any]] = []
@@ -136,6 +153,11 @@ class KernelTurnsMixin:
                 "</system_reminder>"
             )
             llm_prompt = f"{llm_prompt}{plan_reminder}"
+        elif st.goal_mode:
+            from ..prompts import load_prompt
+
+            goal_reminder = f"\n\n<system_reminder>\n{load_prompt('goal_mode')}\n</system_reminder>"
+            llm_prompt = f"{llm_prompt}{goal_reminder}"
         if not st.title and visible_prompt.strip():
             clean_title = " ".join(visible_prompt.strip().split())
             auto_title = clean_title[:57] + "…" if len(clean_title) > 60 else clean_title
@@ -384,17 +406,19 @@ class KernelTurnsMixin:
         turn_final_error: str | None = None
         try:
             if self.agent_runner is None:
-                from ..providers import make_transport, resolve_provider_config
                 from ..runtime import AgentLoop
 
-                cfg = resolve_provider_config(
+                resolved = await self.resolve_provider_and_transport(
                     model=st.model,
                     protocol=st.provider_protocol,
                     provider=st.provider,
                     workspace_root=st.workspace_root,
+                    thread_id=st.thread_id,
+                    cache_key=st.thread_id,
                 )
-                if cfg is not None:
-                    loop = AgentLoop(kernel=self, transport=make_transport(cfg), model=cfg.model)
+                if resolved is not None:
+                    cfg, transport = resolved
+                    loop = AgentLoop(kernel=self, transport=transport, model=cfg.model)
                     await loop.run_turn(
                         st,
                         turn_id,
@@ -669,7 +693,13 @@ class KernelTurnsMixin:
             if not plan_ok:
                 from ..tools.core import ToolResult
 
-                return ToolResult(ok=False, error=plan_reason, exit_code=126, tool_name=name)
+                return ToolResult(
+                    ok=False,
+                    output=f"[Security / Plan Mode Blocked] {plan_reason}",
+                    error=plan_reason,
+                    exit_code=126,
+                    tool_name=name,
+                )
         # Approval gate (approval_policy aware) — structural decision.
         need_approval, reason = self._needs_approval(st, name, args)
         if need_approval:
@@ -677,7 +707,18 @@ class KernelTurnsMixin:
             if decision == "deny":
                 from ..tools.core import ToolResult
 
-                return ToolResult(ok=False, error="denied by user", exit_code=126, tool_name=name)
+                reason_hint = reason or "approval required"
+                return ToolResult(
+                    ok=False,
+                    output=(
+                        f"[Security / Approval Denied] The user denied executing `{name}` "
+                        f"(reason: {reason_hint}). Do NOT repeat the exact same denied action; "
+                        "choose another approach or ask the user how to proceed."
+                    ),
+                    error="denied by user",
+                    exit_code=126,
+                    tool_name=name,
+                )
             if decision == "allow_thread":
                 st.allow_thread_tools.add(name)
         return await st.registry.dispatch(name, args, thread=st, turn=turn_id)
@@ -788,8 +829,48 @@ class KernelTurnsMixin:
     async def _request_approval(
         self, st: ThreadState, turn_id: str, name: str, args: dict[str, Any], reason: str
     ) -> str:
-        approval_id = _uid("apr")
         preview = self._format_approval_preview(args)
+        llm_fields: dict[str, Any] = {}
+        if (
+            getattr(st, "llm_auto_approve", False)
+            and normalize_approval_policy(st.approval_policy) == "on-request"
+        ):
+            from .llm_approver import evaluate_llm_approval
+
+            verdict = await evaluate_llm_approval(
+                st,
+                name=name,
+                args=args,
+                reason=reason,
+                command_preview=preview,
+                approver_override=getattr(self, "_llm_approver_override", None),
+                kernel=self,
+            )
+            if verdict is not None:
+                if verdict.decision == "allow":
+                    self._emit(
+                        st.thread_id,
+                        "approval.auto_approved",
+                        {
+                            "thread_id": st.thread_id,
+                            "turn_id": turn_id,
+                            "step": st.turn_index,
+                            "tool_name": name,
+                            "command_preview": preview,
+                            "llm_summary": verdict.summary,
+                            "llm_risk_reason": verdict.risk_reason,
+                            "llm_model": verdict.model,
+                        },
+                    )
+                    return "allow_once"
+                llm_fields = {
+                    "llm_verdict": verdict.decision,
+                    "llm_summary": verdict.summary,
+                    "llm_risk_reason": verdict.risk_reason,
+                    "llm_model": verdict.model,
+                }
+
+        approval_id = _uid("apr")
         suggested_prefix: str | None = None
         if name == "shell":
             cmd = str((args or {}).get("command") or "")
@@ -809,6 +890,7 @@ class KernelTurnsMixin:
                 "command_preview": preview,
                 "suggested_prefix": suggested_prefix,
                 "affected_paths": [],
+                **llm_fields,
                 "created_at": _iso_now(),
             }
         )
@@ -951,12 +1033,16 @@ class KernelTurnsMixin:
         st = thread if thread is not None else self._require_thread(thread_id)
         was_active = bool(st.plan_mode)
         st.plan_mode = True
+        st.goal_mode = False
         if st.thread_id in self.threads:
-            self.store.update_thread(st.thread_id, plan_mode=True)
+            self.store.update_thread(st.thread_id, plan_mode=True, goal_mode=False)
             self._emit(
                 st.thread_id,
                 "thread.configured",
-                {"thread_id": st.thread_id, "settings": {"plan_mode": True}},
+                {
+                    "thread_id": st.thread_id,
+                    "settings": {"plan_mode": True, "goal_mode": False},
+                },
             )
             self._emit(
                 st.thread_id,
@@ -1312,6 +1398,8 @@ class KernelTurnsMixin:
             "active_turn_id": st.active_turn_id,
             "pending_approvals": self.store.list_pending_approvals(st.thread_id),
             "plan_mode": st.plan_mode,
+            "goal_mode": bool(getattr(st, "goal_mode", False)),
+            "llm_auto_approve": bool(getattr(st, "llm_auto_approve", False)),
             "reasoning_effort": st.reasoning_effort,
             "plan_goal": st.plan_goal,
             "plan_steps": list(st.plan_steps),
@@ -1387,6 +1475,8 @@ class KernelTurnsMixin:
             allowed_tools=allowed_tools,
             reasoning_effort=row.get("reasoning_effort"),
             plan_mode=bool(row.get("plan_mode", False)),
+            goal_mode=bool(row.get("goal_mode", False)),
+            llm_auto_approve=bool(row.get("llm_auto_approve", False)),
         )
         # Replay persisted turn.started events (which carry prompt & step) or
         # fall back to store.list_turns() to rebuild the fold ledger, and

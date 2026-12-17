@@ -16,3 +16,4 @@ export * from './useDelayedFlag';
 export * from './useOptimisticAction';
 export * from './FeedbackProvider';
 export { NotificationBell } from './NotificationCenter';
+export * from './scroll';

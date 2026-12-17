@@ -188,6 +188,8 @@ class KernelThreadContinuationMixin:
             resolver=self.pricing_resolver, model=parent.model, billing_mode=parent.billing_mode
         )
         from ..providers import make_transport, resolve_provider_config
+        from ..providers.plugin_bridge import DeferredPluginTransport
+        from ..providers.store import _VALID_PROTOCOLS
         from ..runtime import make_summarize_fn
 
         prov_cfg = resolve_provider_config(
@@ -196,17 +198,60 @@ class KernelThreadContinuationMixin:
             provider=parent.provider,
             workspace_root=target_workspace,
         )
-        summarize_fn = (
-            make_summarize_fn(
+        plugin_mgr = getattr(self, "provider_plugins", None)
+        is_plugin_owned = bool(
+            plugin_mgr is not None
+            and prov_cfg is not None
+            and (
+                prov_cfg.protocol not in _VALID_PROTOCOLS
+                or (
+                    prov_cfg.provider
+                    and self.plugin_host.get_provider_meta(prov_cfg.provider) is not None
+                )
+            )
+        )
+        if is_plugin_owned and plugin_mgr is not None:
+            summarize_fn = make_summarize_fn(
+                transport=DeferredPluginTransport(
+                    plugin_mgr,
+                    model=parent.model,
+                    protocol=parent.provider_protocol,
+                    provider=parent.provider,
+                    workspace_root=target_workspace,
+                    thread_id=new_id,
+                ),
+                model=(prov_cfg.model if prov_cfg is not None else parent.model),
+                system_prompt=static_prefix,
+                tools=registry.schema(),
+                cache_key=new_id,
+            )
+        elif prov_cfg is not None:
+            summarize_fn = make_summarize_fn(
                 transport=make_transport(prov_cfg),
                 model=prov_cfg.model,
                 system_prompt=static_prefix,
                 tools=registry.schema(),
                 cache_key=new_id,
             )
-            if prov_cfg is not None
-            else None
-        )
+        elif plugin_mgr is not None and plugin_mgr.has_configured_provider_plugins(
+            target_workspace
+        ):
+            summarize_fn = make_summarize_fn(
+                transport=DeferredPluginTransport(
+                    plugin_mgr,
+                    model=parent.model,
+                    protocol=parent.provider_protocol,
+                    provider=parent.provider,
+                    workspace_root=target_workspace,
+                    thread_id=new_id,
+                ),
+                model=parent.model,
+                system_prompt=static_prefix,
+                tools=registry.schema(),
+                cache_key=new_id,
+            )
+        else:
+            summarize_fn = None
         engine = CompactContextEngine(
             config=self._config_for(
                 parent.profile_name,

@@ -4,7 +4,7 @@
  */
 import type { BackgroundTaskRecord } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, Icon, Tag, cx } from '../ui';
+import { Button, Icon, ScrollArea, Tag, cx } from '../ui';
 
 /** Resolve semantic Tag tone for a task or subagent status string. */
 export function taskStatusTone(status: string): 'add' | 'del' | 'neutral' {
@@ -120,9 +120,17 @@ export function ShellTaskCard({
               {t('tasks.refresh')}
             </Button>
           </div>
-          <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-md border border-hairline bg-surface-container-lowest p-2 font-code text-code-sm text-on-surface selectable">
-            {logsText || tk.tail_preview || t('tasks.noLogsYet')}
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="rounded-md border border-hairline bg-surface-container-lowest"
+            viewportClassName="max-h-52 p-2"
+          >
+            <pre className="whitespace-pre-wrap break-words font-code text-code-sm text-on-surface selectable">
+              {logsText || tk.tail_preview || t('tasks.noLogsYet')}
+            </pre>
+          </ScrollArea>
           {isRunning && (
             <div className="flex items-center gap-1">
               <input

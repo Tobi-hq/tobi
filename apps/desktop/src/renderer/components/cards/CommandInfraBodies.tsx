@@ -6,7 +6,7 @@
 import type { CommandExecuteResult } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { parseKvTokens } from '../commandCardHelpers';
-import { Delta, Tag } from '../ui';
+import { Delta, ScrollArea, Tag } from '../ui';
 
 /** Visual `/hooks` middleware registry list. */
 export function HooksBody({ data }: { data?: CommandExecuteResult }) {
@@ -153,9 +153,17 @@ export function ArchiveBody({
             </Tag>
           )}
         </div>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-hairline bg-surface-container-low p-2 font-code text-code-sm text-on-surface selectable">
-          {st.content || text}
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="rounded-md border border-hairline bg-surface-container-low"
+          viewportClassName="max-h-72 p-2"
+        >
+          <pre className="whitespace-pre-wrap break-words font-code text-code-sm text-on-surface selectable">
+            {st.content || text}
+          </pre>
+        </ScrollArea>
       </div>
     );
   }

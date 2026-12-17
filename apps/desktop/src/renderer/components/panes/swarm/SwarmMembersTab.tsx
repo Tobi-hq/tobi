@@ -6,7 +6,7 @@
 import { memo, useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { Markdown } from '../../stream/MarkdownView';
-import { Button, EmptyState, Icon, cx } from '../../ui';
+import { Button, EmptyState, Icon, ScrollArea, cx } from '../../ui';
 import { SwarmAvatar } from './SwarmAvatar';
 import type { SwarmMemberNode } from './swarmModel';
 
@@ -91,7 +91,12 @@ export const SwarmMembersTab = memo(function SwarmMembersTab({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-rel-sibling overflow-y-auto px-inset-md py-inset-sm">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="flex min-h-0 flex-1 flex-col gap-rel-sibling px-inset-md py-inset-sm"
+      >
         {filtered.length === 0 ? (
           <EmptyState
             icon="person_search"
@@ -286,7 +291,13 @@ export const SwarmMembersTab = memo(function SwarmMembersTab({
                           </div>
 
                           {resultExpanded && hasResult && (
-                            <div className="ml-11 max-h-56 overflow-auto rounded-lg border border-hairline bg-surface-container-low/60 p-inset-sm text-body-sm text-on-surface selectable [overflow-wrap:anywhere]">
+                            <ScrollArea
+                              axis="both"
+                              variant="compact"
+                              noEndClearance
+                              className="ml-11 rounded-lg border border-hairline bg-surface-container-low/60"
+                              viewportClassName="max-h-56 p-inset-sm text-body-sm text-on-surface selectable [overflow-wrap:anywhere]"
+                            >
                               {m.error ? (
                                 <pre className="whitespace-pre-wrap break-words font-code text-code-sm text-diff-del">
                                   {`[error] ${m.error}`}
@@ -294,7 +305,7 @@ export const SwarmMembersTab = memo(function SwarmMembersTab({
                               ) : (
                                 <Markdown text={m.resultText || ''} />
                               )}
-                            </div>
+                            </ScrollArea>
                           )}
 
                           {replyOpen && m.runId && onSendFollowUp && (
@@ -338,7 +349,7 @@ export const SwarmMembersTab = memo(function SwarmMembersTab({
             )}
           </>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 });

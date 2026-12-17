@@ -978,20 +978,21 @@ class SubagentManager:
                     run.result_text = asst_txt or "\n".join(outputs) or "(completed)"
                 return
 
-            from ..providers import make_transport, resolve_provider_config
-
-            cfg = resolve_provider_config(
+            resolved = await self.kernel.resolve_provider_and_transport(
                 model=child_st.model,
                 protocol=child_st.provider_protocol,
                 provider=child_st.provider,
                 workspace_root=child_st.workspace_root,
+                thread_id=child_st.thread_id,
+                cache_key=child_st.thread_id,
             )
-            if cfg is not None:
+            if resolved is not None:
                 from .agent_loop import AgentLoop
 
+                cfg, transport = resolved
                 loop = AgentLoop(
                     kernel=self.kernel,
-                    transport=make_transport(cfg),
+                    transport=transport,
                     model=cfg.model,
                     max_steps=max_steps,
                     max_tokens=max_tokens,

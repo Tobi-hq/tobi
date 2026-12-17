@@ -13,6 +13,7 @@ import {
   ConfirmDialog,
   Icon,
   IconButton,
+  ScrollArea,
   Segmented,
   WindowControls,
   useDismiss,
@@ -26,7 +27,7 @@ import { PluginDetail } from './PluginDetailPanel';
 import { InstallPermissionModal, MarketplaceSourcesModal } from './PluginModals';
 import { AddPluginPopoverMenu, InstallCompletedModal } from './PluginsViewModals';
 import { pluginDisplayId, type View } from './pluginsHelpers';
-import { usePluginsState } from './usePluginsState';
+import { usePluginsState, type PluginsInitialFocus } from './usePluginsState';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -36,10 +37,11 @@ export interface PluginsViewProps {
   client: TobiRpcClient;
   threadId?: string | null;
   workspaceRoot?: string | null;
-  initialFocus?: { tab?: 'marketplace' | 'installed'; section?: 'mcp'; nonce: number } | null;
+  initialFocus?: PluginsInitialFocus | null;
   ttlExpired?: boolean;
   railControls?: ReactNode;
   onPluginsChanged?: () => void;
+  onOpenProviderSettings?: (providerId: string) => void;
   onSelectThread?: (
     threadId: string,
     archiveParentId?: string | null,
@@ -59,6 +61,7 @@ export const PluginsView = memo(function PluginsView({
   ttlExpired = false,
   railControls,
   onPluginsChanged,
+  onOpenProviderSettings,
   onSelectThread,
 }: PluginsViewProps) {
   const { t } = useI18n();
@@ -75,47 +78,51 @@ export const PluginsView = memo(function PluginsView({
     onSelectThread,
   });
 
-  if (state.detailPlugin) {
-    const id = state.detailPlugin.id;
-    const matchedInstalled = state.detailInstalled ?? state.installedById.get(id) ?? null;
-    const settingsView = state.settingsUiViews.find((v) => v.plugin_id === id) ?? null;
-    return (
-      <PluginDetail
-        client={client}
-        detail={state.detailPlugin}
-        installed={matchedInstalled}
-        settingsUiView={settingsView}
-        tab={state.detailTab}
-        onTab={state.setDetailTab}
-        onBack={() => {
-          state.setDetailPlugin(null);
-          state.setDetailInstalled(null);
-        }}
-        railControls={railControls}
-        onInstall={() => {
-          state.setInstallTarget({
-            mode: 'marketplace',
-            plugin_id: state.detailPlugin!.id,
-            source: state.detailPlugin!.source_alias,
-            version: state.detailPlugin!.latest,
-            detail: state.detailPlugin,
-          });
-        }}
-        onToggleEnabled={() =>
-          matchedInstalled && void state.handleToggleEnabled(matchedInstalled)
-        }
-        onUninstall={() => matchedInstalled && state.setPendingUninstall(matchedInstalled)}
-        onConfigured={async () => {
-          state.setRequiresNewThread(true);
-          await state.refreshInstalled();
-          onPluginsChanged?.();
-        }}
-      />
-    );
-  }
-
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-surface-container-lowest">
+    <>
+      {state.detailPlugin ? (
+        (() => {
+          const detail = state.detailPlugin;
+          const id = detail.id;
+          const matchedInstalled = state.installedById.get(id) ?? state.detailInstalled ?? null;
+          const settingsView = state.settingsUiViews.find((v) => v.plugin_id === id) ?? null;
+          return (
+            <PluginDetail
+              client={client}
+              detail={detail}
+              installed={matchedInstalled}
+              settingsUiView={settingsView}
+              tab={state.detailTab}
+              onTab={state.setDetailTab}
+              onBack={() => {
+                state.setDetailPlugin(null);
+                state.setDetailInstalled(null);
+              }}
+              railControls={railControls}
+              onInstall={() => {
+                state.setInstallTarget({
+                  mode: 'marketplace',
+                  plugin_id: detail.id,
+                  source: detail.source_alias,
+                  version: detail.latest,
+                  detail,
+                });
+              }}
+              onToggleEnabled={() =>
+                matchedInstalled && void state.handleToggleEnabled(matchedInstalled)
+              }
+              onUninstall={() => matchedInstalled && state.setPendingUninstall(matchedInstalled)}
+              onConfigured={async () => {
+                state.setRequiresNewThread(true);
+                await state.refreshInstalled();
+                onPluginsChanged?.();
+              }}
+              onOpenProviderSettings={onOpenProviderSettings}
+            />
+          );
+        })()
+      ) : (
+        <main className="flex min-w-0 flex-1 flex-col bg-surface-container-lowest">
       <header className="app-drag flex h-12 shrink-0 items-center justify-between gap-gutter-md border-b border-hairline px-gutter-md">
         <div className="flex items-center gap-gutter-xs">
           {railControls}
@@ -124,7 +131,12 @@ export const PluginsView = memo(function PluginsView({
         <WindowControls />
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-scroll">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="min-h-0 flex-1"
+      >
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-gutter-lg px-gutter-xl py-gutter-lg">
           <div className="flex items-start justify-between gap-gutter-md">
             <div className="flex min-w-0 flex-1 flex-col gap-gutter-2xs">
@@ -262,6 +274,7 @@ export const PluginsView = memo(function PluginsView({
                 setView={state.setView}
                 setInstallTarget={state.setInstallTarget}
                 openInstalledDetail={state.openInstalledDetail}
+                onOpenProviderSettings={onOpenProviderSettings}
                 setPendingUninstall={state.setPendingUninstall}
                 handleToggleEnabled={state.handleToggleEnabled}
                 mcpSectionRef={state.mcpSectionRef}
@@ -280,7 +293,9 @@ export const PluginsView = memo(function PluginsView({
             </div>
           )}
         </div>
-      </div>
+      </ScrollArea>
+    </main>
+      )}
 
       <InstallPermissionModal
         client={client}
@@ -289,7 +304,13 @@ export const PluginsView = memo(function PluginsView({
         onInstalled={async (result) => {
           state.setInstallTarget(null);
           state.setRequiresNewThread(result.requires_new_thread);
-          state.setInstallDone({ plugin_id: result.plugin_id, version: result.version });
+          const firstProvId =
+            result.providers?.find((p) => Boolean(p.provider_id))?.provider_id ?? null;
+          state.setInstallDone({
+            plugin_id: result.plugin_id,
+            version: result.version,
+            first_provider_id: firstProvId,
+          });
           await state.refreshInstalled();
           if (state.view === 'marketplace') await state.refreshMarketplace();
           onPluginsChanged?.();
@@ -304,6 +325,7 @@ export const PluginsView = memo(function PluginsView({
           if (found) state.openInstalledDetail(found, 'configure');
           else state.setView('installed');
         }}
+        onConfigureProvider={onOpenProviderSettings}
       />
 
       <MarketplaceSourcesModal
@@ -319,9 +341,13 @@ export const PluginsView = memo(function PluginsView({
         title={t('plugins.uninstallTitle')}
         description={
           state.pendingUninstall
-            ? t('plugins.uninstallConfirm', {
-                name: state.pendingUninstall.name ?? pluginDisplayId(state.pendingUninstall),
-              })
+            ? state.pendingUninstall.providers && state.pendingUninstall.providers.length > 0
+              ? t('plugins.uninstallConfirmWithProviders', {
+                  name: state.pendingUninstall.name ?? pluginDisplayId(state.pendingUninstall),
+                })
+              : t('plugins.uninstallConfirm', {
+                  name: state.pendingUninstall.name ?? pluginDisplayId(state.pendingUninstall),
+                })
             : ''
         }
         confirmLabel={t('plugins.uninstall')}
@@ -382,6 +408,6 @@ export const PluginsView = memo(function PluginsView({
           if (state.pendingSkillRemove) void state.handleRemoveSkill(state.pendingSkillRemove);
         }}
       />
-    </main>
+    </>
   );
 });

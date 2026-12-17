@@ -19,6 +19,7 @@ description: Author, test, reload, and package Tobi Stable Tier plugins (`tobi-p
 | Automation event trigger | `[[capabilities.triggers]]` | `@app.trigger(event_type)` + `await ctx.host.emit_trigger(...)` |
 | Automation delivery sink | `[[capabilities.sinks]]` | `@app.sink(sink_id)` -> `SinkResult` |
 | Unified `@prefix:` mention provider | `[[capabilities.mentions]]` | `@app.mention_provider(prefix)` -> `MentionItem[]` / `MentionContent` |
+| Model Provider / Wire Format | `[[capabilities.providers]]` | `ProviderPlugin` (`resolve_request` for Tier A `native_adapter`; `stream_complete` for Tier B `custom_transport`) |
 | Bundled Agent Skill | `[capabilities.skills]` | `paths = ["skills/<name>/SKILL.md"]` |
 
 ---
@@ -32,6 +33,7 @@ description: Author, test, reload, and package Tobi Stable Tier plugins (`tobi-p
 - **Protected Core Slots:** NEVER target `core.*` (`core.approval_modal`, `core.permission_dialog`, `core.secrets_input`, `core.auth_prompt`) or another plugin's `ext.*` slot — rejected with `-32012 PLUGIN_PERMISSION_DENIED`.
 - **Keyed Slots:** `slot_mode = "keyed"` REQUIRES a non-empty `slot_key` (`-32602` otherwise).
 - **Allowlisted Secrets Only:** `tobi-plugin-host` scrubs `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AWS_*`, `GITHUB_TOKEN`. Declare secrets in `[secrets.*]` and read via `ctx.get_secret("KEY")`.
+- **Provider Plugin Rules (`[[capabilities.providers]]`):** Requires `[permissions].provider_register = true`. Keep Tier A `resolve_request` strictly metadata-only (Core never passes `messages`; reuse native transports so KV caches stay warm). Declare `protocol_id` when `mode = "custom_transport"` and `register_wire_format = true`. Never collide with built-in preset names (`openai`, `anthropic`, etc.) or built-in protocol IDs (`openai_responses`, `openai_chat`, `anthropic_messages`, `gemini`). Core owns `127.0.0.1` loopback HTTP callbacks and persists encrypted OAuth tokens isolated under `__oauth__:<provider>`.
 - **Honest Sandbox Capabilities:** Only list policies in `supported_policies` that the sandbox genuinely enforces; set `supports_network_isolation` / `supports_ro_git` to `true` only if enforced.
 - **Marketplace Pinning:** `index.json` `git` sources MUST include a full 40-char hex `commit` SHA; `wheel`/`tarball` MUST include a 64-char `sha256`. Branch tips without a commit SHA are rejected.
 - **Frozen Toolset & `/reload`:** `plugin.reload` / `/reload` reloads runtime plugins/themes/slots with zero KV-cache penalty; active threads keep their frozen toolset until `/reload --apply` (`thread.reload`), `/clear`, or a new thread.
@@ -46,6 +48,7 @@ id = "publisher/plugin-name"        # lowercase [a-z0-9-]+/[a-z0-9-]+
 name = "Human Readable Name"
 version = "0.1.0"                   # SemVer MAJOR.MINOR.PATCH
 description = "Concise summary."
+# icon = "assets/logo.svg"          # Optional logo: relative .svg/.png/.webp/.jpg/.gif/.ico (<=256 KiB), https://, data:image/...;base64,..., or Material icon name
 license = "Apache-2.0"
 tier = "stable"                     # "stable" (default) | "kernel"
 plugin_api = "1"
@@ -68,6 +71,7 @@ rpc_read_thread = false
 rpc_write_thread = false
 kernel_in_process = false
 theme_override = false
+provider_register = false
 ```
 
 ---
@@ -267,6 +271,49 @@ class PanelView:
 
 - **WebView (`window.postMessage`):** Emit `{ type: "tobi:ready" }` on load; listen for `tobi:theme`, `tobi:context`, `tobi:activity` (`agent_state`, `tool_kind`, `kv_hit_rate`, `ttl_expired`), `tobi:rpc:response`; send `tobi:rpc`, `tobi:notify`, `tobi:open_external` (`https://` only).
 - **Pure-Data Theme (`[[capabilities.themes]]`):** Point `file = "themes/my-theme.json"` with `{"name", "appearance": "light"|"dark", "tokens": {"--primary": "#...", ...}, "ansi": {...}, "syntax": {...}}`. Only 48 allowlisted `--*` tokens and safe CSS values (no `url(`, `expression(`, `javascript:`, `@import`, `;`, `{`, `}`).
+
+### Model Provider & Custom Wire Format (`[[capabilities.providers]]`)
+
+```python
+from tobi_plugin_sdk import (
+    AuthCompleteRequest,
+    AuthRefreshRequest,
+    AuthStartRequest,
+    AuthStartResult,
+    AuthTokens,
+    CustomTransportRequest,
+    CustomTransportResponse,
+    ProviderPlugin,
+    ProviderResolveRequest,
+    ResolvedProviderRequest,
+)
+
+
+class MyProvider(ProviderPlugin):
+    async def auth_start(self, req: AuthStartRequest) -> AuthStartResult:
+        return AuthStartResult(kind="oauth_pkce", auth_url="https://...", state="csrf")
+
+    async def auth_complete(self, req: AuthCompleteRequest) -> AuthTokens:
+        return AuthTokens(access_token="...", refresh_token="...", account_label="user@example.com")
+
+    async def auth_refresh(self, req: AuthRefreshRequest) -> AuthTokens:
+        return AuthTokens(access_token="new-...", refresh_token="new-ref")
+
+    # Tier A (native_adapter): metadata only (NO messages)
+    async def resolve_request(self, req: ProviderResolveRequest) -> ResolvedProviderRequest:
+        tok = req.tokens.access_token if req.tokens else ""
+        return ResolvedProviderRequest(
+            protocol="openai_responses",
+            api_base="https://api.example/v1",
+            headers={"Authorization": f"Bearer {tok}"},
+            protocol_options={"force_stream": True, "strip_body_keys": ["temperature"]},
+        )
+
+    # Tier B (custom_transport): implement stream_complete + register_wire_format=true
+    async def stream_complete(self, req: CustomTransportRequest) -> CustomTransportResponse:
+        await self.emit_text_delta(req.request_id, "Hi")
+        return CustomTransportResponse(text="Hi", prompt_tokens=10, completion_tokens=2)
+```
 
 ---
 

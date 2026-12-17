@@ -25,6 +25,10 @@ composer.tierFullHint: Unrestricted host & network access
 composer.isolationOsEnforced: OS Sandbox
 composer.isolationProcessApproval: Process Constrained + Approval Gate
 composer.isolationProcessApprovalHint: OS sandbox kernel enforcement unavailable; commands run with process-job constraint and approval gate
+composer.llmAutoApprove: AI auto-approval
+composer.llmAutoApproveHint: Classifier reviews gated commands
+composer.llmAutoApproveModelDefault: Current model
+composer.llmAutoApproveSandboxOnly: Active when Security Tier is Sandbox Auto
 composer.context: Context
 composer.send: Send
 composer.queueMessage: Add to queue
@@ -65,6 +69,13 @@ composer.effortMax: Max
 composer.planMode: Plan
 composer.planModeOnHint: Plan Mode ON (read-only planning until approved)
 composer.planModeOffHint: Enable Plan Mode (read-only planning before editing)
+composer.agentMode: Mode
+composer.modeNormal: Normal
+composer.modeNormalHint: Standard interactive coding assistant
+composer.modePlan: Plan
+composer.modePlanHint: Read-only analysis & plan approval before editing
+composer.modeGoal: Goal
+composer.modeGoalHint: Autonomous end-to-end execution until verified (/goal)
 composer.removeImage: Remove image {name}
 composer.imageTooLarge: "Image exceeds 10 MB limit: {name}"
 composer.imageUnsupported: "Unsupported image format: {name}"

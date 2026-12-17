@@ -44,6 +44,13 @@ def pytest_pyfunc_call(pyfuncitem):
 
 
 _ROOT = Path(__file__).resolve().parent
+# Prevent any git subprocess running under .pytest_work from walking upward into
+# the monorepo .git directory if a test creates a partial/broken .git folder.
+_existing_ceil = os.environ.get("GIT_CEILING_DIRECTORIES", "").strip()
+_ceil_parts = [p for p in _existing_ceil.split(os.pathsep) if p] if _existing_ceil else []
+if str(_ROOT) not in _ceil_parts:
+    _ceil_parts.append(str(_ROOT))
+os.environ["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(_ceil_parts)
 _TEMP_COUNTER = itertools.count()
 
 

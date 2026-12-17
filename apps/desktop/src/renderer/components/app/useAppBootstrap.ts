@@ -40,6 +40,8 @@ export interface UseAppBootstrapParams {
   setVimMode: Dispatch<SetStateAction<boolean>>;
   setSendShortcut: Dispatch<SetStateAction<'enter' | 'ctrl-enter'>>;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
+  setLlmAutoApprove: Dispatch<SetStateAction<boolean>>;
+  setApproverModelLabel: Dispatch<SetStateAction<string>>;
   setConnecting: Dispatch<SetStateAction<boolean>>;
   setTransportStatus: Dispatch<SetStateAction<TransportStatus>>;
   setBanner: Dispatch<SetStateAction<string | null>>;
@@ -75,6 +77,8 @@ export function useAppBootstrap({
   setVimMode,
   setSendShortcut,
   setTier,
+  setLlmAutoApprove,
+  setApproverModelLabel,
   setConnecting,
   setTransportStatus,
   setBanner,
@@ -103,7 +107,13 @@ export function useAppBootstrap({
       if (vals['ui.language'] !== undefined) setLocale(resolveLocaleFromSetting(vals['ui.language']));
       setVimMode(Boolean(vals['keyboard.vim']));
       setSendShortcut(vals['keyboard.send_shortcut'] === 'Ctrl + Enter' ? 'ctrl-enter' : 'enter');
-      if (!activeThreadIdRef.current) setTier(tierFromSetting(vals['security.default_tier']));
+      if (!activeThreadIdRef.current) {
+        setTier(tierFromSetting(vals['security.default_tier']));
+        setLlmAutoApprove(Boolean(vals['security.llm_auto_approve']));
+      }
+      const rawApprover =
+        typeof vals['models.approver'] === 'string' ? vals['models.approver'].trim() : '';
+      setApproverModelLabel(rawApprover && rawApprover !== 'Inherit default' ? rawApprover : '');
       const fontSize = Number(vals['ui.font_size'] ?? 14);
       if (Number.isFinite(fontSize) && fontSize >= 12 && fontSize <= 18) {
         document.documentElement.style.setProperty('--ui-font-size', `${fontSize}px`);
@@ -114,7 +124,16 @@ export function useAppBootstrap({
       const codeFont = typeof vals['ui.code_font'] === 'string' ? vals['ui.code_font'] : '';
       document.documentElement.style.setProperty('--ui-code-font', resolveCodeFontStack(codeFont));
     },
-    [activeThreadIdRef, setLocale, setSendShortcut, setTheme, setTier, setVimMode],
+    [
+      activeThreadIdRef,
+      setApproverModelLabel,
+      setLlmAutoApprove,
+      setLocale,
+      setSendShortcut,
+      setTheme,
+      setTier,
+      setVimMode,
+    ],
   );
 
   useEffect(() => {

@@ -7,7 +7,7 @@
 import { memo, useState, type ReactNode } from 'react';
 import type { CommandExecuteResult } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
-import { Icon, Tooltip, cx } from './ui';
+import { Icon, ScrollArea, Tooltip, cx } from './ui';
 import { TITLE_KEYS, canonicalCommandKey, iconForCommand } from './commandCardHelpers';
 import { ContextBody, CostBody, SegmentsList } from './cards/CommandContextCostBodies';
 import {
@@ -182,14 +182,16 @@ export const CommandResultCard = memo(function CommandResultCard({
       {showingVisual ? (
         <div className={cx(embedded ? 'pt-3' : 'p-3')}>{visualBody}</div>
       ) : (
-        <pre
-          className={cx(
-            'max-h-96 overflow-auto whitespace-pre-wrap break-words font-code text-code-sm text-on-surface selectable',
-            embedded ? 'pt-3' : 'px-3 py-2',
-          )}
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          viewportClassName={cx('max-h-96', embedded ? 'pt-3' : 'px-3 py-2')}
         >
-          {text}
-        </pre>
+          <pre className="whitespace-pre-wrap break-words font-code text-code-sm text-on-surface selectable">
+            {text}
+          </pre>
+        </ScrollArea>
       )}
     </div>
   );

@@ -9,7 +9,7 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n, type MsgKey } from '../../i18n';
 import { AnsiText } from '../ansi';
-import { Icon, Tooltip, cx } from '../ui';
+import { Icon, ScrollArea, Tooltip, cx } from '../ui';
 import {
   InlineUnifiedDiff,
   LineNumberedCode,
@@ -96,7 +96,7 @@ export const RunToolCard = memo(function RunToolCard({
   onCopyCmd: () => void;
 }) {
   const { t } = useI18n();
-  const outputRef = useRef<HTMLPreElement>(null);
+  const outputRef = useRef<HTMLDivElement>(null);
   const cwd = typeof args.cwd === 'string' && args.cwd ? args.cwd : null;
   const timeoutRaw = numOr(args.timeout_s) ?? numOr(args.timeout);
   const timeoutLabel =
@@ -178,14 +178,19 @@ export const RunToolCard = memo(function RunToolCard({
       )}
 
       {hasOutput ? (
-        <pre
-          ref={outputRef}
-          className="max-h-64 overflow-auto whitespace-pre-wrap p-3 font-code text-code-sm text-on-surface selectable"
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          viewportRef={outputRef}
+          viewportClassName="max-h-64 p-3"
         >
-          {stdout && (isStreaming && !/\x1b\[/.test(stdout) ? <LiveToolText text={stdout} /> : <AnsiText text={stdout} />)}
-          {stdout && stderr ? '\n' : null}
-          {stderr && (isStreaming && !/\x1b\[/.test(stderr) ? <LiveToolText text={stderr} className="text-diff-del" /> : <AnsiText text={stderr} className="text-diff-del" />)}
-        </pre>
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+            {stdout && (isStreaming && !/\x1b\[/.test(stdout) ? <LiveToolText text={stdout} /> : <AnsiText text={stdout} />)}
+            {stdout && stderr ? '\n' : null}
+            {stderr && (isStreaming && !/\x1b\[/.test(stderr) ? <LiveToolText text={stderr} className="text-diff-del" /> : <AnsiText text={stderr} className="text-diff-del" />)}
+          </pre>
+        </ScrollArea>
       ) : (
         (completed || cancelled || failed) && (
           <div className="px-3 py-2 font-body text-body-sm text-on-surface-variant">
@@ -255,15 +260,31 @@ export const EditToolCard = memo(function EditToolCard({
       ) : contentText !== null ? (
         <LineNumberedCode text={contentText} startLine={1} />
       ) : stdout ? (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-container-lowest p-3 font-code text-code-sm text-on-surface selectable">
-          <AnsiText text={stdout} />
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="rounded-lg border border-hairline bg-surface-container-lowest"
+          viewportClassName="max-h-64 p-3"
+        >
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+            <AnsiText text={stdout} />
+          </pre>
+        </ScrollArea>
       ) : null}
 
       {stderr && (
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-diff-del-bg p-3 font-code text-code-sm text-diff-del selectable">
-          <AnsiText text={stderr} className="text-diff-del" />
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="rounded-lg border border-hairline bg-diff-del-bg"
+          viewportClassName="max-h-40 p-3"
+        >
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-diff-del selectable">
+            <AnsiText text={stderr} className="text-diff-del" />
+          </pre>
+        </ScrollArea>
       )}
     </div>
   );
@@ -308,15 +329,31 @@ export const ReadOrSearchToolCard = memo(function ReadOrSearchToolCard({
         (isCodeRead ? (
           <LineNumberedCode text={stdout} startLine={startLine} />
         ) : (
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-surface-container-lowest p-3 font-code text-code-sm text-on-surface selectable">
-            <AnsiText text={stdout} />
-          </pre>
+          <ScrollArea
+            axis="both"
+            variant="compact"
+            noEndClearance
+            className="rounded-lg border border-hairline bg-surface-container-lowest"
+            viewportClassName="max-h-64 p-3"
+          >
+            <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+              <AnsiText text={stdout} />
+            </pre>
+          </ScrollArea>
         ))}
 
       {stderr && (
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-hairline bg-diff-del-bg p-3 font-code text-code-sm text-diff-del selectable">
-          <AnsiText text={stderr} className="text-diff-del" />
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="rounded-lg border border-hairline bg-diff-del-bg"
+          viewportClassName="max-h-40 p-3"
+        >
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-diff-del selectable">
+            <AnsiText text={stderr} className="text-diff-del" />
+          </pre>
+        </ScrollArea>
       )}
     </div>
   );
@@ -353,9 +390,17 @@ export const GenericToolCard = memo(function GenericToolCard({
               >
                 <span className="shrink-0 text-on-surface-variant">{k}:</span>
                 {multiline ? (
-                  <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded bg-surface-container-lowest px-2 py-1 text-on-surface selectable border border-hairline/50">
-                    {raw}
-                  </pre>
+                  <ScrollArea
+                    axis="both"
+                    variant="compact"
+                    noEndClearance
+                    className="rounded border border-hairline/50 bg-surface-container-lowest"
+                    viewportClassName="max-h-36 px-2 py-1"
+                  >
+                    <pre className="whitespace-pre-wrap text-on-surface selectable">
+                      {raw}
+                    </pre>
+                  </ScrollArea>
                 ) : (
                   <span className="truncate text-on-surface selectable">{raw}</span>
                 )}
@@ -365,11 +410,13 @@ export const GenericToolCard = memo(function GenericToolCard({
         </div>
       )}
       {(formattedStdout || stderr) && (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 font-code text-code-sm text-on-surface selectable">
-          {formattedStdout && <AnsiText text={formattedStdout} />}
-          {formattedStdout && stderr ? '\n' : null}
-          {stderr && <AnsiText text={stderr} className="text-diff-del" />}
-        </pre>
+        <ScrollArea axis="both" variant="compact" noEndClearance viewportClassName="max-h-64 p-3">
+          <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+            {formattedStdout && <AnsiText text={formattedStdout} />}
+            {formattedStdout && stderr ? '\n' : null}
+            {stderr && <AnsiText text={stderr} className="text-diff-del" />}
+          </pre>
+        </ScrollArea>
       )}
     </div>
   );

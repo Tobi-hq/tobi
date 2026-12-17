@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ class PluginMeta(_ManifestModel):
     tobi_core_requires: str | None = None
     python_requires: str = ">=3.11"
     dependencies: list[str] = Field(default_factory=list)
+    icon: str | None = None
 
     @field_validator("id")
     @classmethod
@@ -298,6 +300,59 @@ class SkillsCapSpec(_ManifestModel):
     paths: list[str] = Field(default_factory=list)
 
 
+_PROVIDER_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+class ProviderContributionSpec(_ManifestModel):
+    entry: str
+    provider_id: str = ""
+    label: str = ""
+    mode: Literal["native_adapter", "custom_transport", "agent_bridge"] = "native_adapter"
+    protocol: str = "openai_responses"
+    protocol_id: str | None = None
+    protocol_label: str = ""
+    register_wire_format: bool = False
+    billing_mode: Literal["subscription", "pay_as_you_go", "self_hosted"] = "pay_as_you_go"
+    profile: Literal["frontier-cloud", "midtier-fast", "local-vllm"] = "frontier-cloud"
+    auth_modes: list[Literal["oauth_pkce", "device_code", "api_key", "external_cli", "none"]] = (
+        Field(default_factory=lambda: ["oauth_pkce"])
+    )
+    default_model: str = ""
+    default_api_base: str = ""
+    requires_api_key: bool = True
+    docs_url: str = ""
+    supports_model_discovery: bool = True
+    supports_custom_transport: bool = False
+
+    @field_validator("provider_id")
+    @classmethod
+    def _validate_provider_id(cls, value: str) -> str:
+        clean = value.strip().lower()
+        if clean and not _PROVIDER_SLUG_RE.match(clean):
+            raise ValueError(f"Invalid provider_id {value!r}: expected ^[a-z0-9][a-z0-9_-]*$")
+        return clean
+
+    @field_validator("protocol_id")
+    @classmethod
+    def _validate_protocol_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = value.strip().lower()
+        if not clean:
+            return None
+        if not _PROVIDER_SLUG_RE.match(clean):
+            raise ValueError(f"Invalid protocol_id {value!r}: expected ^[a-z0-9][a-z0-9_-]*$")
+        return clean
+
+    def model_post_init(self, __context: Any) -> None:
+        if not self.provider_id and not self.protocol_id:
+            raise ValueError("Provider contribution must declare provider_id or protocol_id")
+        if self.mode == "custom_transport" and self.register_wire_format and not self.protocol_id:
+            raise ValueError(
+                "register_wire_format=True requires protocol_id on custom_transport provider"
+            )
+
+
 class CapabilitiesSpec(_ManifestModel):
     backend: BackendCapSpec | None = None
     sandbox: SandboxCapSpec | None = None
@@ -307,6 +362,7 @@ class CapabilitiesSpec(_ManifestModel):
     triggers: list[TriggerContributionSpec] = Field(default_factory=list)
     sinks: list[SinkContributionSpec] = Field(default_factory=list)
     mentions: list[MentionContributionSpec] = Field(default_factory=list)
+    providers: list[ProviderContributionSpec] = Field(default_factory=list)
 
 
 class PermissionsSpec(_ManifestModel):
@@ -319,6 +375,7 @@ class PermissionsSpec(_ManifestModel):
     rpc_write_thread: bool = False
     kernel_in_process: bool = False
     theme_override: bool = False
+    provider_register: bool = False
 
 
 class SettingFieldSpec(_ManifestModel):
@@ -385,6 +442,8 @@ class PluginManifest(_ManifestModel):
             names.append("sinks")
         if self.capabilities.mentions:
             names.append("mentions")
+        if self.capabilities.providers:
+            names.append("providers")
         return names
 
 
@@ -410,6 +469,71 @@ def load_manifest(path: str | Path) -> PluginManifest:
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise RpcError(INVALID_PARAMS, f"Failed to parse {target}: {exc}") from None
     return parse_manifest(raw)
+
+
+_MATERIAL_ICON_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_SAFE_DATA_IMAGE_RE = re.compile(
+    r"^data:image/(?:png|jpeg|jpg|webp|gif|svg\+xml|x-icon);base64,[A-Za-z0-9+/=\s]+$",
+    re.IGNORECASE,
+)
+_IMAGE_EXT_MIME: dict[str, str] = {
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".ico": "image/x-icon",
+}
+_MAX_ICON_BYTES = 256 * 1024
+
+
+def is_valid_relative_icon_path(rel: str | None) -> str | None:
+    """Validate a relative plugin icon path and normalize POSIX separators."""
+    if not isinstance(rel, str):
+        return None
+    clean = rel.strip().replace("\\", "/")
+    if not clean or clean.startswith("/") or ":" in clean.split("/", 1)[0]:
+        return None
+    posix = PurePosixPath(clean)
+    if posix.is_absolute() or ".." in posix.parts:
+        return None
+    ext = posix.suffix.lower()
+    if ext not in _IMAGE_EXT_MIME:
+        return None
+    return posix.as_posix()
+
+
+def encode_plugin_icon(plugin_dir: Path | None, icon: str | None) -> str | None:
+    """Resolve a plugin's ``icon`` into an HTTPS URL, Material icon name, or safe data URI."""
+    if not isinstance(icon, str):
+        return None
+    clean = icon.strip()
+    if not clean:
+        return None
+    if clean.startswith("https://") and not any(ch.isspace() for ch in clean):
+        return clean
+    if _SAFE_DATA_IMAGE_RE.match(clean) and len(clean) <= 400_000:
+        return clean
+    if _MATERIAL_ICON_RE.match(clean):
+        return clean
+    rel = is_valid_relative_icon_path(clean)
+    if rel is None or plugin_dir is None:
+        return None
+    try:
+        root_resolved = plugin_dir.resolve()
+        target = (root_resolved / rel).resolve()
+        target.relative_to(root_resolved)
+        if not target.is_file():
+            return None
+        size = target.stat().st_size
+        if size <= 0 or size > _MAX_ICON_BYTES:
+            return None
+        mime = _IMAGE_EXT_MIME[target.suffix.lower()]
+        b64 = base64.b64encode(target.read_bytes()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+    except (OSError, ValueError):
+        return None
 
 
 def _parse_ver_tuple(ver: str) -> tuple[int, int, int]:

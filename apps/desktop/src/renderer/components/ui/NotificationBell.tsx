@@ -16,6 +16,7 @@ import {
   notificationIconToneClass,
 } from './notificationHelpers';
 import { Icon, Tooltip, cx } from './primitives';
+import { ScrollArea } from './scroll';
 
 // ---------------------------------------------------------------------------
 // Subcomponents
@@ -219,11 +220,11 @@ export function NotificationBell() {
               </div>
             </div>
 
-            <div
-              className={cx(
-                'flex-1 p-inset-sm',
-                notifications.length > 0 && 'tobi-scroll-stable overflow-y-auto',
-              )}
+            <ScrollArea
+              axis="y"
+              variant="menu"
+              className="flex min-h-0 flex-1 flex-col"
+              viewportClassName="flex-1 p-inset-sm"
             >
               {notifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-rel-related py-space-10 text-center">
@@ -247,7 +248,7 @@ export function NotificationBell() {
                   ))}
                 </div>
               )}
-            </div>
+            </ScrollArea>
           </div>,
           document.body,
         )}

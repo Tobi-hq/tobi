@@ -2,15 +2,29 @@
  * providerHelpers — wire formats, fallback presets, provider entry builder,
  * and localStorage persistence for hidden/disabled provider lists.
  */
-import type { ProviderPreset, ProviderSummary } from '../../../rpc/protocol';
+import type {
+  ProviderAuthMode,
+  ProviderAuthState,
+  ProviderMode,
+  ProviderPreset,
+  ProviderProtocolOption,
+  ProviderSummary,
+} from '../../../rpc/protocol';
 
-export type WireFormat = 'openai_responses' | 'anthropic_messages' | 'openai_chat' | 'gemini';
+export type WireFormat = string;
 
 export const WIRE_FORMATS: WireFormat[] = [
   'openai_responses',
   'anthropic_messages',
   'openai_chat',
   'gemini',
+];
+
+export const FALLBACK_PROTOCOLS: ProviderProtocolOption[] = [
+  { id: 'openai_responses', label: 'OpenAI Responses', source: 'builtin' },
+  { id: 'anthropic_messages', label: 'Anthropic Messages', source: 'builtin' },
+  { id: 'openai_chat', label: 'OpenAI Chat Completions', source: 'builtin' },
+  { id: 'gemini', label: 'Google Gemini', source: 'builtin' },
 ];
 
 export const FALLBACK_PRESETS: ProviderPreset[] = [
@@ -113,6 +127,17 @@ export interface ProviderEntry {
   configured: boolean;
   hasKey: boolean;
   keyMasked?: string;
+  source?: 'builtin' | 'custom' | 'plugin';
+  pluginId?: string | null;
+  pluginName?: string | null;
+  pluginIcon?: string | null;
+  mode?: ProviderMode;
+  billingMode?: string;
+  authModes?: ProviderAuthMode[];
+  authState?: ProviderAuthState | null;
+  missingProtocolPlugin?: boolean;
+  supportsModelDiscovery?: boolean;
+  requiresApiKey?: boolean;
 }
 
 export interface ModelGroup {
@@ -126,10 +151,8 @@ export function slug(name: string): string {
 }
 
 function normalizeWire(raw: string | undefined): WireFormat {
-  if (raw && (WIRE_FORMATS as readonly string[]).includes(raw)) {
-    return raw as WireFormat;
-  }
-  return 'openai_chat';
+  const clean = (raw ?? '').trim();
+  return clean || 'openai_chat';
 }
 
 /** Merge server presets and configured provider summaries into UI entries. */
@@ -158,25 +181,44 @@ export function buildEntries(
       configured: Boolean(conf?.in_config),
       hasKey: Boolean(conf?.has_key),
       keyMasked: conf?.key_masked,
+      source: 'builtin',
+      billingMode: conf?.billing_mode,
+      authModes: conf?.auth_modes ?? (p.requires_key ? ['api_key'] : ['none']),
+      authState: conf?.auth_state ?? null,
+      requiresApiKey: p.requires_key,
     });
   }
 
   for (const conf of liveList ?? []) {
     if (presetNames.has(conf.name)) continue;
+    const isPlugin = conf.source === 'plugin';
     entries.push({
       name: conf.name,
-      label: conf.name,
-      icon: 'dns',
+      label: conf.label || conf.name,
+      icon: isPlugin ? 'hub' : 'dns',
       wire: normalizeWire(conf.protocol),
       host: conf.api_base || '',
       defaultModel: conf.default_model || '',
-      enabled: Boolean(conf.in_config) || Boolean(conf.has_key),
+      enabled: isPlugin
+        ? !conf.disabled
+        : Boolean(conf.in_config) || Boolean(conf.has_key),
       isDefault: Boolean(conf.is_default),
-      custom: true,
-      docsUrl: '',
+      custom: !isPlugin,
+      docsUrl: conf.docs_url || '',
       configured: Boolean(conf.in_config),
       hasKey: Boolean(conf.has_key),
       keyMasked: conf.key_masked,
+      source: isPlugin ? 'plugin' : 'custom',
+      pluginId: conf.plugin_id ?? null,
+      pluginName: conf.plugin_name ?? null,
+      pluginIcon: conf.plugin_icon ?? null,
+      mode: conf.mode,
+      billingMode: conf.billing_mode,
+      authModes: conf.auth_modes ?? ['api_key'],
+      authState: conf.auth_state ?? null,
+      missingProtocolPlugin: Boolean(conf.missing_protocol_plugin),
+      supportsModelDiscovery: conf.supports_model_discovery ?? true,
+      requiresApiKey: conf.requires_api_key,
     });
   }
 

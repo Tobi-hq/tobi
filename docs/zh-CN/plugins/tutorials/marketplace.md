@@ -67,6 +67,7 @@ Tobi 没有中心化单点商店，而是采用和 Homebrew Tap 一样的**联�
       "capabilities": ["backend"],
       "tags": ["release", "workflow"],
       "homepage": "https://github.com/acme/tobi-release-helper",
+      "icon": "assets/logo.svg",
       "latest": "0.1.0",
       "versions": {
         "0.1.0": {
@@ -94,6 +95,9 @@ Tobi 没有中心化单点商店，而是采用和 Homebrew Tap 一样的**联�
 > [!CAUTION]
 > **每个发布版本必须不可变锁定（Pinning）！**  
 > `marketplace.sync` 与 `plugin.install` 会直接拒绝只写了分支名（如 `"main"`）而缺少 **40 位十六进制 `commit` SHA** 的 Git 源；若使用 `wheel` / `tarball`，必须提供 HTTPS `url` 和 **64 位十六进制 `sha256`** 摘要，防止供应链静默篡改。
+
+> [!TIP]
+> **可选插件 Logo（`icon`）**：在 `tobi-plugin.toml` 的 `[plugin]` 中与 `index.json` 里均可配置 `icon = "assets/logo.svg"`，推荐方形 `.svg` / `.png`（≤ 256 KiB），也支持 `https://` URL 或 Material 图标名。相对路径在市场页会自动按固定的 `commit` SHA 解析为 GitHub/GitLab raw 图片地址，本地安装与检查时会转为安全的 base64 data URI。
 
 用下面四条命令就能把你的市场源挂到 Tobi 上验证安装：
 

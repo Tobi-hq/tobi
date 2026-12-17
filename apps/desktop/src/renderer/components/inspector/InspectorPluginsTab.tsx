@@ -6,7 +6,7 @@ import { memo } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { InstalledPluginInfo, SandboxSessionStatus } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, DelayedSkeleton, EmptyState } from '../ui';
+import { Button, DelayedSkeleton, EmptyState, ScrollArea } from '../ui';
 
 export interface InspectorPluginsTabProps {
   client: TobiRpcClient;
@@ -37,10 +37,13 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
   const { t } = useI18n();
 
   return (
-    <div
-      role="tabpanel"
-      aria-label="Plugins"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-container-lowest p-gutter-md gap-gutter-md"
+    <ScrollArea
+      axis="y"
+      noEndClearance
+      viewportRole="tabpanel"
+      viewportAriaLabel="Plugins"
+      className="flex min-h-0 flex-1 flex-col"
+      viewportClassName="flex min-h-0 flex-1 flex-col bg-surface-container-lowest p-gutter-md gap-gutter-md"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-body text-body-sm text-on-surface-variant">
@@ -164,6 +167,6 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
           </ul>
         </section>
       )}
-    </div>
+    </ScrollArea>
   );
 });

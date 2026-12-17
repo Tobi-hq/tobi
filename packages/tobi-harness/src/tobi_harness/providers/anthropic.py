@@ -31,8 +31,11 @@ from .types import (
     ProviderRequest,
     ProviderResponse,
     ToolCallRequest,
+    apply_extra_headers,
+    apply_protocol_payload_options,
     apply_provider_session_headers,
     parse_tool_arguments,
+    resolve_endpoint_url,
 )
 
 MAX_CACHE_BREAKPOINTS = 4
@@ -448,29 +451,59 @@ class AnthropicTransport:
 
     def __init__(self, config: ProviderConfig) -> None:
         self.config = config
-        base = config.api_base.rstrip("/")
-        if base.endswith("/v1/messages"):
-            self.url = base
-        elif base.endswith("/v1"):
-            self.url = f"{base}/messages"
+        opts = config.protocol_options if isinstance(config.protocol_options, dict) else {}
+        if opts.get("endpoint_path"):
+            self.url = resolve_endpoint_url(config.api_base, "/v1/messages", opts)
         else:
-            self.url = f"{base}/v1/messages"
+            base = config.api_base.rstrip("/")
+            if base.endswith("/v1/messages"):
+                self.url = base
+            elif base.endswith("/v1"):
+                self.url = f"{base}/messages"
+            else:
+                self.url = f"{base}/v1/messages"
         self._fallback_session_id = f"tobi-{uuid.uuid4().hex[:16]}"
 
-    def complete_sync(self, req: ProviderRequest) -> ProviderResponse:
-        payload = build_anthropic_payload(req, thinking_budgets=self.config.thinking_budgets)
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        headers = {
+    def _build_headers(self, req: ProviderRequest, *, stream: bool) -> dict[str, str]:
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
-            "x-api-key": self.config.api_key,
             "anthropic-version": "2023-06-01",
         }
+        if stream:
+            headers["Accept"] = "text/event-stream"
+        opts = (
+            self.config.protocol_options if isinstance(self.config.protocol_options, dict) else {}
+        )
+        extra_keys_low = {
+            str(k).strip().lower() for k in (self.config.extra_headers or {}) if str(k).strip()
+        }
+        omit_x_key = bool(opts.get("omit_x_api_key")) or (
+            "authorization" in extra_keys_low and not self.config.api_key
+        )
+        if not omit_x_key:
+            headers["x-api-key"] = self.config.api_key
         apply_provider_session_headers(
             headers,
             self.config,
             req,
             fallback_session_id=self._fallback_session_id,
         )
+        apply_extra_headers(headers, self.config)
+        return headers
+
+    def complete_sync(self, req: ProviderRequest) -> ProviderResponse:
+        opts = (
+            self.config.protocol_options if isinstance(self.config.protocol_options, dict) else {}
+        )
+        if opts.get("force_stream"):
+            return self.complete_stream_sync(req)
+        payload = apply_protocol_payload_options(
+            build_anthropic_payload(req, thinking_budgets=self.config.thinking_budgets),
+            self.config,
+            req,
+        )
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = self._build_headers(req, stream=False)
 
         def _make_req() -> urllib.request.Request:
             return urllib.request.Request(
@@ -496,23 +529,16 @@ class AnthropicTransport:
         on_delta: Callable[[str], Any] | None = None,
         on_reasoning_delta: Callable[[str], Any] | None = None,
     ) -> ProviderResponse:
-        payload = {
-            **build_anthropic_payload(req, thinking_budgets=self.config.thinking_budgets),
-            "stream": True,
-        }
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream",
-            "x-api-key": self.config.api_key,
-            "anthropic-version": "2023-06-01",
-        }
-        apply_provider_session_headers(
-            headers,
+        payload = apply_protocol_payload_options(
+            {
+                **build_anthropic_payload(req, thinking_budgets=self.config.thinking_budgets),
+                "stream": True,
+            },
             self.config,
             req,
-            fallback_session_id=self._fallback_session_id,
         )
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = self._build_headers(req, stream=True)
 
         def _make_req() -> urllib.request.Request:
             return urllib.request.Request(

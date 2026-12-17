@@ -25,7 +25,7 @@ import { createStreamStore, useStreamShell, type StreamState } from '../../state
 import { loadKeybindings, type KeybindingMap } from '../../state/keybindings';
 import { loadThemeSnapshot } from '../../state/theme';
 import type { PaletteScope } from '../CommandPalette';
-import type { ExecEnv, SecurityTier } from '../Composer';
+import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import type { PlanDocument } from '../inspector/FilesPanes';
 import type { NavView } from '../LeftRail';
@@ -68,12 +68,14 @@ export function useAppShellState() {
   selectedProviderRef.current = selectedProvider;
   const [selectedModel, setSelectedModel] = useState<string | undefined>(undefined);
   const [reasoningEffort, setReasoningEffort] = useState<Effort | 'default'>(() => loadReasoningEffort());
-  const [planMode, setPlanMode] = useState(false);
+  const [agentMode, setAgentMode] = useState<AgentMode>('normal');
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [pluginsFocus, setPluginsFocus] = useState<{
     tab?: 'marketplace' | 'installed';
     section?: 'mcp';
+    capabilityFilter?: 'all' | 'backend' | 'sandbox' | 'frontend' | 'skills' | 'themes' | 'providers';
+    pluginId?: string;
     nonce: number;
   } | null>(null);
   const [commandOutputModal, setCommandOutputModal] = useState<{
@@ -124,6 +126,16 @@ export function useAppShellState() {
     }
   });
   const [tier, setTier] = useState<SecurityTier>(() => tierFromSetting(initialSettings['security.default_tier']));
+  const [llmAutoApprove, setLlmAutoApprove] = useState<boolean>(() =>
+    Boolean(initialSettings['security.llm_auto_approve']),
+  );
+  const [approverModelLabel, setApproverModelLabel] = useState<string>(() => {
+    const raw =
+      typeof initialSettings['models.approver'] === 'string'
+        ? initialSettings['models.approver'].trim()
+        : '';
+    return raw && raw !== 'Inherit default' ? raw : '';
+  });
   const [env, setEnv] = useState<ExecEnv>('local');
   const [hiddenWorkspaces, setHiddenWorkspaces] = useState<string[]>(() => loadHiddenWorkspaces());
   const [pinnedThreads, setPinnedThreads] = useState<string[]>(() => loadStringList(PINNED_THREADS_KEY));
@@ -138,6 +150,7 @@ export function useAppShellState() {
   const [inspectorTabRequest, setInspectorTabRequest] = useState<InspectorTabRequest | null>(null);
   const [settingsScope, setSettingsScope] = useState<SettingsScope>('user');
   const [settingsInitialCategory, setSettingsInitialCategory] = useState<SettingsCategory | null>(null);
+  const [settingsInitialProviderName, setSettingsInitialProviderName] = useState<string | null>(null);
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
   const [remoteEndpoint, setRemoteEndpoint] = useState('http://127.0.0.1:8765');
   const [remoteToken, setRemoteToken] = useState('');
@@ -195,7 +208,7 @@ export function useAppShellState() {
     selectedProvider, setSelectedProvider, selectedProviderRef,
     selectedModel, setSelectedModel,
     reasoningEffort, setReasoningEffort,
-    planMode, setPlanMode,
+    agentMode, setAgentMode,
     telemetry, setTelemetry,
     telemetryOpen, setTelemetryOpen,
     pluginsFocus, setPluginsFocus,
@@ -228,6 +241,8 @@ export function useAppShellState() {
     railCollapsed, setRailCollapsed,
     onboarded, setOnboarded,
     tier, setTier,
+    llmAutoApprove, setLlmAutoApprove,
+    approverModelLabel, setApproverModelLabel,
     env, setEnv,
     hiddenWorkspaces, setHiddenWorkspaces,
     pinnedThreads, setPinnedThreads,
@@ -242,6 +257,7 @@ export function useAppShellState() {
     inspectorTabRequest, setInspectorTabRequest,
     settingsScope, setSettingsScope,
     settingsInitialCategory, setSettingsInitialCategory,
+    settingsInitialProviderName, setSettingsInitialProviderName,
     remoteModalOpen, setRemoteModalOpen,
     remoteEndpoint, setRemoteEndpoint,
     remoteToken, setRemoteToken,

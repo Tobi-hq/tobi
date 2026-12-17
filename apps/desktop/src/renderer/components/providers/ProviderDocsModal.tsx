@@ -3,7 +3,7 @@
  * discovered model IDs with their wire format.
  */
 import { useI18n } from '../../i18n';
-import { Button, Icon, Modal } from '../ui';
+import { Button, Icon, Modal, ScrollArea } from '../ui';
 import type { ModelGroup, ProviderEntry } from './providerHelpers';
 
 /** Modal displaying provider documentation link and model catalog summary. */
@@ -60,19 +60,21 @@ export function ProviderDocsModal({
       </div>
 
       {families.length > 0 && (
-        <ul className="max-h-60 overflow-y-auto flex flex-col gap-gutter-2xs">
-          {families
-            .flatMap((g) => g.models)
-            .map((m) => (
-              <li key={m.name} className="flex items-center gap-gutter-xs">
-                <Icon name={m.icon} size={16} className="shrink-0 text-on-surface-variant" />
-                <span className="truncate font-body text-body-sm text-on-surface">{m.name}</span>
-                <span className="ml-auto shrink-0 font-code text-code-sm text-on-surface-variant">
-                  {active.wire}
-                </span>
-              </li>
-            ))}
-        </ul>
+        <ScrollArea axis="y" variant="menu" viewportClassName="max-h-60">
+          <ul className="flex flex-col gap-gutter-2xs">
+            {families
+              .flatMap((g) => g.models)
+              .map((m) => (
+                <li key={m.name} className="flex items-center gap-gutter-xs">
+                  <Icon name={m.icon} size={16} className="shrink-0 text-on-surface-variant" />
+                  <span className="truncate font-body text-body-sm text-on-surface">{m.name}</span>
+                  <span className="ml-auto shrink-0 font-code text-code-sm text-on-surface-variant">
+                    {active.wire}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </ScrollArea>
       )}
     </Modal>
   );

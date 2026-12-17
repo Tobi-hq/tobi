@@ -5,7 +5,7 @@ import { memo, useMemo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n } from '../../i18n';
 import { ExpandableDiffBody, baseName, parseUnifiedDiff } from '../inspector/diffParser';
-import { Delta, Icon, IconButton, cx } from '../ui';
+import { Delta, Icon, IconButton, ScrollArea, cx } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Types & Pure Predicates
@@ -121,7 +121,12 @@ export const InlineUnifiedDiff = memo(function InlineUnifiedDiff({
         </div>
       </div>
 
-      <div className="max-h-72 overflow-auto py-inset-micro font-code text-code-sm">
+      <ScrollArea
+        axis="both"
+        variant="compact"
+        noEndClearance
+        viewportClassName="max-h-72 py-inset-micro font-code text-code-sm"
+      >
         <ExpandableDiffBody
           rows={parsed.rows}
           filePath={displayPath || undefined}
@@ -130,7 +135,7 @@ export const InlineUnifiedDiff = memo(function InlineUnifiedDiff({
           expandAll={expandAll}
           compact
         />
-      </div>
+      </ScrollArea>
     </div>
   );
 });
@@ -162,7 +167,13 @@ export const SearchReplaceDiff = memo(function SearchReplaceDiff({ patch }: { pa
   }, [patch]);
 
   return (
-    <div className="max-h-72 overflow-auto rounded-lg border border-hairline bg-surface-container-lowest font-code text-code-sm">
+    <ScrollArea
+      axis="both"
+      variant="compact"
+      noEndClearance
+      className="rounded-lg border border-hairline bg-surface-container-lowest"
+      viewportClassName="max-h-72 font-code text-code-sm"
+    >
       {rows.map((r, i) => {
         if (r.kind === 'hunk') {
           return (
@@ -186,7 +197,7 @@ export const SearchReplaceDiff = memo(function SearchReplaceDiff({ patch }: { pa
           </div>
         );
       })}
-    </div>
+    </ScrollArea>
   );
 });
 
@@ -213,7 +224,13 @@ export const LineNumberedCode = memo(function LineNumberedCode({
   }, [startLine, text]);
 
   return (
-    <div className="max-h-72 overflow-auto rounded-lg border border-hairline bg-surface-container-lowest font-code text-code-sm">
+    <ScrollArea
+      axis="both"
+      variant="compact"
+      noEndClearance
+      className="rounded-lg border border-hairline bg-surface-container-lowest"
+      viewportClassName="max-h-72 font-code text-code-sm"
+    >
       {rows.map((r, i) => (
         <div key={i} className="flex items-start px-inset-sm py-0 leading-5 text-on-surface">
           <span className="w-10 shrink-0 select-none pr-3 text-right text-[11px] text-on-surface-variant/75 tabular-nums">
@@ -224,6 +241,6 @@ export const LineNumberedCode = memo(function LineNumberedCode({
           </span>
         </div>
       ))}
-    </div>
+    </ScrollArea>
   );
 });

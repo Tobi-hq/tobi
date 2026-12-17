@@ -81,6 +81,7 @@ export function App() {
         settingsProjectKey={s.settingsProjectKey}
         settingsScope={s.settingsScope}
         settingsInitialCategory={s.settingsInitialCategory}
+        settingsInitialProviderName={s.settingsInitialProviderName}
         transportStatus={s.transportStatus}
         restartingServer={s.restartingServer}
         slotEntries={s.slotEntries}
@@ -88,6 +89,7 @@ export function App() {
         archivedThreads={derived.archivedThreadItems}
         onOpenArchivedThread={(id) => {
           s.setSettingsInitialCategory(null);
+          s.setSettingsInitialProviderName(null);
           s.setView('conversation');
           void workspace.resumeThread(id);
         }}
@@ -96,6 +98,23 @@ export function App() {
         onRestoreAllArchived={actions.unarchiveAllThreads}
         onDeleteAllArchived={actions.deleteAllArchivedThreads}
         setSettingsInitialCategory={s.setSettingsInitialCategory}
+        setSettingsInitialProviderName={s.setSettingsInitialProviderName}
+        onOpenProviderPlugins={() => {
+          s.setPluginsFocus({
+            tab: 'marketplace',
+            capabilityFilter: 'providers',
+            nonce: Date.now(),
+          });
+          s.setView('plugins');
+        }}
+        onOpenPluginDetail={(pluginId) => {
+          s.setPluginsFocus({
+            tab: 'installed',
+            pluginId,
+            nonce: Date.now(),
+          });
+          s.setView('plugins');
+        }}
         setView={s.setView}
         setActiveWorkspaceRoot={s.setActiveWorkspaceRoot}
         setActiveProjectId={s.setActiveProjectId}
@@ -254,6 +273,14 @@ export function App() {
         railControls={railControls}
         setServerReloadSeq={s.setServerReloadSeq}
         refreshExtensions={bootstrap.refreshExtensions}
+        refreshProviders={bootstrap.refreshProviders}
+        onOpenProviderSettings={(providerId) => {
+          s.setSettingsScope('user');
+          s.setSettingsProjectKey(null);
+          s.setSettingsInitialCategory('models');
+          s.setSettingsInitialProviderName(providerId);
+          s.setView('settings');
+        }}
         handleSwitchThread={actions.handleSwitchThread}
         archivedThreadIds={s.archivedThreads}
         activePluginView={s.activePluginView}
@@ -288,6 +315,9 @@ export function App() {
         cancelTurn={actions.cancelTurn}
         tier={s.tier}
         changeTier={actions.changeTier}
+        llmAutoApprove={s.llmAutoApprove}
+        toggleLlmAutoApprove={actions.toggleLlmAutoApprove}
+        approverModelLabel={s.approverModelLabel}
         env={s.env}
         setEnv={s.setEnv}
         setRemoteModalOpen={s.setRemoteModalOpen}
@@ -299,8 +329,8 @@ export function App() {
         selectModel={actions.selectModel}
         reasoningEffort={s.reasoningEffort}
         selectReasoningEffort={actions.selectReasoningEffort}
-        planMode={s.planMode}
-        togglePlanMode={actions.togglePlanMode}
+        agentMode={s.agentMode}
+        selectAgentMode={actions.selectAgentMode}
         onRequestUndo={(turnId) => void actions.requestUndo(turnId)}
         onPin={actions.onPin}
         forkThreadById={actions.forkThreadById}

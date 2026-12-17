@@ -175,3 +175,9 @@ timeline.pinned: 已固定
 timeline.jumpToTurn: 跳转到此轮对话
 timeline.today: 今天
 timeline.yesterday: 昨天
+
+stream.earlierTurnsHidden: "还有 {count} 轮更早的对话未加载"
+stream.earlierMessagesHidden: "还有 {count} 条更早的消息未加载"
+stream.loadEarlierTurns: "加载更早 {count} 轮"
+stream.loadEarlier: 加载更早对话
+stream.loadAllHistory: 加载全部

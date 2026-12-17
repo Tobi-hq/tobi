@@ -70,6 +70,7 @@ id = "acme/cloud-devbox"
 name = "Acme Cloud DevBox"
 version = "1.2.0"
 description = "Ephemeral cloud microVM sandbox with live port inspector and devbox tools."
+icon = "assets/logo.svg"          # Relative SVG/PNG path, HTTPS URL, data URI, or Material icon name
 license = "Apache-2.0"
 homepage = "https://github.com/acme/tobi-cloud-devbox"
 repository = "https://github.com/acme/tobi-cloud-devbox"
@@ -134,6 +135,19 @@ icon = "cloud"
 [capabilities.skills]
 paths = ["skills/cloud-debugging/SKILL.md"]
 
+[[capabilities.providers]]
+entry = "acme_provider.plugin:AcmeOAuthProvider"
+provider_id = "acme-sub"
+label = "Acme Subscription"
+mode = "native_adapter"                     # "native_adapter" | "custom_transport" | "agent_bridge" (Phase 2)
+protocol = "openai_responses"
+billing_mode = "subscription"               # "subscription" | "pay_as_you_go" | "self_hosted"
+profile = "frontier-cloud"
+auth_modes = ["oauth_pkce", "device_code"]
+default_model = "gpt-5.4"
+default_api_base = "https://api.acme.example/v1"
+requires_api_key = false
+
 [permissions]
 fs_read = false
 fs_write = false
@@ -144,6 +158,7 @@ rpc_read_thread = true
 rpc_write_thread = false
 kernel_in_process = false
 theme_override = false
+provider_register = true
 
 [settings.region]
 type = "string"
@@ -171,6 +186,7 @@ env_hint = "ACME_DEVBOX_API_KEY"
 |---|---|---|
 | `[plugin].id` | Yes | Globally unique `<publisher>/<name>` identifier (lowercase `[a-z0-9-]+/[a-z0-9-]+`). |
 | `[plugin].version` | Yes | SemVer string (`MAJOR.MINOR.PATCH`). |
+| `[plugin].icon` | No | Optional plugin logo: package-relative image path (`.svg`/`.png`/`.webp`/`.jpg`/`.gif`/`.ico`, max 256 KiB), `https://` URL, safe `data:image/...;base64,...` URI, or Material icon name. |
 | `[plugin].tier` | No | `"stable"` (default, runs in `tobi-plugin-host`) or `"kernel"` (in-process `PluginScope`). |
 | `[plugin].plugin_api` | Yes (stable) | Target Plugin Wire Protocol major version (`"1"`). |
 | `[plugin].dependencies` | No | PEP 508 dependency list resolved into `~/.tobi/plugin-env/` (pure-Python zero-dep plugins omit or only list `tobi-plugin-sdk`). |
@@ -178,9 +194,10 @@ env_hint = "ACME_DEVBOX_API_KEY"
 | `[capabilities.sandbox]` | No | Registers a `SandboxBackend` (`local_os`, `local_container`, or `remote_cloud`) with explicit `fs_mode` and security capability flags. |
 | `[capabilities.frontend]` | No | Declares pure-Python `declarative_views`, pre-built `webview_slots` (`ui_dist/`), and/or pluggable `tui_frontends` (`python` or `native`), including `default_pinned` (`side_panel`) and `settings_group` (`settings_section`). |
 | `[capabilities.themes]` | No | Array of pure-data `[[capabilities.themes]]` token bundles (`id`, `name`, `appearance`, `file`, `description`); runs with zero Python host overhead. |
-| `[capabilities.mentions]` | No | Array of `[[capabilities.mentions]]` `@prefix:` providers (`prefix`, `title`, `description`, `icon`) wired to `@app.mention_provider`. |
+| `[[capabilities.mentions]]` | No | Array of `[[capabilities.mentions]]` `@prefix:` providers (`prefix`, `title`, `description`, `icon`) wired to `@app.mention_provider`. |
+| `[[capabilities.providers]]` | No | Array of custom LLM providers and/or wire-format adapters (`entry`, `provider_id`, `label`, `mode`: `"native_adapter"` \| `"custom_transport"` \| `"agent_bridge"`, `protocol`, `protocol_id`, `protocol_label`, `register_wire_format`, `billing_mode`, `profile`, `auth_modes`, `default_model`, `default_api_base`, `requires_api_key`, `supports_model_discovery`). Rejects collisions with built-in presets/protocols. |
 | `[capabilities.skills]` | No | Relative paths to bundled `SKILL.md` instruction files. |
-| `[permissions]` | Yes | Explicit capability request surface reviewed by the user prior to installation or upgrade expansion (includes `theme_override` for live token overrides). |
+| `[permissions]` | Yes | Explicit capability request surface reviewed by the user prior to installation or upgrade expansion (includes `theme_override` for live token overrides and `provider_register` for declaring `[[capabilities.providers]]`). |
 | `[settings.*]` | No | JSON-Schema-like typed configuration fields stored in Tobi config and rendered automatically by Desktop/CLI. |
 | `[secrets.*]` | No | Named secret declarations; values are never stored in `config.toml` or plain plugin directories. |
 
@@ -279,6 +296,7 @@ flowchart LR
 - `@app.sandbox_backend(backend_id)`: Registers a `SandboxBackend` implementation producing `SandboxSession` instances.
 - `@app.view(view_id, slot)`: Registers a Declarative UI view handler (`render(ctx) -> PluginUiTree`, `on_action(ctx, action) -> PluginUiTree | None`).
 - `@app.mention_provider(prefix, *, title="", description="", icon="alternate_email")`: Registers a `@prefix:` search/resolve provider (`search(ctx, query) -> list[MentionItem]`, `resolve(ctx, item_id) -> MentionContent`).
+- `ProviderPlugin` *(from `tobi_plugin_sdk.provider`)*: Base class for Model Provider & Wire Format plugins (`auth_start`, `auth_complete`, `auth_poll`, `auth_refresh`, `auth_revoke`, `auth_status`, `resolve_request` [metadata-only, never receives `messages`], `list_models`, and `stream_complete` with `emit_text_delta` / `emit_reasoning_delta` for Tier B `custom_transport`).
 - `HostClient` *(passed via context)*: Narrow, capability-gated async client allowing plugins to read their own `settings`/`secrets`, emit logs/progress chunks, push UI updates (`notify_ui_updated`), or request host-approved thread metadata (`rpc_read_thread` permission required)—**never** raw `ServerKernel` or `ThreadState` memory references.
 
 ### 4.2 Plugin Wire Protocol v1 (`tobi-app-server` <-> `tobi-plugin-host`)
@@ -296,6 +314,10 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `command.invoke` | Server -> Host | Execute a registered plugin slash command. |
 | | `rpc.invoke` | Server -> Host | Dispatch an `ext.<publisher>.<name>.*` RPC call. |
 | | `mention.search` / `mention.resolve` | Server -> Host | Query and resolve `@prefix:` items from a `@app.mention_provider` plugin. |
+| **Provider** | `plugin.provider.auth_start` / `complete` / `poll` / `refresh` / `revoke` / `status` | Server -> Host | Orchestrate PKCE / Device Code / API-key login, single-flight token refresh, revocation, and auth status checks. |
+| | `plugin.provider.resolve_request` | Server -> Host | Tier A (`native_adapter`) metadata-only request resolution (`protocol`, `api_base`, `headers`, `extra_body`, `protocol_options`; **no `messages`**) reusing Core native transports and preserving prompt KV caches. |
+| | `plugin.provider.list_models` | Server -> Host | Discover supported models and capabilities for a plugin provider or registered `protocol_id`. |
+| | `plugin.provider.stream_complete` | Server -> Host | Tier B (`custom_transport`) custom wire-format execution, streaming `provider_llm` deltas via `stream.chunk`. |
 | **Sandbox** | `sandbox.session.create` | Server -> Host | Instantiate & start a `SandboxSession` bound to a new `Thread`. |
 | | `sandbox.session.status` / `suspend` / `resume` / `destroy` | Server -> Host | Manage remote/container/local session lifecycle. |
 | | `sandbox.exec.start` / `sandbox.exec.cancel` | Server -> Host | Execute commands inside the sandbox with streaming output and tree cancellation. |
@@ -305,7 +327,7 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | Pre-turn checkpoint capture and deterministic `turn.rollback` restore. |
 | **Frontend UI** | `ui.render` | Server -> Host | Render initial/refreshed `PluginUiTree` for a Declarative UI slot. |
 | | `ui.action` | Server -> Host | Dispatch user button/form/tab interaction and receive updated UI tree/effects. |
-| **Reverse Streams** | `stream.chunk` | Host -> Server | Stream `stdout`/`stderr`/progress chunks for active `exec` or `tool.invoke`. |
+| **Reverse Streams** | `stream.chunk` | Host -> Server | Stream `stdout`/`stderr`/progress chunks for active `exec` or `tool.invoke`, plus `stream_kind = "provider_llm"` (`text` / `reasoning` deltas) for Tier B `custom_transport`. |
 | | `ui.updated` | Host -> Server | Push reactive `PluginUiTree` updates to attached clients. |
 | | `log.emit` | Host -> Server | Structured plugin diagnostics routed to `tobi-app-server` logs. |
 | | `host.thread.read` | Host -> Server | Permission-gated read of thread metadata (requires `rpc_read_thread = true`). |
@@ -534,6 +556,7 @@ Each Git marketplace repository contains a canonical `index.json` at its root:
       "capabilities": ["backend", "sandbox", "frontend", "skills"],
       "tags": ["sandbox", "cloud", "microvm"],
       "homepage": "https://github.com/acme/tobi-cloud-devbox",
+      "icon": "assets/logo.svg",
       "latest": "1.2.0",
       "versions": {
         "1.2.0": {
@@ -559,6 +582,15 @@ Each Git marketplace repository contains a canonical `index.json` at its root:
   ]
 }
 ```
+
+> [!NOTE]
+> **Plugin Logos (`icon` / alias `logo`)**: Both `[plugin].icon` in `tobi-plugin.toml` and `"icon"` (or `"logo"`) in `index.json` are optional and accept:
+> 1. a package-relative image path (`.svg`, `.png`, `.webp`, `.jpg`/`.jpeg`, `.gif`, `.ico`, max 256 KiB; path traversal and `..` segments are rejected) — encoded into a base64 `data:image/...` URI when cached or installed locally, or automatically resolved to GitHub/GitLab raw HTTPS URLs at the pinned `commit` in HTTP-synced marketplaces;
+> 2. a direct `https://` image URL;
+> 3. a safe `data:image/...;base64,...` URI; or
+> 4. a Material icon name (such as `cloud_queue` or `travel_explore`).
+>
+> Tobi Desktop renders logos safely inside `<img>` elements (SVG scripts never execute) across Marketplace cards, Plugin Detail headers, the Installed Plugins list, and the Install Permission modal, falling back to `extension` if an image fails to load.
 
 ### 7.3 Pinning, Integrity & Trust Tiers
 
@@ -599,10 +631,10 @@ Full wire envelope semantics (`seq_id`, `thread.event`, Bearer pairing auth) fol
 
 | Method | Parameters | Returns / Behavior |
 |---|---|---|
-| `plugin.list` | `{ thread_id? }` | Lists installed plugins (`Stable Tier` in `tobi-plugin-host` + `Kernel Tier` in `PluginScope`), `version`, `tier`, `plugin_api`, `enabled`, `capabilities`, health status, and whether `thread_id` is running an older frozen snapshot (`requires_new_thread`). |
+| `plugin.list` | `{ thread_id? }` | Lists installed plugins (`Stable Tier` in `tobi-plugin-host` + `Kernel Tier` in `PluginScope`), `version`, `tier`, `plugin_api`, `enabled`, `capabilities`, declared `providers` & live `provider_auth_states`, health status, and whether `thread_id` is running an older frozen snapshot (`requires_new_thread`). |
 | `plugin.install` | `{ plugin_id?, source?, version?, url?, local_path?, accepted_permissions: bool }` | Installs a pinned marketplace plugin (or explicit dev URL/path), verifies hash & dependencies, and returns `{ plugin_id, version, requires_new_thread: true }`. |
-| `plugin.uninstall` | `{ plugin_id }` | Unloads and removes plugin files; leaves `~/.tobi/plugin-env/` intact for other plugins. |
-| `plugin.enable` / `plugin.disable` | `{ plugin_id }` | Toggles enabled state and reloads `tobi-plugin-host` (without mutating active threads' frozen toolsets). |
+| `plugin.uninstall` | `{ plugin_id }` | Unloads and removes plugin files plus any persisted provider OAuth tokens for providers owned by the plugin; leaves `~/.tobi/plugin-env/` intact for other plugins. |
+| `plugin.enable` / `plugin.disable` | `{ plugin_id }` | Toggles enabled state and reloads `tobi-plugin-host` (without mutating active threads' frozen toolsets); disabling preserves persisted provider OAuth tokens across re-enable. |
 | `plugin.configure` | `{ plugin_id, settings: object }` | Validates against `[settings]` schema, persists non-secret settings, and notifies plugin if running. |
 | `plugin.secrets.set` | `{ plugin_id, secrets: Record<string, string> }` | Validates keys against `[secrets]` manifest and stores values in `0600` credential storage (write-only; never echoed back). |
 | `plugin.secrets.delete` | `{ plugin_id, keys: string[] }` | Removes specified secret keys for the plugin. |
@@ -623,6 +655,8 @@ Full wire envelope semantics (`seq_id`, `thread.event`, Bearer pairing auth) fol
 | `theme.clear_override` | `{ plugin_id? }` | Clears active live Design Token overrides (enforcing `theme_override` permission when invoked by a plugin). |
 | `mention.search` | `{ thread_id?, workspace_root?, scope?, prefix?, plugin_id?, query?, limit? }` | Aggregates `@` mention candidates across `files`, `rules`, `conversations`, `skills`, `archive`, `plugins` (plus `marketplace_hints`), and live `plugin_provider` `@prefix:` providers without mutating static prefixes or frozen toolsets. |
 | `mention.resolve` | `{ kind, ref, plugin_id?, prefix?, thread_id?, workspace_root?, max_bytes? }` | Resolves bounded (`max_bytes`, max 65536) attachment content (`file`, `rule`, `conversation`, `skill`, `archive_step`, `plugin`, or `plugin_item`) for `turn.start` `attachments`. |
+| `provider.list` | `{ workspace_root? }` | Lists configured built-in, custom, and plugin (`source: "plugin"`) providers alongside dynamic `protocols[]` (built-ins + `register_wire_format = true` plugin `protocol_id`s), OAuth `auth_state`, and `missing_protocol_plugin` flags when a backing custom-transport plugin is disabled/uninstalled. |
+| `provider.auth.start` / `poll` / `complete` / `cancel` / `logout` / `status` | `{ provider?, mode?, flow_id?, code?, redirect_url? }` | Runs Core-owned ephemeral `127.0.0.1` loopback HTTP callbacks (or manual redirect-URL/code paste and Device Code polling), persists isolated encrypted OAuth tokens under `__oauth__:<provider>` (`oauth_b64:...`), and handles logout/revocation. Single-flight `asyncio.Lock` refresh + automatic 401 retry run transparently on turns. |
 | `ext.<publisher>.<name>.*` | `object` | Namespaced plugin RPC routed by `tobi-app-server` to the owning plugin in `tobi-plugin-host` (enforcing declared permissions). |
 
 ### 8.4 Sandbox Backend RPCs
@@ -646,6 +680,7 @@ Continuing Tobi's standard JSON-RPC error range in [PROTOCOL.md](PROTOCOL.md#8-s
 | `-32012` | `PLUGIN_PERMISSION_DENIED` | Requested action, host call, or sandbox policy violates declared `[permissions]` or lacks user approval. |
 | `-32013` | `PLUGIN_HOST_UNAVAILABLE` | `tobi-plugin-host` subprocess is restarting, timed out, or failed initialization. |
 | `-32014` | `SANDBOX_BACKEND_NOT_FOUND` | Requested `sandbox_backend` in `thread.create` is not registered, disabled, or missing required configuration/secrets. |
+| `-32015` | `PROVIDER_NOT_FOUND` | Inside `tobi-plugin-host` wire calls (`plugin.provider.*`): requested `provider_id` or `protocol_id` is not registered by an enabled `ProviderPlugin`. *(Note: `-32015` in the main app-server RPC surface is `AUTOMATION_NOT_FOUND`.)* |
 
 ---
 

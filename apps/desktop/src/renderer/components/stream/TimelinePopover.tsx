@@ -4,7 +4,7 @@
  */
 import { memo } from 'react';
 import { useI18n } from '../../i18n';
-import { cx } from '../ui';
+import { ScrollArea, cx } from '../ui';
 import { formatTimeRange, type TimelineDayGroup } from './timelineHelpers';
 
 /** Renders the date-grouped turn list popover beside the timeline dot rail. */
@@ -52,7 +52,7 @@ export const TimelinePopover = memo(function TimelinePopover({
           )}
         </div>
 
-        <div className="max-h-[260px] space-y-rel-tight overflow-y-auto p-inset-xs">
+        <ScrollArea axis="y" variant="menu" viewportClassName="max-h-[260px] space-y-rel-tight p-inset-xs">
           {group.turns.map((turn) => {
             const isCurrent = turn.blockId === activeBlockId;
             return (
@@ -83,7 +83,7 @@ export const TimelinePopover = memo(function TimelinePopover({
               </button>
             );
           })}
-        </div>
+        </ScrollArea>
       </div>
     </div>
   );

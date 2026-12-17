@@ -21,6 +21,7 @@ from .models import (
     SlotMode,
     ThemeAppearance,
 )
+from .provider import ProviderAuthMode, ProviderMode
 
 PLUGIN_ID_RE = re.compile(r"^[a-z0-9-]+/[a-z0-9-]+$")
 
@@ -211,6 +212,57 @@ class SkillsCapability(SdkModel):
     paths: list[str] = Field(default_factory=list)
 
 
+_PROVIDER_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+class ProviderContribution(SdkModel):
+    entry: str
+    provider_id: str = ""
+    label: str = ""
+    mode: ProviderMode = "native_adapter"
+    protocol: str = "openai_responses"
+    protocol_id: str | None = None
+    protocol_label: str = ""
+    register_wire_format: bool = False
+    billing_mode: Literal["subscription", "pay_as_you_go", "self_hosted"] = "pay_as_you_go"
+    profile: Literal["frontier-cloud", "midtier-fast", "local-vllm"] = "frontier-cloud"
+    auth_modes: list[ProviderAuthMode] = Field(default_factory=lambda: ["oauth_pkce"])
+    default_model: str = ""
+    default_api_base: str = ""
+    requires_api_key: bool = True
+    docs_url: str = ""
+    supports_model_discovery: bool = True
+    supports_custom_transport: bool = False
+
+    @field_validator("provider_id")
+    @classmethod
+    def _validate_provider_id(cls, value: str) -> str:
+        clean = value.strip().lower()
+        if clean and not _PROVIDER_SLUG_RE.match(clean):
+            raise ValueError(f"Invalid provider_id {value!r}: expected ^[a-z0-9][a-z0-9_-]*$")
+        return clean
+
+    @field_validator("protocol_id")
+    @classmethod
+    def _validate_protocol_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = value.strip().lower()
+        if not clean:
+            return None
+        if not _PROVIDER_SLUG_RE.match(clean):
+            raise ValueError(f"Invalid protocol_id {value!r}: expected ^[a-z0-9][a-z0-9_-]*$")
+        return clean
+
+    def model_post_init(self, __context: Any) -> None:
+        if not self.provider_id and not self.protocol_id:
+            raise ValueError("Provider contribution must declare provider_id or protocol_id")
+        if self.mode == "custom_transport" and self.register_wire_format and not self.protocol_id:
+            raise ValueError(
+                "register_wire_format=True requires protocol_id on custom_transport provider"
+            )
+
+
 class CapabilitiesSection(SdkModel):
     backend: BackendCapability | None = None
     sandbox: SandboxCapability | None = None
@@ -220,6 +272,7 @@ class CapabilitiesSection(SdkModel):
     triggers: list[TriggerContribution] = Field(default_factory=list)
     sinks: list[SinkContribution] = Field(default_factory=list)
     mentions: list[MentionContribution] = Field(default_factory=list)
+    providers: list[ProviderContribution] = Field(default_factory=list)
 
 
 class PermissionsSection(SdkModel):
@@ -232,6 +285,7 @@ class PermissionsSection(SdkModel):
     rpc_write_thread: bool = False
     kernel_in_process: bool = False
     theme_override: bool = False
+    provider_register: bool = False
 
 
 class SettingSchema(SdkModel):
@@ -297,6 +351,7 @@ __all__ = [
     "TriggerContribution",
     "SinkContribution",
     "MentionContribution",
+    "ProviderContribution",
     "SkillsCapability",
     "CapabilitiesSection",
     "PermissionsSection",

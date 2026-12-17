@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 from ...errors import (
@@ -12,6 +13,7 @@ from ...errors import (
     plugin_not_found,
     plugin_permission_denied,
 )
+from ...plugins.manifest import encode_plugin_icon
 
 
 class PluginMethodsMixin:
@@ -173,21 +175,53 @@ class PluginMethodsMixin:
             settings_schema: dict[str, Any] = {}
             secrets_schema: dict[str, Any] = {}
             settings_vals: dict[str, Any] = {}
+            providers_meta: list[dict[str, Any]] = []
+            provider_auth_states: dict[str, dict[str, Any]] = {}
             description = ""
+            install_path_str = str(rec.get("install_path") or "")
+            install_dir = Path(install_path_str) if install_path_str else None
+            icon: str | None = None
             try:
+                from ...providers.store import (
+                    load_all_oauth_tokens,
+                    load_credentials,
+                    summarize_oauth_state,
+                )
+
                 man = self.marketplace.get_installed_manifest(pid)
                 description = man.plugin.description
                 settings_schema = {k: v.model_dump() for k, v in man.settings.items()}
                 secrets_schema = {k: v.model_dump() for k, v in man.secrets.items()}
                 settings_vals = self.marketplace.get_plugin_settings(pid, manifest=man)
+                icon = encode_plugin_icon(install_dir, man.plugin.icon or rec.get("icon"))
+                providers_meta = [p.model_dump() for p in man.capabilities.providers]
+                if providers_meta:
+                    oauth_map = load_all_oauth_tokens()
+                    api_creds = load_credentials()
+                    for pspec in providers_meta:
+                        prov_id = str(pspec.get("provider_id") or "").strip().lower()
+                        if not prov_id:
+                            continue
+                        st_summary = summarize_oauth_state(oauth_map.get(prov_id))
+                        if not st_summary["authenticated"] and api_creds.get(prov_id):
+                            st_summary = {
+                                "authenticated": True,
+                                "mode": "api_key",
+                                "account_id": None,
+                                "account_label": None,
+                                "expires_at": None,
+                                "needs_reauth": False,
+                            }
+                        provider_auth_states[prov_id] = st_summary
             except Exception:  # noqa: BLE001
-                pass
+                icon = encode_plugin_icon(install_dir, rec.get("icon"))
             plugins_out.append(
                 {
                     "plugin_id": pid,
                     "name": rec.get("name") or pid,
                     "version": rec.get("version") or "0.0.0",
                     "description": description,
+                    "icon": icon,
                     "tier": rec.get("tier") or "stable",
                     "plugin_api": rec.get("plugin_api") or "1",
                     "enabled": bool(rec.get("enabled", True)),
@@ -196,6 +230,8 @@ class PluginMethodsMixin:
                     "install_path": str(rec.get("install_path") or ""),
                     "capabilities": list(rec.get("capabilities") or []),
                     "permissions": dict(rec.get("permissions") or {}),
+                    "providers": providers_meta,
+                    "provider_auth_states": provider_auth_states,
                     "settings": settings_vals,
                     "settings_schema": settings_schema,
                     "secrets_schema": secrets_schema,
@@ -213,11 +249,13 @@ class PluginMethodsMixin:
             if pid in seen_ids:
                 continue
             seen_ids.add(pid)
+            plug_meta = spec.manifest.get("plugin") or {}
             plugins_out.append(
                 {
                     "plugin_id": pid,
                     "name": pid,
-                    "version": str((spec.manifest.get("plugin") or {}).get("version") or "0.0.0"),
+                    "version": str(plug_meta.get("version") or "0.0.0"),
+                    "icon": encode_plugin_icon(spec.plugin_dir, plug_meta.get("icon")),
                     "tier": "stable",
                     "plugin_api": "1",
                     "enabled": True,
@@ -279,12 +317,29 @@ class PluginMethodsMixin:
         plugin_id = str(params.get("plugin_id") or "").strip()
         if not plugin_id:
             raise invalid_params("plugin_id is required")
+        declared_provider_ids: list[str] = []
+        try:
+            man = self.marketplace.get_installed_manifest(plugin_id)
+            declared_provider_ids = [
+                str(p.provider_id or "").strip().lower()
+                for p in man.capabilities.providers
+                if str(p.provider_id or "").strip()
+            ]
+        except Exception:  # noqa: BLE001
+            pass
         if self.plugin_host.is_running and plugin_id in self.plugin_host._loaded_specs:
             try:
                 await self.plugin_host.unload_plugin(plugin_id)
             except Exception:  # noqa: BLE001
                 pass
         self.sandbox_registry.unregister_plugin(plugin_id)
+        if declared_provider_ids:
+            from ...providers.store import delete_oauth_tokens
+
+            for pid_key in declared_provider_ids:
+                delete_oauth_tokens(pid_key)
+                if hasattr(self, "provider_plugins"):
+                    self.provider_plugins.invalidate_cache(pid_key)
         res = await asyncio.to_thread(self.marketplace.uninstall, plugin_id)
         if self.plugin_host.is_running:
             await self._sync_stable_plugins(force_reload=True)
@@ -300,6 +355,8 @@ class PluginMethodsMixin:
             raise invalid_params("plugin_id is required")
         res = await asyncio.to_thread(self.marketplace.enable, plugin_id)
         await self._sync_stable_plugins(force_reload=True)
+        if hasattr(self, "provider_plugins"):
+            self.provider_plugins.invalidate_cache()
         return res
 
     async def _rpc_plugin_disable(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -307,8 +364,11 @@ class PluginMethodsMixin:
         if not plugin_id:
             raise invalid_params("plugin_id is required")
         self.sandbox_registry.unregister_plugin(plugin_id)
+        # Preserve persisted OAuth tokens on disable so re-enabling does not force re-login.
         res = await asyncio.to_thread(self.marketplace.disable, plugin_id)
         await self._sync_stable_plugins(force_reload=True)
+        if hasattr(self, "provider_plugins"):
+            self.provider_plugins.invalidate_cache()
         return res
 
     async def _rpc_plugin_configure(self, params: dict[str, Any]) -> dict[str, Any]:

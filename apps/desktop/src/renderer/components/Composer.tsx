@@ -30,10 +30,14 @@ import { useComposerModels } from './composer/useComposerModels';
 import { useComposerState } from './composer/useComposerState';
 
 export {
+  AGENT_MODES,
   ENVS,
+  agentModeToFlags,
+  flagsToAgentMode,
   getAvailableEnvs,
   policiesToTier,
   tierToPolicies,
+  type AgentMode,
   type ExecEnv,
   type SandboxEnforcementInfo,
   type SecurityTier,
@@ -56,6 +60,9 @@ export const Composer = memo(function Composer({
   disabled = false,
   tier,
   onTierChange,
+  llmAutoApprove = false,
+  onToggleLlmAutoApprove,
+  approverModelLabel,
   env = 'local',
   onEnvChange,
   onConfigureRemote,
@@ -97,8 +104,8 @@ export const Composer = memo(function Composer({
   activity,
   onPluginNotify,
   sandboxBackends = EMPTY_BACKENDS,
-  planMode = false,
-  onTogglePlanMode,
+  agentMode = 'normal',
+  onAgentModeChange,
   compact = false,
 }: ComposerProps) {
   const { t } = useI18n();
@@ -432,6 +439,7 @@ export const Composer = memo(function Composer({
               setModelQuery={st.setModelQuery}
               onToggleOpen={() => {
                 st.setTierOpen(false);
+                st.setModeOpen(false);
                 onCloseTelemetry?.();
                 const next = !st.modelOpen;
                 if (next) {
@@ -477,6 +485,7 @@ export const Composer = memo(function Composer({
             sandboxEnforcement={sandboxEnforcement}
             onToggleTier={() => {
               st.setModelOpen(false);
+              st.setModeOpen(false);
               onCloseTelemetry?.();
               st.setTierOpen((v) => !v);
             }}
@@ -484,6 +493,9 @@ export const Composer = memo(function Composer({
             onCloseTier={() => st.setTierOpen(false)}
             onConfigureRemote={onConfigureRemote}
             onTierChange={onTierChange}
+            llmAutoApprove={llmAutoApprove}
+            onToggleLlmAutoApprove={onToggleLlmAutoApprove}
+            approverModelLabel={approverModelLabel}
             telemetryRef={st.telemetryRef}
             telemetryOpen={telemetryOpen}
             ctxPct={ctxPct}
@@ -491,6 +503,7 @@ export const Composer = memo(function Composer({
             onToggleTelemetry={() => {
               st.setModelOpen(false);
               st.setTierOpen(false);
+              st.setModeOpen(false);
               onOpenTelemetry?.();
             }}
             telemetry={telemetry}
@@ -501,8 +514,17 @@ export const Composer = memo(function Composer({
             threadId={threadId}
             statusHudViews={statusHudViews}
             sandboxBackends={sandboxBackends}
-            planMode={planMode}
-            onTogglePlanMode={onTogglePlanMode}
+            modeRef={st.modeRef}
+            modeOpen={st.modeOpen}
+            onToggleMode={() => {
+              st.setModelOpen(false);
+              st.setTierOpen(false);
+              onCloseTelemetry?.();
+              st.setModeOpen((v) => !v);
+            }}
+            onCloseMode={() => st.setModeOpen(false)}
+            agentMode={agentMode}
+            onAgentModeChange={onAgentModeChange}
             running={running}
             onCancel={onCancel}
             canSend={canSend}

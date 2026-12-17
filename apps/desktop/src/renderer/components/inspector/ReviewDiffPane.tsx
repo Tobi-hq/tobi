@@ -11,10 +11,13 @@ import {
   Delta,
   EmptyState,
   IconButton,
+  InPageFindBar,
   OverflowTooltip,
+  ScrollArea,
   cx,
   splitSmartPath,
   staggerStyle,
+  useDomInPageSearch,
 } from '../ui';
 import { ExpandableDiffBody, baseName, type ParsedFile } from './diffParser';
 
@@ -49,6 +52,24 @@ export const ReviewDiffPane = memo(function ReviewDiffPane({
   const [showAllFiles, setShowAllFiles] = useState(false);
   const diffScrollRef = useRef<HTMLDivElement>(null);
 
+  const searchTagLabels = useMemo(
+    () => ({
+      tableHeader: t('scroll.tagTableHeader'),
+      tableCell: t('scroll.tagTableCell'),
+      codeBlock: t('scroll.tagCodeBlock'),
+      heading: t('scroll.tagHeading'),
+      toolOutput: t('scroll.tagToolOutput'),
+      diff: t('scroll.tagDiff'),
+    }),
+    [t],
+  );
+
+  const findSearch = useDomInPageSearch({
+    scrollerRef: diffScrollRef,
+    tagLabels: searchTagLabels,
+    refreshDeps: [current?.path, expandAll],
+  });
+
   useEffect(() => {
     setExpandAll(false);
   }, [current?.path]);
@@ -74,7 +95,13 @@ export const ReviewDiffPane = memo(function ReviewDiffPane({
   return (
     <div role="tabpanel" aria-label="Review" className="flex min-h-0 flex-1 flex-col">
       {files.length > 0 && (
-        <div className="flex items-center gap-1 border-b border-hairline px-gutter-sm py-2 overflow-x-auto">
+        <ScrollArea
+          axis="x"
+          variant="compact"
+          noEndClearance
+          className="border-b border-hairline"
+          viewportClassName="flex items-center gap-1 px-gutter-sm py-2"
+        >
           {visibleFiles.map((f, idx) => (
             <button
               key={f.path}
@@ -104,7 +131,7 @@ export const ReviewDiffPane = memo(function ReviewDiffPane({
                 : `${files.length} files`}
             </button>
           )}
-        </div>
+        </ScrollArea>
       )}
 
       <div className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest">
@@ -165,18 +192,41 @@ export const ReviewDiffPane = memo(function ReviewDiffPane({
                 )}
               </div>
             </div>
-            <div
-              ref={diffScrollRef}
-              className="tobi-scroll-stable min-h-0 flex-1 overflow-auto py-gutter-xs font-code text-code-sm"
-            >
-              <ExpandableDiffBody
-                rows={current.rows}
-                filePath={current.path}
-                client={client}
-                threadId={threadId}
-                expandAll={expandAll}
-                scrollContainerRef={diffScrollRef}
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              <InPageFindBar
+                open={findSearch.isOpen}
+                query={findSearch.query}
+                onChangeQuery={findSearch.setQuery}
+                matchCount={findSearch.matches.length}
+                activeIndex={findSearch.activeIndex}
+                onNext={findSearch.nextMatch}
+                onPrev={findSearch.prevMatch}
+                onClose={findSearch.close}
+                placeholder={t('scroll.findPlaceholder')}
+                noMatchesLabel={t('scroll.findNoMatches')}
+                prevLabel={t('scroll.findPrev')}
+                nextLabel={t('scroll.findNext')}
+                closeLabel={t('common.dismiss')}
               />
+              <ScrollArea
+                axis="both"
+                noEndClearance
+                viewportRef={diffScrollRef}
+                searchMatches={findSearch.matches}
+                activeMatchIndex={findSearch.activeIndex}
+                onSelectMatch={(idx) => findSearch.setActiveIndex(idx)}
+                className="flex min-h-0 flex-1 flex-col"
+                viewportClassName="min-h-0 flex-1 py-gutter-xs font-code text-code-sm"
+              >
+                <ExpandableDiffBody
+                  rows={current.rows}
+                  filePath={current.path}
+                  client={client}
+                  threadId={threadId}
+                  expandAll={expandAll}
+                  scrollContainerRef={diffScrollRef}
+                />
+              </ScrollArea>
             </div>
           </>
         )}

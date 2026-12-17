@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
-import type { ProviderPreset } from '../../../rpc/protocol';
+import type { ProviderPreset, ProviderProtocolOption } from '../../../rpc/protocol';
 import {
   loadLocalProviderProfiles,
   resolveProviderAvatar,
@@ -25,6 +25,7 @@ import {
 import { fetchAndMergeProviderConfigs } from './providerConfigHydration';
 import {
   FALLBACK_PRESETS,
+  FALLBACK_PROTOCOLS,
   buildEntries,
   loadLocalDisabledProviders,
   loadLocalHiddenProviders,
@@ -35,8 +36,13 @@ import {
 } from './providerHelpers';
 
 /** Complete state container and derived views for `ProviderManager`. */
-export function useProviderManagerState(client: TobiRpcClient, refreshToken: number) {
+export function useProviderManagerState(
+  client: TobiRpcClient,
+  refreshToken: number,
+  initialProviderName?: string | null,
+) {
   const [presets, setPresets] = useState<ProviderPreset[]>(FALLBACK_PRESETS);
+  const [protocols, setProtocols] = useState<ProviderProtocolOption[]>(FALLBACK_PROTOCOLS);
   const [providers, setProviders] = useState<ProviderEntry[]>([]);
   const [hiddenProviders, setHiddenProviders] = useState<string[]>(() => loadLocalHiddenProviders());
   const [disabledProviders, setDisabledProviders] = useState<string[]>(() =>
@@ -102,6 +108,9 @@ export function useProviderManagerState(client: TobiRpcClient, refreshToken: num
         const nextPresets =
           res.presets && res.presets.length > 0 ? res.presets : FALLBACK_PRESETS;
         setPresets(nextPresets);
+        const nextProtocols =
+          res.protocols && res.protocols.length > 0 ? res.protocols : FALLBACK_PROTOCOLS;
+        setProtocols(nextProtocols);
         const rawCredBackend = (res as { credential_backend?: unknown }).credential_backend;
         if (typeof rawCredBackend === 'string' && rawCredBackend.trim()) {
           setCredentialBackend(rawCredBackend.trim());
@@ -109,7 +118,7 @@ export function useProviderManagerState(client: TobiRpcClient, refreshToken: num
         const entries = buildEntries(nextPresets, res.providers);
         setProviders(entries);
         setSelectedName((cur) => {
-          const target = preferredName || cur || res.default_provider || '';
+          const target = preferredName || initialProviderName || cur || res.default_provider || '';
           if (target && entries.some((e) => e.name === target)) return target;
           return entries[0]?.name || '';
         });
@@ -118,7 +127,7 @@ export function useProviderManagerState(client: TobiRpcClient, refreshToken: num
         setProvidersError(e instanceof Error ? e.message : String(e));
       }
     },
-    [client],
+    [client, initialProviderName],
   );
 
   useEffect(() => {
@@ -126,8 +135,14 @@ export function useProviderManagerState(client: TobiRpcClient, refreshToken: num
   }, [loadProviders]);
 
   useEffect(() => {
-    if (refreshToken > 0) void loadProviders();
-  }, [loadProviders, refreshToken]);
+    if (refreshToken > 0) void loadProviders(initialProviderName ?? undefined);
+  }, [initialProviderName, loadProviders, refreshToken]);
+
+  useEffect(() => {
+    if (!initialProviderName) return;
+    setAdding(false);
+    setSelectedName(initialProviderName);
+  }, [initialProviderName]);
 
   useEffect(() => {
     let alive = true;
@@ -150,8 +165,11 @@ export function useProviderManagerState(client: TobiRpcClient, refreshToken: num
   const visibleProviders = useMemo(
     () =>
       providers
-        .filter((p) => p.custom || !hiddenProviderSet.has(p.name))
-        .map((p) => ({ ...p, enabled: p.enabled && !disabledProviderSet.has(p.name) })),
+        .filter((p) => p.custom || p.source === 'plugin' || !hiddenProviderSet.has(p.name))
+        .map((p) => ({
+          ...p,
+          enabled: p.source === 'plugin' ? p.enabled && !disabledProviderSet.has(p.name) : p.enabled && !disabledProviderSet.has(p.name),
+        })),
     [disabledProviderSet, hiddenProviderSet, providers],
   );
   const hiddenPresetsList = useMemo(
@@ -284,6 +302,7 @@ export function useProviderManagerState(client: TobiRpcClient, refreshToken: num
 
   return {
     providers,
+    protocols,
     hiddenProviders,
     setHiddenProviders,
     disabledProviders,

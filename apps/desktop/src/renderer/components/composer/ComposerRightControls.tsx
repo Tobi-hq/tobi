@@ -8,13 +8,15 @@ import type { PluginUiViewDescriptor, SandboxBackendInfo, Telemetry } from '../.
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n, type MsgKey } from '../../i18n';
 import { TelemetryDrawer } from '../TelemetryDrawer';
-import { Icon, Tooltip, cx } from '../ui';
+import { Icon, Switch, Tooltip, cx } from '../ui';
 import {
+  AGENT_MODES,
   ContextRingIcon,
   ENVS,
   OptionRow,
   TIERS,
   getAvailableEnvs,
+  type AgentMode,
   type ExecEnv,
   type SandboxEnforcementInfo,
   type SecurityTier,
@@ -37,6 +39,9 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   onCloseTier,
   onConfigureRemote,
   onTierChange,
+  llmAutoApprove = false,
+  onToggleLlmAutoApprove,
+  approverModelLabel,
   telemetryRef,
   telemetryOpen,
   ctxPct,
@@ -50,8 +55,12 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   threadId,
   statusHudViews,
   sandboxBackends = [],
-  planMode = false,
-  onTogglePlanMode,
+  modeRef,
+  modeOpen = false,
+  onToggleMode,
+  onCloseMode,
+  agentMode = 'normal',
+  onAgentModeChange,
   running,
   onCancel,
   canSend,
@@ -71,6 +80,9 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   onCloseTier: () => void;
   onConfigureRemote?: () => void;
   onTierChange: (next: SecurityTier) => void;
+  llmAutoApprove?: boolean;
+  onToggleLlmAutoApprove?: (next: boolean) => void;
+  approverModelLabel?: string;
   telemetryRef: RefObject<HTMLDivElement>;
   telemetryOpen: boolean;
   ctxPct: string | null;
@@ -84,8 +96,12 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   threadId?: string | null;
   statusHudViews?: PluginUiViewDescriptor[];
   sandboxBackends?: SandboxBackendInfo[];
-  planMode?: boolean;
-  onTogglePlanMode?: () => void;
+  modeRef: RefObject<HTMLDivElement>;
+  modeOpen?: boolean;
+  onToggleMode?: () => void;
+  onCloseMode?: () => void;
+  agentMode?: AgentMode;
+  onAgentModeChange?: (next: AgentMode) => void;
   running: boolean;
   onCancel?: () => void;
   canSend: boolean;
@@ -94,6 +110,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
 }) {
   const { t } = useI18n();
   const visibleEnvs = getAvailableEnvs(sandboxBackends);
+  const activeMode = AGENT_MODES.find((m) => m.value === agentMode) ?? AGENT_MODES[0];
   const isolationLevel = sandboxEnforcement?.isolation_level;
   const hasNonOsIsolation = Boolean(isolationLevel && isolationLevel !== 'os_enforced');
   const isOsEnforced = isolationLevel === 'os_enforced';
@@ -110,24 +127,63 @@ export const ComposerRightControls = memo(function ComposerRightControls({
     <div className="flex shrink-0 items-center gap-1">
       {!compact && (
         <>
-          {onTogglePlanMode && (
-            <Tooltip label={planMode ? t('composer.planModeOnHint') : t('composer.planModeOffHint')}>
-              <button
-                type="button"
-                aria-pressed={planMode}
-                aria-label={t('composer.planMode')}
-                onClick={onTogglePlanMode}
-                className={cx(
-                  'inline-flex h-8 items-center gap-1 rounded-md px-2 font-label text-label-sm transition-colors duration-state-change ease-state-change',
-                  planMode
-                    ? 'bg-primary/12 text-primary border border-primary/30'
-                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
-                )}
+          {onAgentModeChange && (
+            <div ref={modeRef} className="relative">
+              <Tooltip
+                label={`${t(activeMode.labelKey)} — ${t(activeMode.hintKey)}`}
+                disabled={modeOpen}
               >
-                <Icon name="assignment" size={15} />
-                <span className="hidden md:inline">{t('composer.planMode')}</span>
-              </button>
-            </Tooltip>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={modeOpen}
+                  aria-label={`${t('composer.agentMode')}: ${t(activeMode.labelKey)}`}
+                  onClick={onToggleMode}
+                  className={cx(
+                    'inline-flex h-8 items-center gap-1 rounded-md px-2 font-label text-label-sm transition-colors duration-state-change ease-state-change',
+                    agentMode === 'plan'
+                      ? 'bg-primary/12 text-primary border border-primary/30'
+                      : agentMode === 'goal'
+                        ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/35'
+                        : modeOpen
+                          ? 'bg-surface-container text-on-surface'
+                          : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
+                  )}
+                >
+                  <Icon name={activeMode.icon} size={15} />
+                  <span className="hidden md:inline">{t(activeMode.labelKey)}</span>
+                  <Icon name="expand_more" size={14} className="opacity-70" />
+                </button>
+              </Tooltip>
+
+              {modeOpen && (
+                <div
+                  role="menu"
+                  aria-label={t('composer.agentMode')}
+                  style={{ '--tobi-origin': 'bottom right', '--tobi-enter-y': '6px' } as CSSProperties}
+                  className="tobi-popover-in absolute right-0 bottom-10 z-30 w-64 rounded-lg border border-hairline bg-surface-container-lowest shadow-popover p-1 flex flex-col gap-0"
+                >
+                  <div className="px-gutter-xs py-gutter-2xs">
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      {t('composer.agentMode')}
+                    </span>
+                  </div>
+                  {AGENT_MODES.map((item) => (
+                    <OptionRow
+                      key={item.value}
+                      icon={item.icon}
+                      label={t(item.labelKey)}
+                      hint={t(item.hintKey)}
+                      selected={item.value === agentMode}
+                      onSelect={() => {
+                        onAgentModeChange(item.value);
+                        onCloseMode?.();
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Security tier & env button */}
@@ -136,7 +192,9 @@ export const ComposerRightControls = memo(function ComposerRightControls({
               label={
                 isolationBadgeLabel
                   ? `${t(activeTier.labelKey)} · ${isolationBadgeLabel}${isolationDetail ? ` — ${isolationDetail}` : ''}`
-                  : `${t(activeTier.labelKey)} · ${t(activeEnv.labelKey)}`
+                  : tier === 'sandbox' && llmAutoApprove
+                    ? `${t(activeTier.labelKey)} · ${t('composer.llmAutoApprove')} · ${t(activeEnv.labelKey)}`
+                    : `${t(activeTier.labelKey)} · ${t(activeEnv.labelKey)}`
               }
               disabled={tierOpen}
             >
@@ -148,7 +206,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
                 onClick={onToggleTier}
                 className={cx(
                   'inline-flex h-8 items-center justify-center gap-1 rounded-md text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container hover:text-on-surface',
-                  hasNonOsIsolation ? 'px-2' : 'w-8',
+                  hasNonOsIsolation || (tier === 'sandbox' && llmAutoApprove) ? 'px-2' : 'w-8',
                   tierOpen && 'bg-surface-container text-on-surface',
                 )}
               >
@@ -160,8 +218,11 @@ export const ComposerRightControls = memo(function ComposerRightControls({
                     isOsEnforced && 'text-diff-add',
                   )}
                 />
+                {tier === 'sandbox' && llmAutoApprove && (
+                  <Icon name="auto_awesome" size={14} className="text-primary" />
+                )}
                 {hasNonOsIsolation && (
-                  <span className="hidden lg:inline font-label text-[11px] text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                  <span className="hidden lg:inline font-label text-label-sm text-amber-700 dark:text-amber-400 whitespace-nowrap">
                     {isolationBadgeLabel}
                   </span>
                 )}
@@ -235,6 +296,38 @@ export const ComposerRightControls = memo(function ComposerRightControls({
                     />
                   ))}
                 </div>
+
+                {onToggleLlmAutoApprove && (
+                  <div className="border-t border-hairline px-gutter-xs py-gutter-xs flex items-center justify-between gap-gutter-sm">
+                    <div className="flex min-w-0 items-start gap-gutter-xs">
+                      <Icon
+                        name="auto_awesome"
+                        size={16}
+                        className={cx(
+                          'mt-1 shrink-0',
+                          tier === 'sandbox' && llmAutoApprove
+                            ? 'text-primary'
+                            : 'text-on-surface-variant',
+                        )}
+                      />
+                      <div className="flex min-w-0 flex-col">
+                        <span className="font-label text-label-md text-on-surface">
+                          {t('composer.llmAutoApprove')}
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          {tier === 'sandbox'
+                            ? `${t('composer.llmAutoApproveHint')} (${approverModelLabel?.trim() || t('composer.llmAutoApproveModelDefault')})`
+                            : t('composer.llmAutoApproveSandboxOnly')}
+                        </span>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={llmAutoApprove}
+                      onChange={onToggleLlmAutoApprove}
+                      label={t('composer.llmAutoApprove')}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

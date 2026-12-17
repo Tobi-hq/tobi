@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,8 @@ from ..sandbox import subproc
 
 _BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _VALID_PROTOCOLS = frozenset({"openai_chat", "openai_responses", "anthropic_messages", "gemini"})
+_OAUTH_KEY_PREFIX = "__oauth__:"
+_OAUTH_VALUE_PREFIX = "oauth_b64:"
 
 CREDENTIAL_BACKENDS = (
     "windows_dpapi",
@@ -571,12 +574,8 @@ def _write_raw_credentials_file(path: Path, data: dict[str, Any]) -> Path:
     return path
 
 
-def load_credentials() -> dict[str, str]:
-    """Load per-provider API keys from the active OS credential backend or ``credentials.json``.
-
-    Transparently decodes DPAPI encrypted envelopes, OS keychain manifests, and
-    legacy plaintext ``credentials.json`` files.
-    """
+def _load_all_credential_strings() -> dict[str, str]:
+    """Load all raw string entries (API keys and encoded OAuth bundles) from active backend."""
     path = credentials_path()
     raw = _read_raw_credentials_file(path)
     if not raw:
@@ -636,8 +635,22 @@ def load_credentials() -> dict[str, str]:
     return out
 
 
-def save_credentials(provs: dict[str, str]) -> Path:
-    """Persist per-provider API keys using the active OS credential backend (with safe fallback)."""
+def load_credentials() -> dict[str, str]:
+    """Load per-provider API keys from the active OS credential backend or ``credentials.json``.
+
+    Transparently decodes DPAPI encrypted envelopes, OS keychain manifests, and
+    legacy plaintext ``credentials.json`` files. Structured OAuth token bundles
+    stored under ``__oauth__:<provider>`` are excluded.
+    """
+    return {
+        k: v
+        for k, v in _load_all_credential_strings().items()
+        if not k.startswith(_OAUTH_KEY_PREFIX)
+    }
+
+
+def _save_all_credential_strings(provs: dict[str, str]) -> Path:
+    """Persist raw credential string entries using the active OS credential backend."""
     path = credentials_path()
     existing = _read_raw_credentials_file(path)
 
@@ -729,6 +742,109 @@ def save_credentials(provs: dict[str, str]) -> Path:
     return _write_raw_credentials_file(path, payload)
 
 
+def save_credentials(provs: dict[str, str]) -> Path:
+    """Persist per-provider API keys while preserving encrypted OAuth bundles."""
+    merged = {
+        k: v for k, v in _load_all_credential_strings().items() if k.startswith(_OAUTH_KEY_PREFIX)
+    }
+    for k, v in provs.items():
+        if (
+            isinstance(k, str)
+            and k
+            and not k.startswith(_OAUTH_KEY_PREFIX)
+            and isinstance(v, str)
+            and v
+        ):
+            merged[k] = v
+    return _save_all_credential_strings(merged)
+
+
+def _encode_oauth_bundle(tokens: dict[str, Any]) -> str:
+    raw_json = json.dumps(tokens, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _OAUTH_VALUE_PREFIX + base64.b64encode(raw_json).decode("ascii")
+
+
+def _decode_oauth_bundle(encoded: str) -> dict[str, Any] | None:
+    if not isinstance(encoded, str) or not encoded:
+        return None
+    payload = (
+        encoded[len(_OAUTH_VALUE_PREFIX) :] if encoded.startswith(_OAUTH_VALUE_PREFIX) else encoded
+    )
+    try:
+        raw_bytes = (
+            base64.b64decode(payload.encode("ascii"))
+            if encoded.startswith(_OAUTH_VALUE_PREFIX)
+            else payload.encode("utf-8")
+        )
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def load_all_oauth_tokens() -> dict[str, dict[str, Any]]:
+    """Load all persisted OAuth token bundles keyed by ``provider_name``."""
+    out: dict[str, dict[str, Any]] = {}
+    for k, v in _load_all_credential_strings().items():
+        if not k.startswith(_OAUTH_KEY_PREFIX):
+            continue
+        prov = k[len(_OAUTH_KEY_PREFIX) :]
+        decoded = _decode_oauth_bundle(v)
+        if prov and decoded is not None:
+            out[prov] = decoded
+    return out
+
+
+def load_oauth_tokens(provider_name: str) -> dict[str, Any] | None:
+    """Load the OAuth token bundle for ``provider_name`` if present."""
+    clean = validate_provider_name(provider_name)
+    encoded = _load_all_credential_strings().get(f"{_OAUTH_KEY_PREFIX}{clean}")
+    return _decode_oauth_bundle(encoded) if encoded else None
+
+
+def save_oauth_tokens(provider_name: str, tokens: dict[str, Any]) -> Path:
+    """Persist an OAuth token bundle via the active OS-backed credential store."""
+    clean = validate_provider_name(provider_name)
+    if not isinstance(tokens, dict):
+        raise ValueError("tokens must be a dict")
+    all_entries = _load_all_credential_strings()
+    all_entries[f"{_OAUTH_KEY_PREFIX}{clean}"] = _encode_oauth_bundle(dict(tokens))
+    return _save_all_credential_strings(all_entries)
+
+
+def delete_oauth_tokens(provider_name: str) -> bool:
+    """Delete any persisted OAuth token bundle for ``provider_name``."""
+    clean = validate_provider_name(provider_name)
+    key = f"{_OAUTH_KEY_PREFIX}{clean}"
+    all_entries = _load_all_credential_strings()
+    if key not in all_entries:
+        return False
+    all_entries.pop(key, None)
+    _save_all_credential_strings(all_entries)
+    return True
+
+
+def summarize_oauth_state(tokens: dict[str, Any] | None) -> dict[str, Any]:
+    """Return a secret-free summary dictionary for ``provider.list`` / ``provider.auth.status``."""
+    if not isinstance(tokens, dict) or not tokens.get("access_token"):
+        return {
+            "authenticated": False,
+            "mode": None,
+            "account_id": None,
+            "account_label": None,
+            "expires_at": None,
+            "needs_reauth": bool(tokens.get("needs_reauth")) if isinstance(tokens, dict) else False,
+        }
+    return {
+        "authenticated": True,
+        "mode": tokens.get("auth_mode") or "oauth_pkce",
+        "account_id": tokens.get("account_id"),
+        "account_label": tokens.get("account_label"),
+        "expires_at": tokens.get("expires_at"),
+        "needs_reauth": bool(tokens.get("needs_reauth", False)),
+    }
+
+
 def _write_credentials(provs: dict[str, str]) -> Path:
     return save_credentials(provs)
 
@@ -773,7 +889,12 @@ def delete_credential(provider_name: str | None = None) -> bool:
     if not path.exists():
         return False
     if provider_name is None:
-        save_credentials({})
+        oauth_entries = {
+            k: v
+            for k, v in _load_all_credential_strings().items()
+            if k.startswith(_OAUTH_KEY_PREFIX)
+        }
+        _save_all_credential_strings(oauth_entries)
         return True
     provs = load_credentials()
     if provider_name not in provs:
@@ -803,10 +924,16 @@ def save_provider_config(
     set_default: bool = False,
     scope: str = "user",
     workspace_root: str | None = None,
+    allowed_protocols: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Persist a ``[providers.<name>]`` entry and optional credential."""
     clean_name = validate_provider_name(name)
-    if protocol not in _VALID_PROTOCOLS:
+    valid_protocols = set(_VALID_PROTOCOLS)
+    if allowed_protocols:
+        valid_protocols.update(
+            str(p).strip().lower() for p in allowed_protocols if isinstance(p, str) and p.strip()
+        )
+    if protocol not in valid_protocols:
         raise ValueError(f"unsupported protocol: {protocol!r}")
     base = (api_base or "").strip().rstrip("/")
     if not base:
@@ -908,7 +1035,12 @@ def remove_provider_config(
                     cfg.pop(table_key, None)
                 dirty = True
 
-        for setting_key in ("models.default", "models.fold", "models.subagent"):
+        for setting_key in (
+            "models.default",
+            "models.fold",
+            "models.subagent",
+            "models.approver",
+        ):
             val = cfg.get(setting_key)
             if isinstance(val, str) and val.startswith(model_prefix):
                 cfg.pop(setting_key, None)
@@ -1038,16 +1170,21 @@ __all__ = [
     "active_credential_backend",
     "credential_backend_status",
     "delete_credential",
+    "delete_oauth_tokens",
     "dumps_toml",
     "list_configured_providers",
+    "load_all_oauth_tokens",
     "load_config",
     "load_credentials",
+    "load_oauth_tokens",
     "mask_secret",
     "migrate_credentials",
     "read_toml_file",
     "remove_provider_config",
     "save_credentials",
+    "save_oauth_tokens",
     "save_provider_config",
     "set_credential",
+    "summarize_oauth_state",
     "validate_provider_name",
 ]

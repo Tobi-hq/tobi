@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-from tobi_harness.errors import RpcError
 from tobi_harness.hooks import HookBlock
 from tobi_harness.kernel import ServerKernel
 from tobi_harness.providers import ProviderRequest, ProviderResponse, ToolCallRequest
@@ -204,11 +203,13 @@ async def test_rules_engine_triggers_demotion_and_read_security(
         )
         assert ok_res.ok and "ALWAYS_GLOBAL_RULE_BODY" in ok_res.output
 
-        # Security: read_file MUST reject TOBI_HOME/credentials.json!
-        with pytest.raises(RpcError):
-            await st.registry.dispatch(
-                "read_file", {"path": str(home / "credentials.json")}, thread=st
-            )
+        # Security: read_file MUST block TOBI_HOME/credentials.json with clear feedback (never expose secret)
+        blocked = await st.registry.dispatch(
+            "read_file", {"path": str(home / "credentials.json")}, thread=st
+        )
+        assert not blocked.ok
+        assert "SUPER_SECRET_KEY" not in blocked.output
+        assert "-32004" in blocked.output
     finally:
         await kernel.aclose()
 

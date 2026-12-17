@@ -275,6 +275,23 @@ export function ProviderApiSettingsModal({
         />
       </div>
 
+      {active.source === 'plugin' && (
+        <div className="flex flex-col gap-1 rounded-lg border border-hairline bg-surface-container-low px-gutter-sm py-gutter-xs">
+          <span className="font-label text-label-sm text-on-surface-variant">
+            {t('providers.pluginTransportSummary')}
+          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 font-code text-code-sm text-on-surface">
+            <span>{active.mode || 'native_adapter'}</span>
+            <span>{active.wire}</span>
+          </div>
+          {active.host && (
+            <span className="truncate font-code text-code-sm text-on-surface-variant">
+              {active.host}
+            </span>
+          )}
+        </div>
+      )}
+
       <div className="border-t border-hairline pt-3">
         <span className="font-label text-label-sm text-on-surface-variant">
           {t('onboarding.apiSettings.cacheSection')}

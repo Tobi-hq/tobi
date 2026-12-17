@@ -6,7 +6,7 @@ import { memo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { PendingPlanApproval, PlanStepItem } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, ExpandChevron, Expandable, Icon, cx } from '../ui';
+import { Button, ExpandChevron, Expandable, Icon, ScrollArea, ScrollableTextarea, cx } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -105,7 +105,13 @@ export const PlanChecklistBar = memo(function PlanChecklistBar({
 
       <Expandable open={open}>
         {(open || everOpened) && (
-          <div className="mt-2 flex max-h-40 flex-col gap-1 overflow-y-auto border-t border-hairline/70 pt-2">
+          <ScrollArea
+            axis="y"
+            variant="compact"
+            noEndClearance
+            className="mt-2 border-t border-hairline/70"
+            viewportClassName="flex max-h-40 flex-col gap-1 pt-2"
+          >
             {steps.map((s) => {
               const ic = stepIcon(s.status, running);
               return (
@@ -133,7 +139,7 @@ export const PlanChecklistBar = memo(function PlanChecklistBar({
                 </div>
               );
             })}
-          </div>
+          </ScrollArea>
         )}
       </Expandable>
     </div>
@@ -200,7 +206,7 @@ export const PlanReviewCard = memo(function PlanReviewCard({
 
       {reviseOpen && (
         <div className="border-t border-hairline bg-surface-container-low/40 px-inset-md py-inset-sm flex flex-col gap-rel-related">
-          <textarea
+          <ScrollableTextarea
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
             placeholder={t('plan.revisePlaceholder')}

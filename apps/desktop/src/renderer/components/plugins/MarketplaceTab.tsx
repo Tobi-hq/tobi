@@ -5,6 +5,7 @@
 import type { InstalledPluginInfo, MarketplacePluginSummary, MarketplaceSource } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { Button, DelayedSkeleton, EmptyState, Icon, SearchField, Tag, cx, staggerStyle } from '../ui';
+import { PluginLogo } from './PluginLogo';
 import {
   CAPABILITY_META,
   tierLabel,
@@ -70,9 +71,7 @@ function MarketplacePluginCard({
       <div className="flex flex-col gap-gutter-sm">
         <div className="flex items-start justify-between gap-gutter-sm">
           <div className="flex min-w-0 items-center gap-gutter-sm">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-hairline bg-surface-container">
-              <Icon name={plugin.icon ?? 'extension'} size={18} className="text-on-surface" />
-            </div>
+            <PluginLogo icon={plugin.icon} name={plugin.name} size="md" />
             <div className="flex min-w-0 flex-col">
               <h2 className="truncate font-title text-title-md text-on-surface">{plugin.name}</h2>
               <span className="truncate font-body text-body-sm text-on-surface-variant">
@@ -101,6 +100,22 @@ function MarketplacePluginCard({
             </span>
           ))}
         </div>
+
+        {plugin.providers && plugin.providers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {plugin.providers.map((prov, idx) => (
+              <span
+                key={prov.provider_id || prov.protocol_id || idx}
+                className="inline-flex items-center gap-1 rounded border border-hairline bg-surface-container px-2 py-0 font-code text-code-sm text-on-surface-variant"
+              >
+                <span>{prov.label || prov.protocol_label || prov.provider_id || prov.protocol_id}</span>
+                {prov.mode === 'custom_transport' && prov.register_wire_format && (
+                  <span>· {t('plugins.providerWireBadge')}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-between border-t border-hairline pt-gutter-xs">
@@ -160,6 +175,7 @@ export function MarketplaceTab({
   const { t } = useI18n();
   const capabilityTabs: [CapabilityFilter, string][] = [
     ['all', t('plugins.capAll')],
+    ['providers', t('plugins.capProviders')],
     ['backend', t('plugins.capBackend')],
     ['sandbox', t('plugins.capSandbox')],
     ['frontend', t('plugins.capFrontend')],

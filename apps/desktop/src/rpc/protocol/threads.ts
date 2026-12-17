@@ -34,6 +34,8 @@ export interface ThreadCreateParams {
   approval_policy?: ApprovalPolicy;
   reasoning_effort?: string;
   plan_mode?: boolean;
+  goal_mode?: boolean;
+  llm_auto_approve?: boolean;
   bare?: boolean;
   worktree?: boolean;
 }
@@ -123,6 +125,7 @@ export interface TurnStartParams {
   display_prompt?: string;
   attachments?: (string | TurnAttachment)[];
   plan_mode?: boolean;
+  goal_mode?: boolean;
 }
 
 export interface TurnStartResult {

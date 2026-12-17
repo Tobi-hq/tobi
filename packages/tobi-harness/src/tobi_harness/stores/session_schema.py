@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS threads (
     additional_roots TEXT,
     reasoning_effort TEXT,
     plan_mode INTEGER DEFAULT 0,
+    goal_mode INTEGER DEFAULT 0,
+    llm_auto_approve INTEGER DEFAULT 0,
     created_at REAL,
     updated_at REAL
 );
@@ -76,6 +78,10 @@ CREATE TABLE IF NOT EXISTS pending_approvals (
     command_preview TEXT,
     suggested_prefix TEXT,
     affected_paths TEXT,
+    llm_verdict TEXT,
+    llm_summary TEXT,
+    llm_risk_reason TEXT,
+    llm_model TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
     decision TEXT,
     created_at TEXT,
@@ -275,6 +281,8 @@ def _row_to_thread(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
     d["additional_roots"] = _normalize_extra_roots(d.get("additional_roots"))
     d["plan_mode"] = bool(d.get("plan_mode", 0))
+    d["goal_mode"] = bool(d.get("goal_mode", 0))
+    d["llm_auto_approve"] = bool(d.get("llm_auto_approve", 0))
     return d
 
 

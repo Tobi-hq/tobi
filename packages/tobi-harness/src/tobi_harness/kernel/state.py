@@ -114,6 +114,8 @@ class ThreadState:
     automation_guardrail_reason: str | None = None
     automation_assistant_text: str = ""
     plan_mode: bool = False
+    goal_mode: bool = False
+    llm_auto_approve: bool = False
     reasoning_effort: str | None = None
     plan_goal: str = ""
     plan_steps: list[dict[str, Any]] = field(default_factory=list)

@@ -12,6 +12,7 @@ import { parseTelemetry } from '../../../rpc/parse.mjs';
 import { useI18n } from '../../i18n';
 import type { StreamStore } from '../../state/stream';
 import { applyPluginThemeById } from '../../state/theme';
+import { flagsToAgentMode, type AgentMode } from '../Composer';
 import { pullSettings, type SettingValue } from '../settings/model';
 import { maybeSendSystemNotification, useFeedback } from '../ui';
 import type { Theme } from './storage';
@@ -30,7 +31,8 @@ export interface UseAppEffectsParams {
   setTheme: Dispatch<SetStateAction<Theme>>;
   setTelemetry: Dispatch<SetStateAction<Telemetry | null>>;
   setThread: Dispatch<SetStateAction<Thread | null>>;
-  setPlanMode?: Dispatch<SetStateAction<boolean>>;
+  setAgentMode?: Dispatch<SetStateAction<AgentMode>>;
+  setLlmAutoApprove?: Dispatch<SetStateAction<boolean>>;
   setDiffRefresh: Dispatch<SetStateAction<number>>;
   setTasksRefreshToken: Dispatch<SetStateAction<number>>;
   setTransportStatus: Dispatch<SetStateAction<TransportStatus>>;
@@ -64,7 +66,8 @@ export function useAppEffects({
   setTheme,
   setTelemetry,
   setThread,
-  setPlanMode,
+  setAgentMode,
+  setLlmAutoApprove,
   setDiffRefresh,
   setTasksRefreshToken,
   setTransportStatus,
@@ -182,10 +185,29 @@ export function useAppEffects({
       if (evt.event === 'thread.configured') {
         const settings = p.settings;
         if (settings && typeof settings === 'object') {
-          const pm = (settings as Record<string, unknown>).plan_mode;
-          if (typeof pm === 'boolean') {
-            setPlanMode?.(pm);
-            setThread((prev) => (prev ? { ...prev, plan_mode: pm } : prev));
+          const s = settings as Record<string, unknown>;
+          const hasPm = typeof s.plan_mode === 'boolean';
+          const hasGm = typeof s.goal_mode === 'boolean';
+          if (hasPm || hasGm) {
+            setThread((prev) => {
+              const nextPm = hasPm ? (s.plan_mode as boolean) : Boolean(prev?.plan_mode);
+              const nextGm = hasGm ? (s.goal_mode as boolean) : Boolean(prev?.goal_mode);
+              setAgentMode?.(flagsToAgentMode(nextPm, nextGm));
+              return prev ? { ...prev, plan_mode: nextPm, goal_mode: nextGm } : prev;
+            });
+            if (!activeThreadIdRef.current) {
+              setAgentMode?.(
+                flagsToAgentMode(
+                  hasPm ? (s.plan_mode as boolean) : false,
+                  hasGm ? (s.goal_mode as boolean) : false,
+                ),
+              );
+            }
+          }
+          const la = s.llm_auto_approve;
+          if (typeof la === 'boolean') {
+            setLlmAutoApprove?.(la);
+            setThread((prev) => (prev ? { ...prev, llm_auto_approve: la } : prev));
           }
         }
         return;
@@ -193,8 +215,13 @@ export function useAppEffects({
       if (evt.event === 'plan.mode_changed') {
         const pm = p.plan_mode;
         if (typeof pm === 'boolean') {
-          setPlanMode?.(pm);
-          setThread((prev) => (prev ? { ...prev, plan_mode: pm } : prev));
+          if (pm) {
+            setAgentMode?.('plan');
+            setThread((prev) => (prev ? { ...prev, plan_mode: true, goal_mode: false } : prev));
+          } else {
+            setAgentMode?.((cur) => (cur === 'plan' ? 'normal' : cur));
+            setThread((prev) => (prev ? { ...prev, plan_mode: false } : prev));
+          }
         }
         return;
       }
@@ -347,7 +374,8 @@ export function useAppEffects({
     setConnecting,
     setConnectionError,
     setDiffRefresh,
-    setPlanMode,
+    setLlmAutoApprove,
+    setAgentMode,
     setTasksRefreshToken,
     setTelemetry,
     setTheme,

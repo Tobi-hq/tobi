@@ -100,6 +100,8 @@ export interface ThreadRpcMethodMap {
       effort?: Effort;
       reasoning_effort?: Effort | 'default';
       plan_mode?: boolean;
+      goal_mode?: boolean;
+      llm_auto_approve?: boolean;
       fast?: boolean;
       approval_policy?: ApprovalPolicy;
       sandbox_policy?: SandboxPolicy;

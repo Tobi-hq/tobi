@@ -64,6 +64,16 @@ ERROR_NAMES: dict[int, str] = {
     AUTOMATION_RUN_NOT_FOUND: "AUTOMATION_RUN_NOT_FOUND",
 }
 
+SECURITY_RPC_CODES: frozenset[int] = frozenset(
+    {
+        UNAUTHORIZED,
+        PATH_OUTSIDE_WORKSPACE,
+        TOOLSET_FROZEN,
+        SANDBOX_SWITCH_FORBIDDEN,
+        PLUGIN_PERMISSION_DENIED,
+    }
+)
+
 
 class RpcError(Exception):
     """An error that maps cleanly onto a JSON-RPC 2.0 error object."""

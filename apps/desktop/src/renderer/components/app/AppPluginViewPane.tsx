@@ -5,7 +5,7 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { PluginUiViewDescriptor } from '../../../rpc/protocol';
-import { Icon, WindowControls } from '../ui';
+import { Icon, ScrollArea, WindowControls } from '../ui';
 
 const LazySandboxedWebview = lazy(() =>
   import('../plugins/SandboxedWebview').then((m) => ({ default: m.SandboxedWebview })),
@@ -44,7 +44,12 @@ export function AppPluginViewPane({
         </div>
         <WindowControls />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-gutter-lg">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="flex min-h-0 flex-1 flex-col p-gutter-lg"
+      >
         <Suspense fallback={null}>
           {activePluginView.layer === 'webview' ? (
             <LazySandboxedWebview
@@ -72,7 +77,7 @@ export function AppPluginViewPane({
             </div>
           )}
         </Suspense>
-      </div>
+      </ScrollArea>
     </main>
   );
 }

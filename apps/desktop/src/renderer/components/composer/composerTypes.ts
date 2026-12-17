@@ -13,7 +13,7 @@ import type {
   TurnAttachment,
 } from '../../../rpc/protocol';
 import type { TobiRpcClient } from '../../../rpc/client';
-import type { ExecEnv, SandboxEnforcementInfo, SecurityTier } from './composerMeta';
+import type { AgentMode, ExecEnv, SandboxEnforcementInfo, SecurityTier } from './composerMeta';
 import type { LiveTpsInfo, LiveTpsStreamSource } from './useLiveTps';
 
 export interface ComposerProps {
@@ -26,6 +26,9 @@ export interface ComposerProps {
   disabled?: boolean;
   tier: SecurityTier;
   onTierChange: (next: SecurityTier) => void;
+  llmAutoApprove?: boolean;
+  onToggleLlmAutoApprove?: (next: boolean) => void;
+  approverModelLabel?: string;
   env?: ExecEnv;
   onEnvChange?: (next: ExecEnv) => void;
   onConfigureRemote?: () => void;
@@ -67,7 +70,7 @@ export interface ComposerProps {
   activity?: ActivityEvent | null;
   onPluginNotify?: (message: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   sandboxBackends?: SandboxBackendInfo[];
-  planMode?: boolean;
-  onTogglePlanMode?: () => void;
+  agentMode?: AgentMode;
+  onAgentModeChange?: (next: AgentMode) => void;
   compact?: boolean;
 }

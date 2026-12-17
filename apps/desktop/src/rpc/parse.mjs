@@ -261,6 +261,13 @@ export function parsePendingApproval(raw) {
         ? raw.suggested_prefix.trim()
         : null,
     affected_paths: Array.isArray(raw.affected_paths) ? raw.affected_paths.map(String) : [],
+    llm_verdict: raw.llm_verdict === 'ask' || raw.llm_verdict === 'deny' ? raw.llm_verdict : null,
+    llm_summary: typeof raw.llm_summary === 'string' && raw.llm_summary.trim() ? raw.llm_summary.trim() : null,
+    llm_risk_reason:
+      typeof raw.llm_risk_reason === 'string' && raw.llm_risk_reason.trim()
+        ? raw.llm_risk_reason.trim()
+        : null,
+    llm_model: typeof raw.llm_model === 'string' && raw.llm_model.trim() ? raw.llm_model.trim() : null,
     status,
     created_at: typeof raw.created_at === 'string' ? raw.created_at : '',
     resolved_at: typeof raw.resolved_at === 'string' ? raw.resolved_at : null,

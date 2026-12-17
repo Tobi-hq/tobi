@@ -29,6 +29,8 @@ from .env_manager import PluginEnvManager
 from .manifest import (
     PLUGIN_ID_RE,
     diff_permissions,
+    encode_plugin_icon,
+    is_valid_relative_icon_path,
 )
 from .secrets import PluginSecretStore
 
@@ -56,6 +58,26 @@ DEFAULT_OFFICIAL_SOURCE: dict[str, Any] = {
 }
 
 
+def _raw_repo_file_url(url: str, ref: str, rel_path: str) -> str | None:
+    """Resolve a direct raw HTTPS URL for a repository file when hosted on GitHub or GitLab."""
+    clean = (url or "").strip().rstrip("/")
+    clean_ref = (ref or "").strip()
+    clean_rel = (rel_path or "").strip().lstrip("/")
+    if not clean or not clean_ref or not clean_rel:
+        return None
+    if clean.lower().endswith(".git"):
+        clean = clean[:-4]
+    gh_match = _GITHUB_HTTPS_RE.match(clean)
+    if gh_match:
+        owner, repo = gh_match.groups()
+        return f"https://raw.githubusercontent.com/{owner}/{repo}/{clean_ref}/{clean_rel}"
+    gl_match = _GITLAB_HTTPS_RE.match(clean)
+    if gl_match:
+        repo_path = gl_match.group(1)
+        return f"https://gitlab.com/{repo_path}/-/raw/{clean_ref}/{clean_rel}"
+    return None
+
+
 def _raw_index_url(url: str, branch: str) -> str | None:
     """Resolve a direct HTTPS URL for ``index.json`` when possible (avoids Git clone)."""
     clean = (url or "").strip()
@@ -65,18 +87,7 @@ def _raw_index_url(url: str, branch: str) -> str | None:
         ".json"
     ):
         return clean
-    normalized = clean.rstrip("/")
-    if normalized.lower().endswith(".git"):
-        normalized = normalized[:-4]
-    gh_match = _GITHUB_HTTPS_RE.match(normalized)
-    if gh_match:
-        owner, repo = gh_match.groups()
-        return f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/index.json"
-    gl_match = _GITLAB_HTTPS_RE.match(normalized)
-    if gl_match:
-        repo_path = gl_match.group(1)
-        return f"https://gitlab.com/{repo_path}/-/raw/{branch}/index.json"
-    return None
+    return _raw_repo_file_url(clean, branch, "index.json")
 
 
 def _http_fetch_index(raw_url: str, *, timeout_s: float = 15.0) -> dict[str, Any]:
@@ -156,6 +167,40 @@ def _git_source_url(url: str) -> str:
     if p.exists():
         return p.resolve().as_uri()
     return url
+
+
+def _isolated_git_env(dest: Path) -> dict[str, str]:
+    """Build a child-process environment that prevents git from escaping ``dest``."""
+    env = dict(os.environ)
+    for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        env.pop(var, None)
+    ceiling = str(dest.parent.resolve())
+    existing = env.get("GIT_CEILING_DIRECTORIES", "").strip()
+    if existing:
+        parts = [p for p in existing.split(os.pathsep) if p]
+        if ceiling not in parts:
+            parts.append(ceiling)
+        env["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(parts)
+    else:
+        env["GIT_CEILING_DIRECTORIES"] = ceiling
+    return env
+
+
+def _is_standalone_git_repo(dest: Path, env: dict[str, str]) -> bool:
+    """Return True only when ``dest`` itself is the git repository toplevel."""
+    if not (dest / ".git").exists():
+        return False
+    probe = run_sync(
+        ["git", "-C", str(dest), "rev-parse", "--show-toplevel"],
+        env=env,
+        timeout=10,
+    )
+    if probe.returncode != 0:
+        return False
+    try:
+        return Path((probe.stdout or "").strip()).resolve() == dest.resolve()
+    except OSError:
+        return False
 
 
 def _validate_version_pin(plugin_id: str, version: str, vmeta: dict[str, Any]) -> None:
@@ -535,9 +580,11 @@ class MarketplaceSourcesMixin:
             except (urllib.error.URLError, TimeoutError, OSError, ValueError, RpcError) as exc:
                 http_err = str(exc)
 
-        if (dest / ".git").exists():
+        git_env = _isolated_git_env(dest)
+        if _is_standalone_git_repo(dest, git_env):
             fetch = run_sync(
                 ["git", "-C", str(dest), "fetch", "--depth", "1", "origin", branch],
+                env=git_env,
                 timeout=60,
             )
             if fetch.returncode != 0:
@@ -549,6 +596,7 @@ class MarketplaceSourcesMixin:
                 )
             reset = run_sync(
                 ["git", "-C", str(dest), "reset", "--hard", "FETCH_HEAD"],
+                env=git_env,
                 timeout=30,
             )
             if reset.returncode != 0:
@@ -570,6 +618,7 @@ class MarketplaceSourcesMixin:
                     url,
                     str(dest),
                 ],
+                env=git_env,
                 timeout=120,
             )
             if clone.returncode != 0:
@@ -648,6 +697,57 @@ class MarketplaceSourcesMixin:
                 out.append((alias, p))
         return out
 
+    def _resolve_marketplace_icon(
+        self,
+        alias: str,
+        entry: dict[str, Any],
+        source_cfg: dict[str, Any] | None = None,
+    ) -> str | None:
+        raw_icon = entry.get("icon") or entry.get("logo")
+        if not isinstance(raw_icon, str):
+            return None
+        clean = raw_icon.strip()
+        if not clean:
+            return None
+        direct = encode_plugin_icon(None, clean)
+        if direct is not None:
+            return direct
+        rel = is_valid_relative_icon_path(clean)
+        if rel is None:
+            return None
+
+        latest_ver = str(entry.get("latest") or "").strip()
+        versions = entry.get("versions") if isinstance(entry.get("versions"), dict) else {}
+        vmeta = versions.get(latest_ver) if latest_ver else None
+        if not isinstance(vmeta, dict) and versions:
+            vmeta = next(iter(versions.values()), None)
+        vsrc = (vmeta.get("source") or {}) if isinstance(vmeta, dict) else {}
+        subdir = str(vsrc.get("subdir") or "").strip().strip("/")
+
+        cache_dir = self.marketplaces_dir / alias
+        if subdir:
+            local_sub = encode_plugin_icon(cache_dir / subdir, rel)
+            if local_sub is not None:
+                return local_sub
+        local_root = encode_plugin_icon(cache_dir, rel)
+        if local_root is not None:
+            return local_root
+
+        repo_rel = rel if (not subdir or rel.startswith(subdir + "/")) else f"{subdir}/{rel}"
+        if str(vsrc.get("kind") or "").lower() == "git" and vsrc.get("url") and vsrc.get("commit"):
+            raw_url = _raw_repo_file_url(str(vsrc["url"]), str(vsrc["commit"]), repo_rel)
+            if raw_url:
+                return raw_url
+        if source_cfg and source_cfg.get("url"):
+            raw_url = _raw_repo_file_url(
+                str(source_cfg["url"]),
+                str(source_cfg.get("branch") or "main"),
+                repo_rel,
+            )
+            if raw_url:
+                return raw_url
+        return None
+
     def search(
         self,
         *,
@@ -659,6 +759,7 @@ class MarketplaceSourcesMixin:
         cursor: str | None = None,
     ) -> dict[str, Any]:
         reg = self._read_registry().get("plugins", {})
+        sources_by_alias = {str(s.get("alias") or ""): s for s in self._get_sources()}
         q = (query or "").strip().lower()
         matches: list[dict[str, Any]] = []
 
@@ -689,8 +790,10 @@ class MarketplaceSourcesMixin:
                     "license": p.get("license") or "",
                     "trust_tier": p.get("trust_tier") or "community",
                     "capabilities": list(p.get("capabilities") or []),
+                    "providers": list(p.get("providers") or []),
                     "tags": list(p.get("tags") or []),
                     "homepage": p.get("homepage"),
+                    "icon": self._resolve_marketplace_icon(alias, p, sources_by_alias.get(alias)),
                     "latest": p.get("latest"),
                     "source": alias,
                     "installed_version": installed.get("version") if installed else None,
@@ -716,6 +819,7 @@ class MarketplaceSourcesMixin:
         version: str | None = None,
     ) -> dict[str, Any]:
         reg = self._read_registry().get("plugins", {})
+        sources_by_alias = {str(s.get("alias") or ""): s for s in self._get_sources()}
         installed = reg.get(plugin_id)
         found: tuple[str, dict[str, Any]] | None = None
         for alias, p in self._iter_cached_plugins(source=source):
@@ -749,8 +853,10 @@ class MarketplaceSourcesMixin:
             "license": p.get("license") or "",
             "trust_tier": p.get("trust_tier") or "community",
             "capabilities": list(p.get("capabilities") or []),
+            "providers": list(vmeta.get("providers") or p.get("providers") or []),
             "tags": list(p.get("tags") or []),
             "homepage": p.get("homepage"),
+            "icon": self._resolve_marketplace_icon(alias, p, sources_by_alias.get(alias)),
             "latest": p.get("latest"),
             "version": target_ver,
             "versions": list(versions.keys()),

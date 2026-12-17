@@ -5,7 +5,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useI18n } from '../../i18n';
 import type { WorkspaceOption } from '../NewConversationView';
-import { Icon, cx, useDismiss } from '../ui';
+import { Icon, ScrollArea, cx, useDismiss } from '../ui';
 
 /** Searchable workspace selector pill and popover menu. */
 export function WorkspaceSelectorMenu({
@@ -85,7 +85,7 @@ export function WorkspaceSelectorMenu({
               className="w-full rounded border border-hairline bg-surface-container-low px-gutter-xs py-1 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
           )}
-          <div className="max-h-64 overflow-y-auto">
+          <ScrollArea axis="y" variant="menu" viewportClassName="max-h-64">
             {workspaces.length === 0 ? (
               <span className="block px-gutter-xs py-gutter-xs font-body text-body-sm text-on-surface-variant">
                 {t('newConv.noRecentProjects')}
@@ -134,7 +134,7 @@ export function WorkspaceSelectorMenu({
                 );
               })
             )}
-          </div>
+          </ScrollArea>
           {onOpenFolder && (
             <div className="border-t border-hairline pt-1">
               <button

@@ -24,7 +24,7 @@ import type {
   TurnAttachment,
 } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
-import { DelayedSkeleton, Icon } from './ui';
+import { DelayedSkeleton, Icon, ScrollArea } from './ui';
 import { MentionPaletteRow } from './palettes/MentionPaletteRow';
 import {
   buildRootMentionActions,
@@ -293,7 +293,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, Props>(function M
         </span>
       </div>
 
-      <div className="max-h-72 overflow-y-auto p-1">
+      <ScrollArea axis="y" variant="menu" viewportClassName="max-h-72 p-1">
         {isRoot ? (
           <div className="flex flex-col gap-2">
             <div className="flex flex-col gap-1">
@@ -360,7 +360,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, Props>(function M
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   );
 });

@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n';
 import { useActiveModalHost } from './motion';
 import { Icon, cx } from './primitives';
+import { ScrollArea } from './scroll';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -282,7 +283,7 @@ export function Select<T extends string>({
                 className="w-full rounded border border-hairline bg-surface-container-low px-gutter-xs py-1 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
               />
             )}
-            <div className="max-h-60 overflow-y-auto">
+            <ScrollArea axis="y" variant="menu" viewportClassName="max-h-60">
               {filtered.length === 0 ? (
                 <div className="px-gutter-xs py-gutter-sm text-center font-body text-body-sm text-on-surface-variant">
                   {noMatch}
@@ -324,7 +325,7 @@ export function Select<T extends string>({
                   );
                 })
               )}
-            </div>
+            </ScrollArea>
           </div>,
           portalTarget,
         )}

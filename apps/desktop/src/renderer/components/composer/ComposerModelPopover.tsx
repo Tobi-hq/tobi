@@ -12,7 +12,7 @@ import {
   resolveProviderDisplayName,
   type ProviderProfilesMap,
 } from '../ProviderAvatar';
-import { Icon, ModelBrandIcon, Segmented, cx } from '../ui';
+import { Icon, ModelBrandIcon, ScrollArea, Segmented, cx } from '../ui';
 import type { PopoverPos } from './ComposerAddCtxPopover';
 
 export interface ProviderModelItem {
@@ -195,10 +195,13 @@ export const ComposerModelPopover = memo(function ComposerModelPopover({
                     ) : (
                       <div className="grid min-h-0 flex-1 grid-cols-[164px_1fr]">
                         {/* Left column: Providers */}
-                        <div
-                          role="listbox"
-                          aria-label={t('composer.providersLabel')}
-                          className="flex flex-col gap-1 overflow-y-auto border-r border-hairline bg-surface-container-low/30 p-1"
+                        <ScrollArea
+                          axis="y"
+                          variant="menu"
+                          viewportRole="listbox"
+                          viewportAriaLabel={t('composer.providersLabel')}
+                          className="flex min-h-0 flex-col border-r border-hairline bg-surface-container-low/30"
+                          viewportClassName="flex flex-1 flex-col gap-1 p-1"
                         >
                           {sortedProviders.map((p) => {
                             const isPanelActive = activePanelProv?.name === p.name;
@@ -253,7 +256,7 @@ export const ComposerModelPopover = memo(function ComposerModelPopover({
                               </button>
                             );
                           })}
-                        </div>
+                        </ScrollArea>
 
                         {/* Right column: Models for selected provider */}
                         <div className="flex min-w-0 flex-col overflow-hidden">
@@ -269,10 +272,13 @@ export const ComposerModelPopover = memo(function ComposerModelPopover({
                             </div>
                           )}
 
-                          <div
-                            role="listbox"
-                            aria-label={t('composer.modelsLabel')}
-                            className="flex flex-1 flex-col gap-1 overflow-y-auto p-1"
+                          <ScrollArea
+                            axis="y"
+                            variant="menu"
+                            viewportRole="listbox"
+                            viewportAriaLabel={t('composer.modelsLabel')}
+                            className="flex min-h-0 flex-1 flex-col"
+                            viewportClassName="flex flex-1 flex-col gap-1 p-1"
                           >
                             {filteredPanelModels.length > 0 ? (
                               filteredPanelModels.map((m) => {
@@ -340,7 +346,7 @@ export const ComposerModelPopover = memo(function ComposerModelPopover({
                                   : t('onboarding.step2.noMatch')}
                               </span>
                             )}
-                          </div>
+                          </ScrollArea>
 
                           {onSelectModel && activePanelProv && (
                             <div className="flex shrink-0 items-center gap-2 border-t border-hairline p-1">

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { McpServerRecord } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, Modal, Segmented, useFeedback } from '../ui';
+import { Button, Modal, ScrollableTextarea, Segmented, useFeedback } from '../ui';
 import { parseEnvInput, splitCommandArgs } from './pluginsHelpers';
 
 // ---------------------------------------------------------------------------
@@ -179,12 +179,12 @@ export function McpAddModal({
 
         <label className="flex flex-col gap-1">
           <span className="font-label text-label-sm text-on-surface-variant">{t('plugins.mcpEnv')}</span>
-          <textarea
+          <ScrollableTextarea
             rows={3}
             value={envText}
             onChange={(e) => setEnvText(e.target.value)}
             placeholder={t('plugins.mcpEnvPlaceholder')}
-            className="rounded border border-hairline bg-surface-container-low px-gutter-sm py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
+            className="w-full rounded border border-hairline bg-surface-container-low px-gutter-sm py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
           />
         </label>
 

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { AutomationRecord } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, Checkbox, Icon, IconButton, Modal, cx, useDismiss } from '../ui';
+import { Button, Checkbox, Icon, IconButton, Modal, ScrollArea, cx, useDismiss } from '../ui';
 import { formatTrustDiff, recordDef, sandboxPolicyLabel, workspaceDisplayName } from './automationsHelpers';
 
 // ---------------------------------------------------------------------------
@@ -18,7 +18,13 @@ import { formatTrustDiff, recordDef, sandboxPolicyLabel, workspaceDisplayName } 
 export function UnifiedDiffBox({ diff }: { diff: string }) {
   const lines = useMemo(() => diff.replace(/\r\n/g, '\n').split('\n'), [diff]);
   return (
-    <div className="max-h-96 overflow-auto rounded-lg border border-hairline bg-surface-container-lowest font-code text-code-sm">
+    <ScrollArea
+      axis="both"
+      variant="compact"
+      noEndClearance
+      className="rounded-lg border border-hairline bg-surface-container-lowest"
+      viewportClassName="max-h-96 font-code text-code-sm"
+    >
       {lines.map((line, i) => {
         const cls = line.startsWith('@@')
           ? 'bg-surface-container-low text-on-surface-variant border-y border-hairline/60'
@@ -33,7 +39,7 @@ export function UnifiedDiffBox({ diff }: { diff: string }) {
           </div>
         );
       })}
-    </div>
+    </ScrollArea>
   );
 }
 
@@ -293,9 +299,17 @@ export function TrustReviewModal({
         <span className="font-label text-label-sm text-on-surface-variant">
           {t('automations.trustModal.promptLabel')}
         </span>
-        <pre className="max-h-40 overflow-auto rounded border border-hairline bg-surface-container-low p-3 font-body text-body-sm text-on-surface whitespace-pre-wrap selectable">
-          {currentDef.prompt}
-        </pre>
+        <ScrollArea
+          axis="both"
+          variant="compact"
+          noEndClearance
+          className="rounded border border-hairline bg-surface-container-low"
+          viewportClassName="max-h-40 p-3"
+        >
+          <pre className="font-body text-body-sm text-on-surface whitespace-pre-wrap selectable">
+            {currentDef.prompt}
+          </pre>
+        </ScrollArea>
       </div>
 
       <Checkbox

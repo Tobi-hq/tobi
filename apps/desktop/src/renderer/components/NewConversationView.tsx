@@ -16,10 +16,10 @@ import type {
 } from '../../rpc/protocol';
 import type { TobiRpcClient } from '../../rpc/client';
 import { useI18n } from '../i18n';
-import { Composer, type ExecEnv, type SecurityTier } from './Composer';
+import { Composer, type AgentMode, type ExecEnv, type SecurityTier } from './Composer';
 import { EnvSelectorMenu, SandboxBackendMenu } from './panes/EnvironmentSelectorMenus';
 import { WorkspaceSelectorMenu } from './panes/WorkspaceSelectorMenu';
-import { TobiLogoMark } from './ui';
+import { ScrollArea, TobiLogoMark } from './ui';
 
 /** Project/workspace item displayed in the `NewConversationView` picker and `CommandPalette`. */
 export interface WorkspaceOption {
@@ -41,6 +41,9 @@ interface Props {
   remoteEndpoint?: string;
   tier: SecurityTier;
   onTierChange: (next: SecurityTier) => void;
+  llmAutoApprove?: boolean;
+  onToggleLlmAutoApprove?: (next: boolean) => void;
+  approverModelLabel?: string;
   model?: string;
   provider?: string | null;
   providers?: ProviderSummary[];
@@ -65,8 +68,8 @@ interface Props {
   sandboxBackends?: SandboxBackendInfo[];
   sandboxBackend?: string;
   onSandboxBackendChange?: (backendId: string | undefined) => void;
-  planMode?: boolean;
-  onTogglePlanMode?: () => void;
+  agentMode?: AgentMode;
+  onAgentModeChange?: (next: AgentMode) => void;
   client?: TobiRpcClient;
   slotEntries?: PluginUiViewDescriptor[];
   slotConflicts?: SlotConflict[];
@@ -86,6 +89,9 @@ export const NewConversationView = memo(function NewConversationView({
   remoteEndpoint,
   tier,
   onTierChange,
+  llmAutoApprove = false,
+  onToggleLlmAutoApprove,
+  approverModelLabel,
   model,
   provider,
   providers,
@@ -110,8 +116,8 @@ export const NewConversationView = memo(function NewConversationView({
   sandboxBackends = [],
   sandboxBackend,
   onSandboxBackendChange,
-  planMode = false,
-  onTogglePlanMode,
+  agentMode = 'normal',
+  onAgentModeChange,
   client,
   slotEntries = [],
   slotConflicts = [],
@@ -125,7 +131,12 @@ export const NewConversationView = memo(function NewConversationView({
   const [backendMenuOpen, setBackendMenuOpen] = useState(false);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-8 py-10">
+    <ScrollArea
+      axis="y"
+      noEndClearance
+      className="flex min-h-0 flex-1 flex-col"
+      viewportClassName="flex flex-1 flex-col items-center justify-center px-8 py-10"
+    >
       <div className="flex w-full max-w-[960px] flex-col items-center gap-7">
         <div className="flex flex-col items-center gap-2 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-hairline bg-surface-container-low text-on-surface shadow-composer">
@@ -201,6 +212,9 @@ export const NewConversationView = memo(function NewConversationView({
             focusTrigger={focusTrigger}
             tier={tier}
             onTierChange={onTierChange}
+            llmAutoApprove={llmAutoApprove}
+            onToggleLlmAutoApprove={onToggleLlmAutoApprove}
+            approverModelLabel={approverModelLabel}
             env={env}
             onEnvChange={onEnvChange}
             onConfigureRemote={onOpenRemoteDialog}
@@ -225,8 +239,8 @@ export const NewConversationView = memo(function NewConversationView({
             hasActiveThread={false}
             onRunSlashCommand={onRunSlashCommand}
             sandboxBackends={sandboxBackends}
-            planMode={planMode}
-            onTogglePlanMode={onTogglePlanMode}
+            agentMode={agentMode}
+            onAgentModeChange={onAgentModeChange}
             client={client}
             workspaceRoot={activeWorkspaceRoot}
             slotEntries={slotEntries}
@@ -236,6 +250,6 @@ export const NewConversationView = memo(function NewConversationView({
           />
         </div>
       </div>
-    </div>
+    </ScrollArea>
   );
 });

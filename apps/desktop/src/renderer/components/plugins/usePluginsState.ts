@@ -27,11 +27,19 @@ import { usePluginActions } from './usePluginActions';
 // Types
 // ---------------------------------------------------------------------------
 
+export interface PluginsInitialFocus {
+  tab?: 'marketplace' | 'installed';
+  section?: 'mcp';
+  capabilityFilter?: CapabilityFilter;
+  pluginId?: string;
+  nonce: number;
+}
+
 export interface UsePluginsStateOptions {
   client: TobiRpcClient;
   threadId?: string | null;
   workspaceRoot?: string | null;
-  initialFocus?: { tab?: 'marketplace' | 'installed'; section?: 'mcp'; nonce: number } | null;
+  initialFocus?: PluginsInitialFocus | null;
   onPluginsChanged?: () => void;
   onSelectThread?: (
     threadId: string,
@@ -88,9 +96,11 @@ export function usePluginsState({
   const [settingsUiViews, setSettingsUiViews] = useState<PluginUiViewDescriptor[]>([]);
 
   const [installTarget, setInstallTarget] = useState<PendingInstallTarget | null>(null);
-  const [installDone, setInstallDone] = useState<{ plugin_id: string; version: string } | null>(
-    null,
-  );
+  const [installDone, setInstallDone] = useState<{
+    plugin_id: string;
+    version: string;
+    first_provider_id?: string | null;
+  } | null>(null);
   const [pendingUninstall, setPendingUninstall] = useState<InstalledPluginInfo | null>(null);
   const [uninstallBusy, setUninstallBusy] = useState(false);
   const [expand, setExpand] = useState<{ plugins: boolean; mcp: boolean; skills: boolean }>({
@@ -165,6 +175,8 @@ export function usePluginsState({
   useEffect(() => {
     if (!initialFocus || initialFocus.nonce === lastFocusNonceRef.current) return;
     lastFocusNonceRef.current = initialFocus.nonce;
+    setDetailPlugin(null);
+    setDetailInstalled(null);
     if (initialFocus.section === 'mcp') {
       setView('installed');
       setExpand((e) => ({ ...e, mcp: true }));
@@ -174,7 +186,44 @@ export function usePluginsState({
     } else if (initialFocus.tab) {
       setView(initialFocus.tab);
     }
+    if (initialFocus.capabilityFilter) {
+      setCapabilityFilter(initialFocus.capabilityFilter);
+    }
   }, [initialFocus]);
+
+  useEffect(() => {
+    if (!initialFocus?.pluginId || installedPlugins.length === 0) return;
+    const match = installedPlugins.find((p) => pluginDisplayId(p) === initialFocus.pluginId);
+    if (match) {
+      setDetailInstalled(match);
+      setDetailPlugin({
+        id: pluginDisplayId(match),
+        name: match.name ?? pluginDisplayId(match),
+        publisher:
+          match.publisher ??
+          (pluginDisplayId(match).includes('/') ? pluginDisplayId(match).split('/')[0] : 'local'),
+        summary: match.summary ?? match.description ?? '',
+        description: match.description ?? match.summary,
+        license: match.license,
+        trust_tier: match.trust_tier ?? 'local',
+        tier: match.tier,
+        plugin_api: match.plugin_api,
+        capabilities: match.capabilities ?? [],
+        homepage: match.homepage,
+        icon: match.icon,
+        latest: match.version,
+        version: match.version,
+        permissions: match.permissions ?? {},
+        providers: match.providers,
+        settings: match.settings_schema,
+        secrets: match.secrets_schema,
+        installed: true,
+        installed_version: match.version,
+        enabled: match.enabled,
+      });
+      setDetailTab('overview');
+    }
+  }, [initialFocus?.nonce, initialFocus?.pluginId, installedPlugins]);
 
   const installedById = useMemo(() => {
     const map = new Map<string, InstalledPluginInfo>();

@@ -52,6 +52,12 @@ def core_commands() -> list[dict[str, Any]]:
         _cmd("export", "Export canonical transcript + telemetry.", category="inspection"),
         _cmd("plan", "Toggle plan-mode structured planning.", category="model"),
         _cmd(
+            "goal",
+            "Toggle Goal Mode (thorough autonomous execution until verified).",
+            category="model",
+            scope="global",
+        ),
+        _cmd(
             "grill-me",
             "Relentless interactive interview to stress-test a plan or design.",
             aliases=["grill"],

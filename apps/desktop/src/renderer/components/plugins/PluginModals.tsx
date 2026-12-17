@@ -8,6 +8,7 @@ import type {
   MarketplaceSource,
   PermissionDiff,
   PluginInspectResult,
+  PluginProviderSpec,
   PluginTier,
   PluginTrustTier,
 } from '../../../rpc/protocol';
@@ -20,6 +21,7 @@ import {
   trustTone,
   type PendingInstallTarget,
 } from './pluginsHelpers';
+import { PluginLogo } from './PluginLogo';
 
 // ---------------------------------------------------------------------------
 // Primary Exports
@@ -35,7 +37,12 @@ export function InstallPermissionModal({
   client: TobiRpcClient;
   target: PendingInstallTarget | null;
   onClose: () => void;
-  onInstalled: (result: { plugin_id: string; version: string; requires_new_thread: boolean }) => Promise<void>;
+  onInstalled: (result: {
+    plugin_id: string;
+    version: string;
+    requires_new_thread: boolean;
+    providers?: PluginProviderSpec[];
+  }) => Promise<void>;
 }) {
   const { t } = useI18n();
   const [urlValue, setUrlValue] = useState('');
@@ -125,6 +132,7 @@ export function InstallPermissionModal({
     inspected?.name ?? detail?.name ?? summary?.name ?? target.plugin_id ?? 'Custom Plugin';
   const displayVersion = inspected?.version ?? target.version;
   const displaySummary = inspected?.summary ?? detail?.summary ?? summary?.summary;
+  const displayIcon = inspected?.icon ?? detail?.icon ?? summary?.icon;
   const trust: PluginTrustTier =
     target.mode === 'marketplace'
       ? detail?.trust_tier ?? summary?.trust_tier ?? 'community'
@@ -139,6 +147,7 @@ export function InstallPermissionModal({
   const diff: PermissionDiff | null | undefined =
     inspected?.permission_diff ?? detail?.permission_diff;
   const declaredSecretKeys = inspected?.secrets ? Object.keys(inspected.secrets) : [];
+  const declaredProviders = inspected?.providers ?? detail?.providers ?? summary?.providers ?? [];
 
   const canSubmit =
     accepted &&
@@ -237,7 +246,7 @@ export function InstallPermissionModal({
       )}
 
       <div className="flex flex-wrap items-center gap-2 rounded border border-hairline bg-surface-container-low p-gutter-sm">
-        <Icon name="extension" size={18} className="text-on-surface" />
+        <PluginLogo icon={displayIcon} name={displayName} size="sm" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1">
             <span className="font-title text-title-sm text-on-surface">{displayName}</span>
@@ -285,6 +294,37 @@ export function InstallPermissionModal({
             {diff.removed.map((perm) => (
               <li key={`rem-${perm}`} className="flex items-center gap-2 bg-diff-del-bg px-3 py-1 font-code text-code-sm text-diff-del">
                 <span>- {perm}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Registered Model Providers */}
+      {declaredProviders.length > 0 && (
+        <div className="flex flex-col gap-gutter-xs">
+          <span className="font-title text-title-sm text-on-surface">
+            {t('plugins.installModal.providersDeclared')}
+          </span>
+          <ul className="divide-y divide-hairline rounded border border-hairline bg-surface-container-lowest">
+            {declaredProviders.map((prov, idx) => (
+              <li
+                key={prov.provider_id || prov.protocol_id || idx}
+                className="flex items-center justify-between gap-gutter-xs px-gutter-sm py-gutter-xs"
+              >
+                <div className="flex min-w-0 flex-col">
+                  <span className="font-title text-title-sm text-on-surface">
+                    {prov.label || prov.protocol_label || prov.provider_id || prov.protocol_id}
+                  </span>
+                  <span className="font-code text-code-sm text-on-surface-variant">
+                    {prov.mode === 'custom_transport' && prov.protocol_id
+                      ? `${prov.mode} · ${prov.protocol_id}`
+                      : `${prov.mode || 'native_adapter'} · ${(prov.auth_modes ?? []).join(', ')}`}
+                  </span>
+                </div>
+                {prov.mode === 'native_adapter' && (
+                  <Tag tone="add">{t('plugins.providerNoMessagesTag')}</Tag>
+                )}
               </li>
             ))}
           </ul>

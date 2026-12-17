@@ -27,6 +27,10 @@ approval.deny: Deny
 approval.allowPrefix: 'Always "{prefix}"'
 approval.allowThread: Allow for thread
 approval.allowOnce: Allow once
+approval.aiReviewDanger: AI Security Review flagged risk
+approval.aiReviewCaution: AI Security Review escalated for confirmation
+approval.aiWhatItDoes: What this command does
+approval.aiWhyRisky: Why it requires confirmation / risk assessment
 
 # ---- notifications (20) ----
 notifications.title: Notifications
@@ -132,3 +136,15 @@ errorBoundary.reload: Reload window
 errorBoundary.tryRecover: Try recovering
 errorBoundary.reportIssue: Report issue
 errorBoundary.detailsSummary: Technical details (stack trace)
+
+scroll.findPlaceholder: Find in view...
+scroll.findNoMatches: No matches
+scroll.findPrev: Previous match
+scroll.findNext: Next match
+scroll.tagTableHeader: Table header
+scroll.tagTableCell: Table
+scroll.tagCodeBlock: Code block
+scroll.tagHeading: Heading
+scroll.tagToolOutput: Tool output
+scroll.tagDiff: Diff
+scroll.tagTableRows: "Table with {count} rows"

@@ -157,7 +157,7 @@ export const ProjectGroupRow = memo(function ProjectGroupRow({
     : 0;
 
   return (
-    <div className="flex flex-col gap-1">
+    <div data-scroll-group={group.name} className="flex flex-col gap-1">
       <div
         onContextMenu={(e) => {
           e.preventDefault();

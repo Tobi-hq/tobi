@@ -12,6 +12,7 @@ import {
   EmptyState,
   Icon,
   IconButton,
+  ScrollArea,
   SearchField,
   Segmented,
   Switch,
@@ -216,7 +217,13 @@ export function AutomationScheduleTab({
   const { t } = useI18n();
 
   return (
-    <div key="tab:schedule" className="tobi-view-in min-h-0 flex-1 overflow-y-scroll">
+    <ScrollArea
+      key="tab:schedule"
+      axis="y"
+      noEndClearance
+      className="tobi-view-in flex min-h-0 flex-1 flex-col"
+      viewportClassName="min-h-0 flex-1"
+    >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-gutter-xl px-gutter-xl py-gutter-lg">
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
           <div className="min-w-[240px] flex-1">
@@ -326,6 +333,6 @@ export function AutomationScheduleTab({
           </section>
         )}
       </div>
-    </div>
+    </ScrollArea>
   );
 }

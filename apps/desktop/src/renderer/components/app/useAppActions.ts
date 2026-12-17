@@ -15,7 +15,7 @@ import type {
 } from '../../../rpc/protocol';
 import type { StreamState } from '../../state/stream';
 import type { PaletteScope } from '../CommandPalette';
-import { policiesToTier, type SecurityTier } from '../Composer';
+import { policiesToTier, type AgentMode, type SecurityTier } from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import type { NavView } from '../LeftRail';
 import type { SettingsCategory, SettingsScope } from '../settings/model';
@@ -36,6 +36,8 @@ export interface UseAppActionsParams {
   setPrompt: Dispatch<SetStateAction<string>>;
   tier: SecurityTier;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
+  llmAutoApprove: boolean;
+  setLlmAutoApprove: Dispatch<SetStateAction<boolean>>;
   serverCommands: CommandDescriptor[];
   setTheme: Dispatch<SetStateAction<Theme>>;
   setVimMode: Dispatch<SetStateAction<boolean>>;
@@ -47,7 +49,7 @@ export interface UseAppActionsParams {
     initialPrompt?: string,
     projectIdOverride?: string | null,
     initialAttachments?: TurnAttachment[],
-    opts?: { displayPrompt?: string; planMode?: boolean },
+    opts?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
   ) => Promise<void>;
   openThread: (threadId: string, sinceSeq?: number | null, recordHistory?: boolean) => Promise<void>;
   goNewConversation: (recordHistory?: boolean, targetWorkspaceRoot?: string, projectId?: string) => void;
@@ -74,8 +76,8 @@ export interface UseAppActionsParams {
   setSelectedModel: Dispatch<SetStateAction<string | undefined>>;
   reasoningEffort: Effort | 'default';
   setReasoningEffort: Dispatch<SetStateAction<Effort | 'default'>>;
-  planMode: boolean;
-  setPlanMode: Dispatch<SetStateAction<boolean>>;
+  agentMode: AgentMode;
+  setAgentMode: Dispatch<SetStateAction<AgentMode>>;
   setRecentThreads: Dispatch<SetStateAction<ThreadSummary[]>>;
   setPinnedThreads: Dispatch<SetStateAction<string[]>>;
   setPinnedProjects: Dispatch<SetStateAction<string[]>>;
@@ -99,6 +101,8 @@ export function useAppActions(params: UseAppActionsParams) {
     setPrompt,
     tier,
     setTier,
+    llmAutoApprove,
+    setLlmAutoApprove,
     serverCommands,
     setTheme,
     setVimMode,
@@ -131,8 +135,8 @@ export function useAppActions(params: UseAppActionsParams) {
     setSelectedModel,
     reasoningEffort,
     setReasoningEffort,
-    planMode,
-    setPlanMode,
+    agentMode,
+    setAgentMode,
     setRecentThreads,
     setPinnedThreads,
     setPinnedProjects,
@@ -215,6 +219,8 @@ export function useAppActions(params: UseAppActionsParams) {
     setPrompt,
     tier,
     setTier,
+    llmAutoApprove,
+    setLlmAutoApprove,
     serverCommands,
     setTheme,
     setVimMode,
@@ -245,8 +251,8 @@ export function useAppActions(params: UseAppActionsParams) {
     setSelectedModel,
     reasoningEffort,
     setReasoningEffort: setPersistedReasoningEffort,
-    planMode,
-    setPlanMode,
+    agentMode,
+    setAgentMode,
     refreshActiveThreadMetadata,
     archiveThread: threadActions.archiveThread,
     setPinnedThreads,

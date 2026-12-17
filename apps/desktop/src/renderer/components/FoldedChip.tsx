@@ -13,6 +13,7 @@ import {
   Expandable,
   Icon,
   OptimisticStatus,
+  ScrollArea,
   Tag,
   Tooltip,
   cx,
@@ -176,13 +177,29 @@ export const FoldedChip = memo(function FoldedChip({ item, client, threadId, onP
                   {s.truncated && <span className="text-on-surface-variant">· truncated</span>}
                 </div>
                 {s.commands.length > 0 && (
-                  <pre className="mb-gutter-2xs overflow-x-auto rounded-sm bg-surface-container-low p-gutter-xs font-code text-code-sm text-on-surface">
-                    {s.commands.join('\n')}
-                  </pre>
+                  <ScrollArea
+                    axis="x"
+                    variant="compact"
+                    noEndClearance
+                    className="mb-gutter-2xs rounded-sm bg-surface-container-low"
+                    viewportClassName="p-gutter-xs"
+                  >
+                    <pre className="font-code text-code-sm text-on-surface">
+                      {s.commands.join('\n')}
+                    </pre>
+                  </ScrollArea>
                 )}
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-sm bg-surface-container-low p-gutter-xs font-code text-code-sm text-on-surface">
-                  {s.content}
-                </pre>
+                <ScrollArea
+                  axis="both"
+                  variant="compact"
+                  noEndClearance
+                  className="rounded-sm bg-surface-container-low"
+                  viewportClassName="max-h-64 p-gutter-xs"
+                >
+                  <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface">
+                    {s.content}
+                  </pre>
+                </ScrollArea>
               </div>
             ))}
           </div>

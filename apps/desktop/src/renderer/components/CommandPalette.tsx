@@ -14,6 +14,7 @@ import { useI18n } from '../i18n';
 import {
   DelayedSkeleton,
   Icon,
+  ScrollArea,
   cx,
   getMsSinceLastKeyDown,
   useAnimatedPresence,
@@ -294,31 +295,38 @@ export const CommandPalette = memo(function CommandPalette({
           </div>
         </div>
 
-        <ul className="tobi-scroll-stable min-h-0 max-h-[400px] flex-1 overflow-y-auto p-4 pt-2">
-          {entries.map((entry, idx) => (
-            <CommandPaletteRow
-              key={entry.key}
-              entry={entry}
-              active={idx === clampedIndex}
-              activeThreadId={activeThreadId}
-              buttonRef={(el) => {
-                itemRefs.current[entry.key] = el;
-              }}
-              onHover={() => setSelectedIndex(idx)}
-              onActivate={() => activateEntry(entry)}
-            />
-          ))}
-          {entries.length === 0 &&
-            (scope === 'files' && filesLoading ? (
-              <li>
-                <DelayedSkeleton loading rows={5} variant="mini" />
-              </li>
-            ) : (
-              <li className="px-3 py-6 text-center font-body text-body-sm text-on-surface-variant">
-                {renderEmptyState()}
-              </li>
+        <ScrollArea
+          axis="y"
+          variant="menu"
+          className="flex min-h-0 flex-1 flex-col"
+          viewportClassName="min-h-0 max-h-[400px] flex-1 p-4 pt-2"
+        >
+          <ul>
+            {entries.map((entry, idx) => (
+              <CommandPaletteRow
+                key={entry.key}
+                entry={entry}
+                active={idx === clampedIndex}
+                activeThreadId={activeThreadId}
+                buttonRef={(el) => {
+                  itemRefs.current[entry.key] = el;
+                }}
+                onHover={() => setSelectedIndex(idx)}
+                onActivate={() => activateEntry(entry)}
+              />
             ))}
-        </ul>
+            {entries.length === 0 &&
+              (scope === 'files' && filesLoading ? (
+                <li>
+                  <DelayedSkeleton loading rows={5} variant="mini" />
+                </li>
+              ) : (
+                <li className="px-3 py-6 text-center font-body text-body-sm text-on-surface-variant">
+                  {renderEmptyState()}
+                </li>
+              ))}
+          </ul>
+        </ScrollArea>
 
         <div className="flex items-center justify-between border-t border-hairline px-4 py-2 font-label text-label-sm text-on-surface-variant">
           <span>{t('palette.hintNavigate')}</span>

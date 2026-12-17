@@ -28,8 +28,11 @@ from .types import (
     ProviderRequest,
     ProviderResponse,
     ToolCallRequest,
+    apply_extra_headers,
+    apply_protocol_payload_options,
     apply_provider_session_headers,
     parse_tool_arguments,
+    resolve_endpoint_url,
 )
 
 
@@ -426,15 +429,27 @@ class OpenAIResponsesTransport:
 
     def __init__(self, config: ProviderConfig) -> None:
         self.config = config
-        base = config.api_base.rstrip("/")
-        self.url = base if base.endswith("/responses") else f"{base}/responses"
+        self.url = resolve_endpoint_url(
+            config.api_base,
+            "/responses",
+            config.protocol_options,
+        )
         self._fallback_session_id = f"tobi-{uuid.uuid4().hex[:16]}"
 
     def complete_sync(self, req: ProviderRequest) -> ProviderResponse:
-        payload = build_openai_responses_payload(
+        opts = (
+            self.config.protocol_options if isinstance(self.config.protocol_options, dict) else {}
+        )
+        if opts.get("force_stream"):
+            return self.complete_stream_sync(req)
+        payload = apply_protocol_payload_options(
+            build_openai_responses_payload(
+                req,
+                reasoning_models=self.config.reasoning_models,
+                include_encrypted_reasoning=self.config.include_encrypted_reasoning,
+            ),
+            self.config,
             req,
-            reasoning_models=self.config.reasoning_models,
-            include_encrypted_reasoning=self.config.include_encrypted_reasoning,
         )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = {"Content-Type": "application/json"}
@@ -446,6 +461,7 @@ class OpenAIResponsesTransport:
             req,
             fallback_session_id=self._fallback_session_id,
         )
+        apply_extra_headers(headers, self.config)
 
         def _make_req() -> urllib.request.Request:
             return urllib.request.Request(
@@ -471,14 +487,18 @@ class OpenAIResponsesTransport:
         on_delta: Callable[[str], Any] | None = None,
         on_reasoning_delta: Callable[[str], Any] | None = None,
     ) -> ProviderResponse:
-        payload = {
-            **build_openai_responses_payload(
-                req,
-                reasoning_models=self.config.reasoning_models,
-                include_encrypted_reasoning=self.config.include_encrypted_reasoning,
-            ),
-            "stream": True,
-        }
+        payload = apply_protocol_payload_options(
+            {
+                **build_openai_responses_payload(
+                    req,
+                    reasoning_models=self.config.reasoning_models,
+                    include_encrypted_reasoning=self.config.include_encrypted_reasoning,
+                ),
+                "stream": True,
+            },
+            self.config,
+            req,
+        )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
@@ -492,6 +512,7 @@ class OpenAIResponsesTransport:
             req,
             fallback_session_id=self._fallback_session_id,
         )
+        apply_extra_headers(headers, self.config)
 
         def _make_req() -> urllib.request.Request:
             return urllib.request.Request(

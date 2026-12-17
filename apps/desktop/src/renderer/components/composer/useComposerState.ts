@@ -32,6 +32,7 @@ export function useComposerState({
   onCloseTelemetry,
 }: UseComposerStateOptions) {
   const [tierOpen, setTierOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [panelProvider, setPanelProvider] = useState('');
   const [customModel, setCustomModel] = useState('');
@@ -57,6 +58,7 @@ export function useComposerState({
   const slashItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const mentionPaletteRef = useRef<MentionPaletteHandle>(null);
   const tierRef = useDismiss(tierOpen, () => setTierOpen(false));
+  const modeRef = useDismiss(modeOpen, () => setModeOpen(false));
   const telemetryRef = useDismiss(telemetryOpen, () => onCloseTelemetry?.());
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const addPopoverRef = useRef<HTMLDivElement>(null);
@@ -117,6 +119,8 @@ export function useComposerState({
   return {
     tierOpen,
     setTierOpen,
+    modeOpen,
+    setModeOpen,
     modelOpen,
     setModelOpen,
     panelProvider,
@@ -155,6 +159,7 @@ export function useComposerState({
     slashItemRefs,
     mentionPaletteRef,
     tierRef,
+    modeRef,
     telemetryRef,
     addBtnRef,
     addPopoverRef,

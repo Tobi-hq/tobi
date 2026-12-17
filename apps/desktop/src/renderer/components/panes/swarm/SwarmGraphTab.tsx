@@ -6,7 +6,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { SwarmMessageRecord } from '../../../../rpc/protocol';
 import { useI18n } from '../../../i18n';
-import { EmptyState, Icon, cx } from '../../ui';
+import { EmptyState, Icon, ScrollArea, cx } from '../../ui';
 import { PixelKiteSprite } from './SwarmAvatar';
 import {
   computeSwarmGraphSnapshot,
@@ -404,7 +404,12 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
       </div>
 
       {/* SVG Canvas */}
-      <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-inset-md py-inset-sm">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="flex min-h-0 flex-1 flex-col justify-between px-inset-md py-inset-sm"
+      >
         {mode === 'hive' ? (
           <svg viewBox="0 0 420 338" className="mx-auto w-full max-w-[440px] select-none">
             {hasActiveHex && (
@@ -708,7 +713,7 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
             </div>
           )}
         </div>
-      </div>
+      </ScrollArea>
     </div>
   );
 });

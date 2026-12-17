@@ -16,12 +16,14 @@ import {
   ExpandChevron,
   Expandable,
   Icon,
+  ScrollArea,
   Switch,
   Tag,
   WindowControls,
   cx,
 } from '../ui';
 import { PluginConfigurationPanel } from './PluginConfigurationPanel';
+import { PluginLogo } from './PluginLogo';
 import {
   CAPABILITY_META,
   describePermissions,
@@ -54,6 +56,7 @@ export interface PluginDetailProps {
   onToggleEnabled: () => void;
   onUninstall: () => void;
   onConfigured: () => Promise<void>;
+  onOpenProviderSettings?: (providerId: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,8 +133,10 @@ export const PluginDetail = memo(function PluginDetail({
   onToggleEnabled,
   onUninstall,
   onConfigured,
+  onOpenProviderSettings,
 }: PluginDetailProps) {
   const { t } = useI18n();
+  const detailProviders = installed?.providers ?? detail.providers ?? [];
   const permRows = useMemo(
     () => describePermissions(detail.permissions, t),
     [detail.permissions, t],
@@ -174,13 +179,16 @@ export const PluginDetail = memo(function PluginDetail({
         <WindowControls />
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-scroll">
+      <ScrollArea
+        axis="y"
+        noEndClearance
+        className="flex min-h-0 flex-1 flex-col"
+        viewportClassName="min-h-0 flex-1"
+      >
         <div className="tobi-view-in mx-auto flex w-full max-w-5xl flex-col gap-gutter-lg px-gutter-xl py-gutter-lg">
           <div className="flex items-start justify-between gap-gutter-md">
             <div className="flex min-w-0 flex-1 items-center gap-gutter-md">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-hairline bg-surface-container">
-                <Icon name="extension" size={24} className="text-on-surface" />
-              </div>
+              <PluginLogo icon={detail.icon ?? installed?.icon} name={detail.name} size="lg" />
               <div className="flex min-w-0 flex-1 flex-col gap-gutter-2xs">
                 <div className="flex flex-wrap items-center gap-gutter-xs">
                   <h1 className="font-headline text-headline-lg text-on-surface">{detail.name}</h1>
@@ -305,6 +313,79 @@ export const PluginDetail = memo(function PluginDetail({
                       </div>
                     </section>
                   )}
+
+                  {detailProviders.length > 0 && (
+                    <section className="flex flex-col gap-gutter-xs">
+                      <h2 className="font-title text-title-md text-on-surface">
+                        {t('plugins.detail.registeredProviders')}
+                      </h2>
+                      <div className="divide-y divide-hairline rounded border border-hairline bg-surface-container-lowest">
+                        {detailProviders.map((prov, idx) => {
+                          const pid = prov.provider_id || prov.protocol_id || `prov-${idx}`;
+                          const authSt = prov.provider_id
+                            ? installed?.provider_auth_states?.[prov.provider_id]
+                            : undefined;
+                          return (
+                            <div
+                              key={pid}
+                              className="flex flex-wrap items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm"
+                            >
+                              <div className="flex min-w-0 flex-col gap-1">
+                                <div className="flex flex-wrap items-center gap-gutter-xs">
+                                  <span className="font-title text-title-sm text-on-surface">
+                                    {prov.label || prov.protocol_label || pid}
+                                  </span>
+                                  {prov.billing_mode === 'subscription' && (
+                                    <Tag tone="running">{t('providers.subscriptionBadge')}</Tag>
+                                  )}
+                                  {prov.mode === 'custom_transport' && prov.register_wire_format && (
+                                    <Tag tone="neutral">{t('plugins.providerWireBadge')}</Tag>
+                                  )}
+                                  {installed && prov.provider_id && (
+                                    <Tag
+                                      tone={
+                                        authSt?.needs_reauth
+                                          ? 'del'
+                                          : authSt?.authenticated
+                                            ? 'add'
+                                            : 'neutral'
+                                      }
+                                    >
+                                      {authSt?.needs_reauth
+                                        ? t('providers.oauth.statusNeedsReauth')
+                                        : authSt?.authenticated
+                                          ? t('providers.oauth.statusAuthorized')
+                                          : t('providers.oauth.statusSignedOut')}
+                                    </Tag>
+                                  )}
+                                </div>
+                                <span className="font-code text-code-sm text-on-surface-variant">
+                                  {prov.provider_id ? `id=${prov.provider_id}` : ''}
+                                  {prov.protocol_id
+                                    ? ` · protocol_id=${prov.protocol_id}`
+                                    : prov.protocol
+                                      ? ` · ${prov.protocol}`
+                                      : ''}
+                                  {prov.auth_modes?.length
+                                    ? ` · ${prov.auth_modes.join(', ')}`
+                                    : ''}
+                                </span>
+                              </div>
+                              {installed && prov.provider_id && onOpenProviderSettings && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => onOpenProviderSettings(prov.provider_id!)}
+                                >
+                                  {t('plugins.manageProviderModels')}
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
                 </>
               )}
 
@@ -338,14 +419,38 @@ export const PluginDetail = memo(function PluginDetail({
               )}
 
               {tab === 'configure' && installed && (
-                <PluginConfigurationPanel
-                  client={client}
-                  plugin={installed}
-                  settingsSchema={detail.settings ?? installed.settings_schema}
-                  secretsSchema={detail.secrets ?? installed.secrets_schema}
-                  settingsUiView={settingsUiView}
-                  onSaved={onConfigured}
-                />
+                <div className="flex flex-col gap-gutter-md">
+                  {detailProviders.some((p) => Boolean(p.provider_id)) && onOpenProviderSettings && (
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-lg border border-hairline bg-surface-container-low p-gutter-md">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="font-title text-title-sm text-on-surface">
+                          {t('plugins.detail.providerAuthCardTitle')}
+                        </span>
+                        <span className="font-body text-body-sm text-on-surface-variant">
+                          {t('plugins.detail.providerAuthCardDesc')}
+                        </span>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          const firstPid = detailProviders.find((p) => Boolean(p.provider_id))?.provider_id;
+                          if (firstPid) onOpenProviderSettings(firstPid);
+                        }}
+                      >
+                        {t('plugins.manageProviderModels')}
+                      </Button>
+                    </div>
+                  )}
+                  <PluginConfigurationPanel
+                    client={client}
+                    plugin={installed}
+                    settingsSchema={detail.settings ?? installed.settings_schema}
+                    secretsSchema={detail.secrets ?? installed.secrets_schema}
+                    settingsUiView={settingsUiView}
+                    onSaved={onConfigured}
+                  />
+                </div>
               )}
             </div>
 
@@ -366,7 +471,7 @@ export const PluginDetail = memo(function PluginDetail({
             </aside>
           </div>
         </div>
-      </div>
+      </ScrollArea>
     </main>
   );
 });

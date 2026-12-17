@@ -15,6 +15,11 @@ import type {
   PricingCapabilitiesResult,
   PricingGetResult,
   PricingRefreshResult,
+  ProviderAuthCompleteResult,
+  ProviderAuthLogoutResult,
+  ProviderAuthPollResult,
+  ProviderAuthStartResult,
+  ProviderAuthState,
   ProviderListResult,
   ProviderModelsResult,
   ProviderSetParams,
@@ -26,6 +31,7 @@ import type {
   MarketplaceSource,
   PluginCapability,
   PluginInspectResult,
+  PluginProviderSpec,
   PluginSecretStatusEntry,
   PluginThemeDefinition,
   PluginTrustTier,
@@ -67,6 +73,30 @@ export interface PlatformRpcMethodMap {
       workspace_root?: string;
     };
     result: ProviderModelsResult;
+  };
+  'provider.auth.start': {
+    params: { provider: string; mode?: string };
+    result: ProviderAuthStartResult;
+  };
+  'provider.auth.poll': {
+    params: { flow_id: string };
+    result: ProviderAuthPollResult;
+  };
+  'provider.auth.complete': {
+    params: { flow_id: string; code?: string; redirect_url?: string };
+    result: ProviderAuthCompleteResult;
+  };
+  'provider.auth.cancel': {
+    params: { flow_id: string };
+    result: { cancelled: boolean; flow_id: string };
+  };
+  'provider.auth.logout': {
+    params: { provider: string; workspace_root?: string };
+    result: ProviderAuthLogoutResult;
+  };
+  'provider.auth.status': {
+    params: { provider: string };
+    result: ProviderAuthState & { provider_id: string };
   };
   'pricing.get': {
     params: {
@@ -172,6 +202,7 @@ export interface PlatformRpcMethodMap {
       plugin_id: string;
       version: string;
       requires_new_thread: boolean;
+      providers?: PluginProviderSpec[];
       plugin?: InstalledPluginInfo;
     };
   };

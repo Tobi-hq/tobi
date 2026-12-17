@@ -7,7 +7,7 @@ import type { TobiRpcClient } from '../../rpc/client';
 import type { BackgroundTaskRecord } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
 import { ShellTaskCard } from './panes/ShellTaskCard';
-import { DelayedSkeleton, EmptyState, Icon } from './ui';
+import { DelayedSkeleton, EmptyState, Icon, ScrollArea } from './ui';
 
 interface Props {
   client: TobiRpcClient;
@@ -163,7 +163,12 @@ export const TasksPane = memo(function TasksPane({
           description={t('tasks.emptyDesc')}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-rel-related overflow-y-auto p-inset-md">
+        <ScrollArea
+          axis="y"
+          noEndClearance
+          className="flex min-h-0 flex-1 flex-col"
+          viewportClassName="flex min-h-0 flex-1 flex-col gap-rel-related p-inset-md"
+        >
           {tasks.map((tk) => (
             <ShellTaskCard
               key={tk.task_id}
@@ -184,7 +189,7 @@ export const TasksPane = memo(function TasksPane({
               onSendStdin={() => void sendInput(tk.task_id)}
             />
           ))}
-        </div>
+        </ScrollArea>
       )}
     </div>
   );

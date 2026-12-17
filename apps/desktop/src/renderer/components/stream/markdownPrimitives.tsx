@@ -3,7 +3,7 @@
  * lazy-failing Markdown images, and memoized fenced `CodeBlock`.
  */
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Icon, cx } from '../ui';
+import { Icon, ScrollArea, cx } from '../ui';
 import { AnimatedStreamText, type StreamRenderContext } from './StreamTextEffects';
 
 // ---------------------------------------------------------------------------
@@ -201,7 +201,7 @@ export const CodeBlock = memo(function CodeBlock({
     setTimeout(() => setCopied(false), 1200);
   };
   return (
-    <div className="overflow-hidden rounded-lg border border-hairline bg-surface-container-low">
+    <div className="overflow-clip rounded-lg border border-hairline bg-surface-container-low">
       <div className="flex items-center justify-between border-b border-hairline bg-surface-container px-gutter-sm py-1">
         <span className="font-code text-code-sm text-on-surface-variant">{lang || 'text'}</span>
         <button
@@ -213,15 +213,17 @@ export const CodeBlock = memo(function CodeBlock({
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto p-gutter-sm font-code text-code-md leading-[1.55] text-on-surface selectable">
-        <code>
-          {codeCtx && !codeCtx.settled ? (
-            <AnimatedStreamText text={code} startOffset={startOffset} ctx={codeCtx} preserveWhitespace />
-          ) : (
-            code
-          )}
-        </code>
-      </pre>
+      <ScrollArea axis="x" stickyHorizontal noEndClearance>
+        <pre className="p-gutter-sm font-code text-code-md leading-[1.55] text-on-surface selectable">
+          <code>
+            {codeCtx && !codeCtx.settled ? (
+              <AnimatedStreamText text={code} startOffset={startOffset} ctx={codeCtx} preserveWhitespace />
+            ) : (
+              code
+            )}
+          </code>
+        </pre>
+      </ScrollArea>
     </div>
   );
 });

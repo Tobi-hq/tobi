@@ -6,7 +6,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { TurnRollbackPreviewResult } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, Icon, IconButton, useBackgroundRecede, useRegisterModalHost } from '../ui';
+import { Button, Icon, IconButton, ScrollArea, useBackgroundRecede, useRegisterModalHost } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -117,7 +117,12 @@ export const UndoTurnModal = memo(function UndoTurnModal({
             </p>
 
             {hasFileChanges && changedFiles.length > 0 && (
-              <div className="max-h-36 overflow-y-auto rounded-lg border border-hairline bg-surface-container-low/60 px-inset-sm py-inset-xs flex flex-col gap-rel-tight">
+              <ScrollArea
+                axis="y"
+                variant="compact"
+                className="rounded-lg border border-hairline bg-surface-container-low/60"
+                viewportClassName="max-h-36 px-inset-sm py-inset-xs flex flex-col gap-rel-tight"
+              >
                 {changedFiles.slice(0, 12).map((cf) => (
                   <div key={`${cf.status}:${cf.path}`} className="flex items-center gap-2 font-code text-code-sm">
                     <span
@@ -139,7 +144,7 @@ export const UndoTurnModal = memo(function UndoTurnModal({
                     +{changedFiles.length - 12}
                   </span>
                 )}
-              </div>
+              </ScrollArea>
             )}
 
             <label

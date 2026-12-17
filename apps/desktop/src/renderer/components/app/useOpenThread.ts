@@ -9,7 +9,7 @@ import type { TobiRpcClient } from '../../../rpc/client';
 import type { Effort, Telemetry, Thread } from '../../../rpc/protocol';
 import { type OptimisticPromptInput, type StreamState } from '../../state/stream';
 import { seedStreamFromAttach } from './seedStream';
-import { policiesToTier, type SecurityTier } from '../Composer';
+import { flagsToAgentMode, policiesToTier, type AgentMode, type SecurityTier } from '../Composer';
 import type { NavView } from '../LeftRail';
 import { UNREAD_THREADS_KEY, addRecentWorkspace, persistStringList } from './storage';
 
@@ -23,8 +23,9 @@ export interface UseOpenThreadParams {
   setStream: Dispatch<SetStateAction<StreamState>>;
   setThread: Dispatch<SetStateAction<Thread | null>>;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
+  setLlmAutoApprove?: Dispatch<SetStateAction<boolean>>;
   setReasoningEffort: Dispatch<SetStateAction<Effort | 'default'>>;
-  setPlanMode: Dispatch<SetStateAction<boolean>>;
+  setAgentMode: Dispatch<SetStateAction<AgentMode>>;
   setUnreadThreads: Dispatch<SetStateAction<string[]>>;
   setRecentWorkspaces: Dispatch<SetStateAction<string[]>>;
   setActiveWorkspaceRoot: Dispatch<SetStateAction<string>>;
@@ -44,8 +45,9 @@ export function useOpenThread({
   setStream,
   setThread,
   setTier,
+  setLlmAutoApprove,
   setReasoningEffort,
-  setPlanMode,
+  setAgentMode,
   setUnreadThreads,
   setRecentWorkspaces,
   setActiveWorkspaceRoot,
@@ -75,8 +77,9 @@ export function useOpenThread({
       setStream(seeded);
       setThread(threadSnap);
       setTier(policiesToTier(threadSnap.sandbox_policy, threadSnap.approval_policy));
+      setLlmAutoApprove?.(Boolean(threadSnap.llm_auto_approve));
       setReasoningEffort(threadSnap.reasoning_effort ?? 'default');
-      setPlanMode(Boolean(threadSnap.plan_mode));
+      setAgentMode(flagsToAgentMode(threadSnap.plan_mode, threadSnap.goal_mode));
       setUnreadThreads((prev) => {
         if (!prev.includes(threadSnap.thread_id)) return prev;
         const next = prev.filter((id) => id !== threadSnap.thread_id);
@@ -101,7 +104,8 @@ export function useOpenThread({
       refreshBackgroundCount,
       setActiveWorkspaceRoot,
       setDiffRefresh,
-      setPlanMode,
+      setLlmAutoApprove,
+      setAgentMode,
       setReasoningEffort,
       setRecentWorkspaces,
       setStream,

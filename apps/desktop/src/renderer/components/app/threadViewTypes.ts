@@ -20,7 +20,7 @@ import type {
   TurnAttachment,
 } from '../../../rpc/protocol';
 import type { StreamRow, StreamStore } from '../../state/stream';
-import type { ExecEnv, SecurityTier } from '../Composer';
+import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
 import type { QueuedMessage } from '../composer/QueuedMessagesBar';
 import type { PlanDocument } from '../inspector/FilesPanes';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
@@ -61,6 +61,9 @@ export interface ThreadViewProps {
   onCancel: () => void;
   tier: SecurityTier;
   onTierChange: (next: SecurityTier) => void;
+  llmAutoApprove?: boolean;
+  onToggleLlmAutoApprove?: (next: boolean) => void;
+  approverModelLabel?: string;
   env: ExecEnv;
   onEnvChange: (next: ExecEnv) => void;
   model?: string;
@@ -103,8 +106,8 @@ export interface ThreadViewProps {
   onRequestUndo?: (turnId: string) => void;
   sandboxBackends?: SandboxBackendInfo[];
   sandboxEnforcement?: SandboxEnforcementInfo | null;
-  planMode?: boolean;
-  onTogglePlanMode?: () => void;
+  agentMode?: AgentMode;
+  onAgentModeChange?: (next: AgentMode) => void;
   planGoal?: string;
   planSteps?: PlanStepItem[];
   pendingPlanApproval?: PendingPlanApproval | null;

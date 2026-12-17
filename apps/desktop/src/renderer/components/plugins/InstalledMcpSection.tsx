@@ -26,6 +26,7 @@ import {
   type PendingInstallTarget,
   type View,
 } from './pluginsHelpers';
+import { PluginLogo } from './PluginLogo';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -52,6 +53,7 @@ export interface InstalledMcpSectionProps {
     p: InstalledPluginInfo,
     tab: 'overview' | 'permissions' | 'configure',
   ) => void;
+  onOpenProviderSettings?: (providerId: string) => void;
   setPendingUninstall: (p: InstalledPluginInfo | null) => void;
   handleToggleEnabled: (p: InstalledPluginInfo) => Promise<void>;
   mcpSectionRef: RefObject<HTMLDivElement>;
@@ -108,6 +110,7 @@ export function InstalledMcpSection({
   setView,
   setInstallTarget,
   openInstalledDetail,
+  onOpenProviderSettings,
   setPendingUninstall,
   handleToggleEnabled,
   mcpSectionRef,
@@ -201,9 +204,7 @@ export function InstalledMcpSection({
                 className="flex flex-wrap items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm"
               >
                 <div className="flex min-w-0 items-center gap-gutter-sm">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-hairline bg-surface-container">
-                    <Icon name="extension" size={16} className="text-on-surface" />
-                  </div>
+                  <PluginLogo icon={p.icon} name={p.name ?? id} size="sm" />
                   <div className="flex min-w-0 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-gutter-xs">
                       <span className="font-title text-title-sm text-on-surface">
@@ -225,6 +226,36 @@ export function InstalledMcpSection({
                       <span className="font-code text-code-sm">{id}</span>
                       {p.summary && <span>· {p.summary}</span>}
                     </div>
+                    {p.providers && p.providers.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {p.providers.map((prov, idx) => {
+                          const provId = prov.provider_id || prov.protocol_id || '';
+                          const st = prov.provider_id ? p.provider_auth_states?.[prov.provider_id] : undefined;
+                          const pillTone = st?.needs_reauth
+                            ? 'del'
+                            : st?.authenticated
+                              ? 'add'
+                              : 'neutral';
+                          const pillLabel = st?.needs_reauth
+                            ? t('providers.oauth.statusNeedsReauth')
+                            : st?.authenticated
+                              ? t('providers.oauth.statusAuthorized')
+                              : prov.mode === 'custom_transport' && prov.register_wire_format
+                                ? t('plugins.providerWireBadge')
+                                : t('providers.oauth.statusSignedOut');
+                          return (
+                            <span
+                              key={provId || idx}
+                              className="inline-flex items-center gap-1 rounded border border-hairline bg-surface-container-low px-2 py-0 font-body text-body-sm text-on-surface-variant"
+                            >
+                              <Icon name="hub" size={12} />
+                              <span>{prov.label || prov.protocol_label || provId}</span>
+                              <Tag tone={pillTone}>{pillLabel}</Tag>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                     {p.error && (
                       <span className="font-body text-body-sm text-diff-del">{p.error}</span>
                     )}
@@ -232,6 +263,18 @@ export function InstalledMcpSection({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-gutter-xs">
+                  {p.providers?.some((prov) => Boolean(prov.provider_id)) && onOpenProviderSettings && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        const firstPid = p.providers?.find((prov) => Boolean(prov.provider_id))?.provider_id;
+                        if (firstPid) onOpenProviderSettings(firstPid);
+                      }}
+                    >
+                      {t('plugins.manageProviderModels')}
+                    </Button>
+                  )}
                   <Button variant="secondary" onClick={() => openInstalledDetail(p, 'configure')}>
                     {t('plugins.configure')}
                   </Button>

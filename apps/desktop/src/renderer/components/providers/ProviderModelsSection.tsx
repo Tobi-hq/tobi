@@ -82,6 +82,11 @@ export const ProviderModelsSection = memo(function ProviderModelsSection({
                       <span className="font-label text-label-lg text-on-surface">
                         {t('onboarding.step2.models')}
                       </span>
+                      {active.billingMode === 'subscription' && (
+                        <span className="rounded-full border border-hairline bg-surface-container-low px-2 py-0 font-label text-label-sm text-on-surface-variant">
+                          {t('providers.subscriptionQuotaNote')}
+                        </span>
+                      )}
                       {totalModelCount > 0 && (
                         <span className="rounded-full bg-surface-container px-2 py-0 font-code text-[11px] text-on-surface-variant tabular-nums">
                           {totalModelCount}

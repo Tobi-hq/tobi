@@ -16,6 +16,7 @@ For full wire-protocol rationale and architecture diagrams, see [PLUGINS.md](../
 | `[plugin].id` | `str` | **Required** | `<publisher>/<name>` in lowercase `[a-z0-9-]+/[a-z0-9-]+` |
 | `[plugin].name` | `str` | `""` | Human display name |
 | `[plugin].version` | `str` | **Required** | SemVer `MAJOR.MINOR.PATCH` |
+| `[plugin].icon` | `str \| None` | `None` | Plugin logo: relative image path (`.svg`/`.png`/`.webp`/`.jpg`/`.gif`/`.ico`, ≤256 KiB), `https://` URL, safe `data:image/...;base64,...` URI, or Material icon name |
 | `[plugin].license` | `str` | `"Apache-2.0"` | SPDX license identifier |
 | `[plugin].tier` | `"stable" \| "kernel"` | `"stable"` | Runtime isolation tier |
 | `[plugin].plugin_api` | `str` | `"1"` | Stable Tier wire protocol major version |
@@ -28,8 +29,9 @@ For full wire-protocol rationale and architecture diagrams, see [PLUGINS.md](../
 | `[[capabilities.triggers]]` | list | Optional | Automation trigger events (`event_type`, `title`, `description`, `payload_schema`) |
 | `[[capabilities.sinks]]` | list | Optional | Automation delivery sinks (`sink_id`, `title`, `description`, `config_schema`) |
 | `[[capabilities.mentions]]` | list | Optional | `@prefix:` mention providers (`prefix` `[a-z0-9][a-z0-9_-]*`, `title`, `description`, `icon`) |
+| `[[capabilities.providers]]` | list | Optional | Model providers & wire-format plugins (`entry`, `provider_id`, `label`, `mode`: `"native_adapter"\|"custom_transport"\|"agent_bridge"`, `protocol`, `protocol_id`, `protocol_label`, `register_wire_format`, `billing_mode`, `profile`, `auth_modes`, `default_model`, `default_api_base`, `requires_api_key`, `docs_url`, `supports_model_discovery`, `supports_custom_transport`) |
 | `[capabilities.skills]` | object | Optional | `paths = ["skills/.../SKILL.md"]` |
-| `[permissions]` | object | **Required** | `fs_read`, `fs_write`, `network_hosts`, `spawn_subprocesses`, `sandbox_exec`, `rpc_read_thread`, `rpc_write_thread`, `kernel_in_process`, `theme_override` |
+| `[permissions]` | object | **Required** | `fs_read`, `fs_write`, `network_hosts`, `spawn_subprocesses`, `sandbox_exec`, `rpc_read_thread`, `rpc_write_thread`, `kernel_in_process`, `theme_override`, `provider_register` |
 | `[settings.<key>]` | object | Optional | `type` (`string`\|`integer`\|`number`\|`boolean`), `title`, `description`, `default`, `enum`, `minimum`, `maximum` |
 | `[secrets.<KEY>]` | object | Optional | `title`, `description`, `required`, `env_hint` |
 
@@ -68,6 +70,11 @@ For full wire-protocol rationale and architecture diagrams, see [PLUGINS.md](../
 - **`SandboxBackend`:** `backend_id`, `kind`, `fs_mode`, `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `capabilities() -> SandboxCapabilities`, `async create_session(req: SessionCreateRequest) -> SandboxSession`
 - **`SandboxSession`:** `status()`, `suspend()`, `resume()`, `destroy()`, `exec(ExecRequest) -> ExecResult`, `cancel(exec_id)`, `fs_list()`, `fs_stat()`, `fs_read()`, `fs_write()`, `fs_delete()`, optional `fs_apply_patch()`, `fs_grep()`, `fs_glob()`, `git_status()`, `git_diff()`, `checkpoint_create()`, `checkpoint_restore()`
 - **DTOs:** `SandboxCapabilities`, `SessionCreateRequest`, `SandboxSessionInfo`, `ExecRequest`, `ExecResult`, `FsEntry`, `FsStat`, `GrepMatch`, `PatchResult`, `GitStatus`, `GitDiff`, `CheckpointRef`
+
+### Provider Plugin Base Class & DTOs (`tobi_plugin_sdk.provider`)
+
+- **`ProviderPlugin`:** Subclass referenced by `[[capabilities.providers]].entry`; receives `settings`, `secrets`, `permissions`, `host` (`self.settings`, etc.). Methods: `auth_start(AuthStartRequest) -> AuthStartResult`, `auth_complete(AuthCompleteRequest) -> AuthTokens`, `auth_poll(AuthPollRequest) -> AuthPollResult`, `auth_refresh(AuthRefreshRequest) -> AuthTokens`, `auth_revoke(AuthRevokeRequest) -> None`, `auth_status(AuthStatusRequest) -> AuthStatusResult`, `resolve_request(ProviderResolveRequest) -> ResolvedProviderRequest` *(metadata-only; never receives `messages`)*, `list_models(ModelListRequest) -> list[ProviderModelInfo]`, and Tier B `stream_complete(CustomTransportRequest) -> CustomTransportResponse` (using `await self.emit_text_delta(request_id, text)` / `await self.emit_reasoning_delta(request_id, text)`).
+- **DTOs:** `AuthTokens(access_token, refresh_token?, expires_at?: float, account_id?, account_label?, extra)`, `AuthStartRequest`/`Result`, `AuthCompleteRequest`, `AuthPollRequest`/`Result`, `AuthRefreshRequest`, `AuthRevokeRequest`, `AuthStatusRequest`/`Result`, `ProviderResolveRequest`, `ResolvedProviderRequest(protocol, api_base, headers, extra_body, protocol_options, cache_ttl_s)`, `ModelListRequest`, `ProviderModelInfo`, `CustomTransportToolCall`, `CustomTransportRequest`, `CustomTransportResponse(text, tool_calls, reasoning_content, content_blocks, prompt_tokens, cached_tokens, uncached_tokens, cache_write_tokens, completion_tokens, stop_reason, truncated, raw)`.
 
 ---
 
@@ -138,8 +145,8 @@ Pure-data themes (`[[capabilities.themes]]`) and `theme.override` allow only the
 
 - **CLI (`tobi`):** `tobi plugin init|list|install|uninstall|enable|disable|configure|reload`, `tobi marketplace sources|add|remove|sync|search|detail`, `tobi --sandbox-backend <id>`, `tobi -d plugins`
 - **In-Chat Slash Commands:** `/plugins`, `/reload` (alias `/reload-plugins`), `/reload --apply` (continuation thread via `thread.reload`), `/clear`
-- **Key RPCs:** `plugin.list`, `plugin.install`, `plugin.uninstall`, `plugin.enable`, `plugin.disable`, `plugin.configure`, `plugin.reload`, `plugin.secrets.*`, `plugin.ui.list|render|action|token`, `theme.list|get|override|clear_override`, `mention.search|resolve`, `turn.start` (`attachments`), `thread.reload`, `automation.*`, `daemon.*`, `marketplace.*`, `sandbox.*`, `ext.<pub>.<name>.*`
-- **Extension Error Codes:** `-32006` `SANDBOX_SWITCH_FORBIDDEN`, `-32009` `PLUGIN_NOT_FOUND`, `-32010` `PLUGIN_API_INCOMPATIBLE`, `-32011` `PLUGIN_DEPENDENCY_CONFLICT`, `-32012` `PLUGIN_PERMISSION_DENIED`, `-32013` `PLUGIN_HOST_UNAVAILABLE`, `-32014` `SANDBOX_BACKEND_NOT_FOUND`, `-32015`..`-32019` (`AUTOMATION_*`)
+- **Key RPCs:** `plugin.list`, `plugin.install`, `plugin.uninstall`, `plugin.enable`, `plugin.disable`, `plugin.configure`, `plugin.reload`, `plugin.secrets.*`, `plugin.ui.list|render|action|token`, `theme.list|get|override|clear_override`, `mention.search|resolve`, `provider.list`, `provider.auth.{start,poll,complete,cancel,logout,status}`, `turn.start` (`attachments`), `thread.reload`, `automation.*`, `daemon.*`, `marketplace.*`, `sandbox.*`, `ext.<pub>.<name>.*`
+- **Extension Error Codes:** `-32006` `SANDBOX_SWITCH_FORBIDDEN`, `-32009` `PLUGIN_NOT_FOUND`, `-32010` `PLUGIN_API_INCOMPATIBLE`, `-32011` `PLUGIN_DEPENDENCY_CONFLICT`, `-32012` `PLUGIN_PERMISSION_DENIED`, `-32013` `PLUGIN_HOST_UNAVAILABLE`, `-32014` `SANDBOX_BACKEND_NOT_FOUND`, `-32015` `PROVIDER_NOT_FOUND` (host wire) / `AUTOMATION_NOT_FOUND` (app-server), `-32016`..`-32019` (`AUTOMATION_*`)
 
 ---
 

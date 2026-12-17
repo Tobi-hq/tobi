@@ -5,7 +5,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { ActivityEvent, PluginUiViewDescriptor } from '../../../rpc/protocol';
-import { Icon, IconButton, Tooltip, cx } from '../ui';
+import { Icon, IconButton, ScrollArea, Tooltip, cx } from '../ui';
 import { useI18n } from '../../i18n';
 import { DeclarativeUiRenderer } from './DeclarativeUiRenderer';
 import { SandboxedWebview } from './SandboxedWebview';
@@ -123,7 +123,11 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto bg-surface-container-lowest p-3">
+              <ScrollArea
+                axis="y"
+                className="flex min-h-0 flex-1 flex-col"
+                viewportClassName="min-h-0 flex-1 bg-surface-container-lowest p-3"
+              >
                 {entryLayer(activeEntry) === 'webview' ? (
                   <SandboxedWebview
                     key={`${activeEntry.plugin_id}:${activeEntry.view_id}`}
@@ -148,7 +152,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                     onNotify={onNotify}
                   />
                 )}
-              </div>
+              </ScrollArea>
             </>
           )}
         </aside>

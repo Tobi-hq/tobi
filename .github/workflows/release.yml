@@ -58,7 +58,7 @@ concurrency:
 jobs:
   prepare:
     name: Prepare Version (${{ inputs.base_version }}.YYYYMMDD)
-    runs-on: ubuntu-latest
+    runs-on: instabox-medium
     outputs:
       base_version: ${{ steps.ver.outputs.base_version }}
       build_date: ${{ steps.ver.outputs.build_date }}
@@ -100,10 +100,10 @@ jobs:
               MATRIX='[{"os":"instabox-macos","platform":"mac-arm64"}]'
               ;;
             win-linux)
-              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"ubuntu-latest","platform":"linux-x64"}]'
+              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"instabox-medium","platform":"linux-x64"}]'
               ;;
             *)
-              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"ubuntu-latest","platform":"linux-x64"},{"os":"instabox-macos","platform":"mac-arm64"}]'
+              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"instabox-medium","platform":"linux-x64"},{"os":"instabox-macos","platform":"mac-arm64"}]'
               ;;
           esac
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
@@ -139,7 +139,7 @@ jobs:
     name: Pre-Release Verification
     needs: prepare
     if: ${{ !inputs.skip_tests }}
-    runs-on: ubuntu-latest
+    runs-on: instabox-medium
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -170,7 +170,7 @@ jobs:
     name: Build Python Packages (wheels + sdists)
     needs: [prepare, verify]
     if: ${{ always() && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: instabox-medium
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -363,7 +363,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [prepare, build-python, build-tui-native, build-desktop]
-    runs-on: ubuntu-latest
+    runs-on: instabox-medium
     steps:
       - uses: actions/checkout@v4
       - name: Download all release artifacts

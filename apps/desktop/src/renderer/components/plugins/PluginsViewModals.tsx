@@ -70,10 +70,12 @@ export function InstallCompletedModal({
   installDone,
   onClose,
   onConfigure,
+  onConfigureProvider,
 }: {
-  installDone: { plugin_id: string; version: string } | null;
+  installDone: { plugin_id: string; version: string; first_provider_id?: string | null } | null;
   onClose: () => void;
   onConfigure: (pluginId: string) => void;
+  onConfigureProvider?: (providerId: string) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -115,9 +117,22 @@ export function InstallCompletedModal({
             >
               {t('plugins.installedModal.configureBtn')}
             </Button>
-            <Button variant="primary" onClick={onClose}>
-              {t('plugins.installedModal.done')}
-            </Button>
+            {installDone.first_provider_id && onConfigureProvider ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const provId = installDone.first_provider_id!;
+                  onClose();
+                  onConfigureProvider(provId);
+                }}
+              >
+                {t('plugins.installedModal.configureProviderBtn')}
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={onClose}>
+                {t('plugins.installedModal.done')}
+              </Button>
+            )}
           </div>
         </>
       )}
