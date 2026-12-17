@@ -167,14 +167,9 @@ export function App() {
   const canGoForward = s.navHistory.index < s.navHistory.items.length - 1;
   const effectivePending = s.pending ?? split.secondaryPendingApproval;
   const primaryActiveThreadId =
-    (!(
-      s.thread?.parent_thread_id &&
-      !s.thread?.subagent_meta &&
-      s.archivedThreads.includes(s.thread.parent_thread_id)
-    ) &&
-      s.thread?.parent_thread_id) ||
-    s.thread?.thread_id ||
-    null;
+    s.thread?.subagent_meta && s.thread.parent_thread_id
+      ? s.thread.parent_thread_id
+      : (s.thread?.thread_id ?? null);
   const railActiveThreadId =
     split.focusedPane === 'secondary' && split.secondaryPane?.threadId
       ? split.secondaryPane.threadId

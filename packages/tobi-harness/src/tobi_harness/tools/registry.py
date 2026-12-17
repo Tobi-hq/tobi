@@ -465,10 +465,16 @@ class ToolRegistry(ToolRegistryProto):
                             },
                             "message": {"type": "string"},
                             "workspace": {"type": "string", "enum": ["inherit", "worktree"]},
-                            "background": {"type": "boolean"},
+                            "background": {
+                                "type": "boolean",
+                                "description": "Run asynchronously in the background (default: true, recommended). Returns immediately with run_id and child_thread_id; the system automatically notifies and wakes you when the subagent completes—do NOT poll in a loop. Only set false when you strictly need the result before your very next tool call.",
+                            },
                             "run_id": {"type": "string"},
                             "since_seq": {"type": "integer"},
-                            "timeout_s": {"type": "number"},
+                            "timeout_s": {
+                                "type": "number",
+                                "description": "Wait timeout in seconds when background=false or action='wait' (default: 90). Timing out a wait does NOT cancel the subagent; it continues in the background and will auto-wake you on completion.",
+                            },
                         },
                         ["action"],
                     ),

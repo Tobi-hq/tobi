@@ -392,7 +392,6 @@ export const Inspector = memo(function Inspector({
           <TasksPane
             client={client}
             threadId={threadId}
-            rootThreadId={rootThreadId}
             refreshToken={(refreshToken ?? 0) + state.tasksRefreshSeq}
           />
         )}

@@ -128,6 +128,8 @@ class ThreadState:
     pending_question_futures: dict[str, asyncio.Future[dict[str, Any]]] = field(
         default_factory=dict
     )
+    pending_subagent_notices: list[dict[str, Any]] = field(default_factory=list)
+    _subagent_wakeup_scheduled: bool = False
 
     @property
     def profile(self) -> Any:

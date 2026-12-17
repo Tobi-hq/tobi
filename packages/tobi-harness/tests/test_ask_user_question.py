@@ -189,3 +189,151 @@ async def test_ask_user_question_non_interactive_fallback(
     payload = json.loads(res.output)
     assert payload["reason"] == "non_interactive_session"
     assert st.pending_question is None
+
+
+async def test_ask_user_question_works_on_forked_thread_with_parent_thread_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    k, ws = _make_kernel(tmp_path, monkeypatch)
+    tc = await k.handle_rpc("thread.create", {"workspace_root": str(ws)})
+    parent_tid = tc["thread_id"]
+    fork_res = await k.handle_rpc("thread.fork", {"thread_id": parent_tid})
+    fork_tid = fork_res["thread_id"]
+    fork_st = k._require_thread(fork_tid)
+    assert fork_st.parent_thread_id == parent_tid
+    assert fork_st.subagent_run_id is None
+
+    events: list[dict] = []
+    unsub = k.subscribe(fork_tid, events.append)
+    ask_task = asyncio.create_task(
+        k._execute_tool(
+            fork_st,
+            "turn_fork_q1",
+            "ask_user_question",
+            {
+                "questions": [
+                    {
+                        "id": "choice",
+                        "question": "Which option on fork?",
+                        "options": [{"label": "Option A"}, {"label": "Option B"}],
+                    }
+                ]
+            },
+        )
+    )
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if fork_st.pending_question is not None:
+            break
+    assert fork_st.pending_question is not None
+    qid = fork_st.pending_question["question_id"]
+
+    resolved = await k.handle_rpc(
+        "question.resolve",
+        {
+            "thread_id": fork_tid,
+            "question_id": qid,
+            "client_id": "desktop-fork",
+            "answers": [{"id": "choice", "selected": ["Option B"]}],
+        },
+    )
+    assert resolved["accepted"] is True
+    out = await ask_task
+    unsub()
+
+    assert out.ok is True
+    parsed = json.loads(out.output)
+    assert parsed["cancelled"] is False
+    assert parsed["summary"]["choice"] == "Option B"
+    assert any(e["event"] == "question.requested" for e in events)
+
+    # Reloaded threads also retain plan_handler and allow interactive prompting.
+    reload_res = await k.handle_rpc("thread.reload", {"thread_id": parent_tid})
+    reload_tid = reload_res["thread_id"]
+    reload_st = k._require_thread(reload_tid)
+    assert reload_st.parent_thread_id == parent_tid
+    assert reload_st.registry.plan_handler is k
+    assert fork_st.registry.plan_handler is k
+
+
+async def test_ask_user_question_blocked_on_subagent_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    k, ws = _make_kernel(tmp_path, monkeypatch)
+    tc = await k.handle_rpc("thread.create", {"workspace_root": str(ws)})
+    st = k._require_thread(tc["thread_id"])
+    st.parent_thread_id = "thr_parent"
+    st.subagent_run_id = "sub_test_1"
+
+    res = await k._execute_tool(
+        st,
+        "turn_sub_q1",
+        "ask_user_question",
+        {"questions": [{"question": "Should subagent ask?"}]},
+    )
+    assert res.ok is False
+    payload = json.loads(res.output)
+    assert payload["reason"] == "non_interactive_session"
+    assert st.pending_question is None
+
+
+async def test_exit_plan_mode_interactive_on_forked_thread_and_auto_approved_for_subagent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    k, ws = _make_kernel(tmp_path, monkeypatch)
+    tc = await k.handle_rpc("thread.create", {"workspace_root": str(ws), "plan_mode": True})
+    parent_tid = tc["thread_id"]
+    fork_res = await k.handle_rpc("thread.fork", {"thread_id": parent_tid})
+    fork_tid = fork_res["thread_id"]
+    fork_st = k._require_thread(fork_tid)
+    assert fork_st.plan_mode is True
+    assert fork_st.parent_thread_id == parent_tid
+    assert fork_st.subagent_run_id is None
+
+    events: list[dict] = []
+    unsub = k.subscribe(fork_tid, events.append)
+    exit_task = asyncio.create_task(
+        k._execute_tool(
+            fork_st,
+            "turn_fork_p1",
+            "exit_plan_mode",
+            {"title": "Fork Plan", "plan": "- Step 1"},
+        )
+    )
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if fork_st.pending_plan_approval is not None:
+            break
+    assert fork_st.pending_plan_approval is not None
+    aid = fork_st.pending_plan_approval["approval_id"]
+    assert any(e["event"] == "plan.approval_requested" for e in events)
+
+    await k.handle_rpc(
+        "plan.resolve",
+        {"thread_id": fork_tid, "approval_id": aid, "decision": "approve"},
+    )
+    out = await exit_task
+    unsub()
+    assert out.ok is True
+    assert fork_st.plan_mode is False
+
+    # Subagent thread still auto-approves immediately without emitting plan.approval_requested.
+    sub_tc = await k.handle_rpc("thread.create", {"workspace_root": str(ws), "plan_mode": True})
+    sub_tid = sub_tc["thread_id"]
+    sub_st = k._require_thread(sub_tid)
+    sub_st.parent_thread_id = parent_tid
+    sub_st.subagent_run_id = "sub_plan_1"
+
+    sub_events: list[dict] = []
+    sub_unsub = k.subscribe(sub_tid, sub_events.append)
+    sub_out = await k._execute_tool(
+        sub_st,
+        "turn_sub_p1",
+        "exit_plan_mode",
+        {"title": "Subagent Plan", "plan": "- Step 1"},
+    )
+    sub_unsub()
+    assert sub_out.ok is True
+    assert sub_st.plan_mode is False
+    assert sub_st.pending_plan_approval is None
+    assert not any(e["event"] == "plan.approval_requested" for e in sub_events)

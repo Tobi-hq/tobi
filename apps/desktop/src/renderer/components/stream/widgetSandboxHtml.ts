@@ -25,7 +25,7 @@ function mapHostTokensToCssVars(
     '--tobi-success': tokens['--diff-add'] || (isDark ? '#4ade80' : '#16a34a'),
     '--tobi-danger': tokens['--error'] || (isDark ? '#f87171' : '#dc2626'),
     '--tobi-font':
-      'var(--ui-font-size, 13px), Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      tokens['--ui-font'] || 'Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
     '--tobi-mono':
       tokens['--ui-code-font'] || '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
   };
@@ -138,14 +138,19 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
       }
     }
   });
-  window.addEventListener('DOMContentLoaded', () => {
+  const startResizeObserver = () => {
     postResize();
     if (typeof ResizeObserver !== 'undefined' && document.body) {
       const ro = new ResizeObserver(() => postResize());
       ro.observe(document.body);
       ro.observe(document.documentElement);
     }
-  });
+  };
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', startResizeObserver);
+  } else {
+    startResizeObserver();
+  }
   window.addEventListener('load', postResize);
 })();
 </script>`;

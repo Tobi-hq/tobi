@@ -352,6 +352,10 @@ class KernelThreadContinuationMixin:
                 "parent_thread_id": parent_id,
                 "project_id": parent.project_id,
                 "additional_roots": list(parent.additional_roots),
+                "reasoning_effort": parent.reasoning_effort,
+                "plan_mode": parent.plan_mode,
+                "goal_mode": parent.goal_mode,
+                "llm_auto_approve": parent.llm_auto_approve,
             }
         )
 
@@ -413,6 +417,14 @@ class KernelThreadContinuationMixin:
             readonly_roots=list(parent.readonly_roots),
             turn_index=cont_turn_index,
             parent_thread_id=parent_id,
+            allow_thread_tools=set(parent.allow_thread_tools),
+            plan_mode=parent.plan_mode,
+            goal_mode=parent.goal_mode,
+            llm_auto_approve=parent.llm_auto_approve,
+            non_interactive=parent.non_interactive,
+            reasoning_effort=parent.reasoning_effort,
+            plan_goal=parent.plan_goal,
+            plan_steps=copy.deepcopy(parent.plan_steps),
         )
         self.threads[new_id] = new_state
         return new_state, horizon
@@ -454,6 +466,11 @@ class KernelThreadContinuationMixin:
         base_title = self._derive_thread_title(parent, all_turns)
         fork_title = explicit_title or f"{base_title} (fork)"
 
+        from .threads import _load_workspace_config, _resolve_shell_pref, _resolve_tools_kwargs
+
+        toml_cfg = _load_workspace_config(target_workspace)
+        shell_pref = _resolve_shell_pref(toml_cfg)
+        tools_kwargs = _resolve_tools_kwargs(toml_cfg)
         sandbox_session = await self.sandbox_registry.create_session(
             parent.sandbox_backend,
             new_id,
@@ -461,7 +478,9 @@ class KernelThreadContinuationMixin:
             policy=parent.sandbox_policy,
         )
         fork_launcher = SandboxLauncher(
-            workspace_root=target_workspace, policy=parent.sandbox_policy
+            workspace_root=target_workspace,
+            policy=parent.sandbox_policy,
+            user_shell_pref=shell_pref,
         )
         reg_sandbox = (
             sandbox_session
@@ -479,7 +498,11 @@ class KernelThreadContinuationMixin:
             thread_id=new_id,
             session_store=self.store,
             marketplace=self.marketplace,
+            plan_handler=self,
+            intelligent_ui_mode=getattr(parent.registry, "intelligent_ui_mode", "auto"),
+            **tools_kwargs,
         )
+        registry.hook.registry = self.hook_registry
         fork_specs = (
             list(self.extra_tools)
             if parent.bare
@@ -625,8 +648,15 @@ class KernelThreadContinuationMixin:
                 policy=parent.sandbox_policy,
             )
 
+        from .threads import _load_workspace_config, _resolve_shell_pref, _resolve_tools_kwargs
+
+        toml_cfg = _load_workspace_config(target_workspace)
+        shell_pref = _resolve_shell_pref(toml_cfg)
+        tools_kwargs = _resolve_tools_kwargs(toml_cfg)
         reload_launcher = SandboxLauncher(
-            workspace_root=target_workspace, policy=parent.sandbox_policy
+            workspace_root=target_workspace,
+            policy=parent.sandbox_policy,
+            user_shell_pref=shell_pref,
         )
         reg_sandbox = (
             sandbox_session
@@ -644,7 +674,11 @@ class KernelThreadContinuationMixin:
             thread_id=new_id,
             session_store=self.store,
             marketplace=self.marketplace,
+            plan_handler=self,
+            intelligent_ui_mode=getattr(parent.registry, "intelligent_ui_mode", "auto"),
+            **tools_kwargs,
         )
+        registry.hook.registry = self.hook_registry
         reload_specs = (
             list(self.extra_tools)
             if parent.bare

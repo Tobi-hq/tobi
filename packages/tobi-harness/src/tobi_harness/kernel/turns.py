@@ -214,6 +214,26 @@ class KernelTurnsMixin:
                     llm_prompt = f"{prompt}\n\n{att_block}" if prompt else att_block
         if not visible_prompt.strip() and not resolved_attachments:
             raise invalid_params("prompt or attachments is required")
+        return await self._launch_turn(
+            st,
+            visible_prompt=visible_prompt,
+            llm_prompt=llm_prompt,
+            resolved_attachments=resolved_attachments,
+            image_blocks=image_blocks,
+        )
+
+    async def _launch_turn(
+        self,
+        st: ThreadState,
+        *,
+        visible_prompt: str,
+        llm_prompt: str,
+        resolved_attachments: list[dict[str, Any]] | None = None,
+        image_blocks: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Persist turn start, emit ``turn.started``, and launch ``_run_turn``."""
+        resolved_attachments = resolved_attachments or []
+        image_blocks = image_blocks or []
         if st.plan_mode:
             plan_reminder = (
                 "\n\n<system_reminder>\n"
@@ -300,6 +320,97 @@ class KernelTurnsMixin:
             res_out["attachments"] = resolved_attachments
         return res_out
 
+    def _enqueue_subagent_notice(self, parent_thread_id: str, notice: dict[str, Any]) -> None:
+        """Queue a finished background subagent notice and schedule parent wakeup if idle."""
+        parent = self.threads.get(parent_thread_id)
+        if parent is None or parent.subagent_run_id:
+            return
+        run_id = notice.get("run_id")
+        if run_id and any(n.get("run_id") == run_id for n in parent.pending_subagent_notices):
+            return
+        parent.pending_subagent_notices.append(notice)
+        self._schedule_subagent_wakeup(parent_thread_id)
+
+    def _schedule_subagent_wakeup(self, thread_id: str) -> None:
+        st = self.threads.get(thread_id)
+        if (
+            st is None
+            or st.active_turn_id is not None
+            or not st.pending_subagent_notices
+            or st._subagent_wakeup_scheduled
+        ):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        st._subagent_wakeup_scheduled = True
+
+        def _kick() -> None:
+            task = loop.create_task(self._drain_subagent_notices(thread_id))
+            task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+
+        loop.call_soon(_kick)
+
+    async def _drain_subagent_notices(self, thread_id: str) -> None:
+        st = self.threads.get(thread_id)
+        if st is None:
+            return
+        st._subagent_wakeup_scheduled = False
+        if st.active_turn_id is not None or not st.pending_subagent_notices:
+            return
+        notices = list(st.pending_subagent_notices)
+        st.pending_subagent_notices.clear()
+
+        if len(notices) == 1:
+            n = notices[0]
+            label = f"@{n.get('name') or 'subagent'}"
+            model_s = f" ({n['model']})" if n.get("model") else ""
+            prefix = (
+                "[Subagent Failed]" if n.get("status") != "completed" else "[Subagent Completed]"
+            )
+            visible_prompt = f"{prefix} {label}{model_s}"
+        else:
+            labels = ", ".join(f"@{n.get('name') or 'subagent'}" for n in notices)
+            visible_prompt = f"[Subagents Finished] {labels}"
+
+        still_running = 0
+        if hasattr(self, "subagent_manager"):
+            still_running = sum(
+                1
+                for r in self.subagent_manager.list_run_states(thread_id, include_finished=False)
+                if r.status == "running"
+            )
+
+        sections: list[str] = []
+        for n in notices:
+            handle = f"@{n.get('name') or 'subagent'}"
+            prov = n.get("provider") or ""
+            mod = n.get("model") or ""
+            model_line = f"{prov} / {mod}" if prov and mod else (mod or prov or "default")
+            header = (
+                f"### {handle} (`{n.get('run_id')}`)\n"
+                f"- status: `{n.get('status')}` ({n.get('elapsed_s')}s)\n"
+                f"- role/profile: {n.get('role')} / {n.get('profile')}\n"
+                f"- model: {model_line}\n"
+                f"- child_thread_id: `{n.get('child_thread_id')}`"
+            )
+            if n.get("error"):
+                body = f"Error: {n['error']}"
+            else:
+                body = str(n.get("output") or "(no text output)")
+            sections.append(f"{header}\n\n{body}")
+
+        llm_prompt = (
+            "<subagent_notifications>\n"
+            + "\n\n---\n\n".join(sections)
+            + f"\n\nStill running subagents on this thread: {still_running}.\n"
+            "Review the subagent result(s) above. Synthesize and reply clearly to the user "
+            "(or launch follow-up subagent work if needed).\n"
+            "</subagent_notifications>"
+        )
+        await self._launch_turn(st, visible_prompt=visible_prompt, llm_prompt=llm_prompt)
+
     async def _rpc_turn_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
         turn_id = params.get("turn_id") or st.active_turn_id
@@ -328,6 +439,8 @@ class KernelTurnsMixin:
                 qf.cancel()
         st.pending_question_futures.clear()
         st.pending_question = None
+        st.pending_subagent_notices.clear()
+        st._subagent_wakeup_scheduled = False
         st.plan_steps = []
         st.plan_goal = ""
         if turn_id:
@@ -632,6 +745,8 @@ class KernelTurnsMixin:
                 self.subagent_manager.on_child_turn_finished(
                     st, turn_id, status=turn_final_status, error=turn_final_error
                 )
+            elif turn_final_status == "completed" and st.pending_subagent_notices:
+                self._schedule_subagent_wakeup(st.thread_id)
 
     async def _produce_turn_items(
         self, st: ThreadState, turn_id: str, prompt: str
@@ -1312,7 +1427,12 @@ class KernelTurnsMixin:
 
         # If thread is running unattended (e.g. automation or headless subagent without UI),
         # fall back to auto-approve unless user interactive session is attached.
-        if st.run_id or st.parent_thread_id or st.thread_id not in self.threads:
+        if (
+            getattr(st, "non_interactive", False)
+            or st.run_id
+            or st.subagent_run_id
+            or st.thread_id not in self.threads
+        ):
             st.plan_mode = False
             if st.thread_id in self.threads:
                 self.store.update_thread(st.thread_id, plan_mode=False)
@@ -1508,7 +1628,7 @@ class KernelTurnsMixin:
         if (
             getattr(st, "non_interactive", False)
             or st.run_id
-            or st.parent_thread_id
+            or st.subagent_run_id
             or st.thread_id not in self.threads
         ):
             return {

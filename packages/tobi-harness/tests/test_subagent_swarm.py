@@ -492,6 +492,139 @@ class SubagentAndSwarmTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(escaped_assessment.category, "outside_workspace")
         self.assertNotIn("\\\\", escaped_assessment.reason)
 
+    async def test_background_subagent_reactively_wakes_idle_parent(self) -> None:
+        thr = await self.kernel.handle_rpc(
+            "thread.create",
+            {"workspace_root": str(self.workspace), "sandbox_policy": "workspace-write"},
+        )
+        parent_tid = thr["thread_id"]
+        wakeup_done = asyncio.Event()
+        wakeup_prompts: list[str] = []
+        spawn_payloads: list[dict[str, Any]] = []
+
+        async def runner(
+            *, thread: Any, turn_id: str, prompt: str, **kwargs: Any
+        ) -> dict[str, Any]:
+            if thread.subagent_run_id:
+                await asyncio.sleep(0.15)
+                return {"assistant_text": "CHILD_DONE_MARKER", "tool_calls": [], "usage": {}}
+            if "<subagent_notifications>" in prompt:
+                wakeup_prompts.append(prompt)
+                wakeup_done.set()
+                return {"assistant_text": "Synthesized result.", "tool_calls": [], "usage": {}}
+            res = await thread.registry.dispatch(
+                "subagent",
+                {
+                    "action": "spawn",
+                    "goal": "Write a 3-line joke",
+                    "name": "Flash",
+                    "background": True,
+                },
+                thread=thread,
+                turn=turn_id,
+            )
+            spawn_payloads.append(json.loads(res.output))
+            return {"assistant_text": "Delegated to @Flash.", "tool_calls": [], "usage": {}}
+
+        self.kernel.agent_runner = runner
+        await self.kernel.handle_rpc(
+            "turn.start", {"thread_id": parent_tid, "prompt": "Test async subagent"}
+        )
+        await asyncio.wait_for(wakeup_done.wait(), timeout=3.0)
+
+        self.assertEqual(len(spawn_payloads), 1)
+        self.assertTrue(spawn_payloads[0]["backgrounded"])
+        self.assertEqual(len(wakeup_prompts), 1)
+        self.assertIn("@flash", wakeup_prompts[0].lower())
+        self.assertIn("CHILD_DONE_MARKER", wakeup_prompts[0])
+        self.assertIn("status: `completed`", wakeup_prompts[0])
+
+    async def test_foreground_wait_timeout_keeps_subagent_running_and_wakes_parent(self) -> None:
+        thr = await self.kernel.handle_rpc(
+            "thread.create",
+            {"workspace_root": str(self.workspace), "sandbox_policy": "workspace-write"},
+        )
+        parent_tid = thr["thread_id"]
+        wakeup_done = asyncio.Event()
+        wakeup_prompts: list[str] = []
+        spawn_payloads: list[dict[str, Any]] = []
+
+        async def runner(
+            *, thread: Any, turn_id: str, prompt: str, **kwargs: Any
+        ) -> dict[str, Any]:
+            if thread.subagent_run_id:
+                await asyncio.sleep(0.35)
+                return {"assistant_text": "SLOW_CHILD_FINISHED", "tool_calls": [], "usage": {}}
+            if "<subagent_notifications>" in prompt:
+                wakeup_prompts.append(prompt)
+                wakeup_done.set()
+                return {"assistant_text": "Got slow result.", "tool_calls": [], "usage": {}}
+            res = await thread.registry.dispatch(
+                "subagent",
+                {
+                    "action": "spawn",
+                    "goal": "Slow task",
+                    "name": "SlowWorker",
+                    "background": False,
+                    "timeout_s": 0.12,
+                },
+                thread=thread,
+                turn=turn_id,
+            )
+            spawn_payloads.append(json.loads(res.output))
+            return {"assistant_text": "Continuing without blocking.", "tool_calls": [], "usage": {}}
+
+        self.kernel.agent_runner = runner
+        await self.kernel.handle_rpc(
+            "turn.start", {"thread_id": parent_tid, "prompt": "Test non-destructive wait"}
+        )
+        await asyncio.wait_for(wakeup_done.wait(), timeout=3.0)
+
+        self.assertEqual(len(spawn_payloads), 1)
+        self.assertTrue(spawn_payloads[0]["ok"])
+        self.assertTrue(spawn_payloads[0]["timed_out"])
+        self.assertTrue(spawn_payloads[0]["backgrounded"])
+        run_id = spawn_payloads[0]["run"]["run_id"]
+        final_run = self.kernel.subagent_manager.get_run(run_id)
+        assert final_run is not None
+        self.assertEqual(final_run.status, "completed")
+        self.assertIn("SLOW_CHILD_FINISHED", wakeup_prompts[0])
+
+    async def test_execution_timeout_reports_consistent_timed_out_true(self) -> None:
+        tobi_dir = self.workspace / ".tobi"
+        tobi_dir.mkdir(exist_ok=True)
+        (tobi_dir / "config.toml").write_text(
+            "[agent.subagents]\ntimeout_s = 1.0\n", encoding="utf-8"
+        )
+        thr = await self.kernel.handle_rpc(
+            "thread.create",
+            {"workspace_root": str(self.workspace), "sandbox_policy": "workspace-write"},
+        )
+        parent_st = self.kernel.threads[thr["thread_id"]]
+
+        async def slow_runner(*, thread: Any, **kwargs: Any) -> dict[str, Any]:
+            if thread.subagent_run_id:
+                await asyncio.sleep(1.5)
+            return {"assistant_text": "late", "tool_calls": [], "usage": {}}
+
+        self.kernel.agent_runner = slow_runner
+        spawned = await self.kernel.subagent_manager.spawn(
+            parent_st,
+            goal="Too slow",
+            name="TimeoutWorker",
+            background=True,
+        )
+        run_id = spawned["run"]["run_id"]
+        waited = await self.kernel.subagent_manager.wait_run(run_id, timeout_s=5.0)
+        self.assertFalse(waited["ok"])
+        self.assertFalse(waited["backgrounded"])
+        self.assertTrue(waited["timed_out"])
+        self.assertFalse(waited["wait_timed_out"])
+        self.assertTrue(waited["execution_timed_out"])
+        self.assertTrue(waited["run"]["timed_out"])
+        self.assertEqual(waited["run"]["status"], "failed")
+        self.assertIn("timed out", waited["run"]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

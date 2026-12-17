@@ -239,12 +239,12 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
   const handleOpenSubagent = useCallback((tid: string) => void openSubagentThread(tid), [openSubagentThread]);
   const handleOpenTasks = useCallback(() => {
     if (!threadId) return;
-    const rootTid = thread?.parent_thread_id || threadId;
+    const rootTid = thread?.subagent_meta && thread.parent_thread_id ? thread.parent_thread_id : threadId;
     const hasSubagents = runningSubagents.some(
       (r) => r.thread_id === rootTid || r.child_thread_id === threadId,
     );
     openInspectorTab(hasSubagents ? 'swarm' : 'tasks');
-  }, [openInspectorTab, runningSubagents, thread?.parent_thread_id, threadId]);
+  }, [openInspectorTab, runningSubagents, thread?.parent_thread_id, thread?.subagent_meta, threadId]);
   const handleSend = useCallback((atts?: Parameters<typeof sendTurn>[1], text?: string) => void sendTurn(text, atts), [sendTurn]);
   const handleCancel = useCallback(() => void cancelTurn(), [cancelTurn]);
   const handleTierChange = useCallback((next: typeof tier) => void changeTier(next), [changeTier]);

@@ -68,6 +68,17 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
     win.postMessage({ type: 'tobi:theme', ...mapped }, '*');
   }, []);
 
+  const useElectronWidgetProtocol = typeof window !== 'undefined' && Boolean(window.tobi);
+
+  const pushWidgetDoc = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      { type: 'tobi:widget:render', widgetId: widget.widget_id, html: srcDoc },
+      '*',
+    );
+  }, [srcDoc, widget.widget_id]);
+
   useEffect(() => {
     if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return undefined;
     const obs = new MutationObserver(() => pushLiveTheme());
@@ -82,7 +93,12 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== iframeRef.current?.contentWindow) return;
       const d = ev.data as Record<string, unknown> | null;
-      if (!d || typeof d !== 'object' || d.widgetId !== widget.widget_id) return;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'tobi:widget:ready') {
+        pushWidgetDoc();
+        return;
+      }
+      if (d.widgetId !== widget.widget_id) return;
 
       if (d.type === 'tobi:widget:resize' && typeof d.height === 'number' && Number.isFinite(d.height)) {
         const clamped = Math.max(MIN_INLINE_HEIGHT, Math.min(MAX_INLINE_HEIGHT, Math.ceil(d.height)));
@@ -99,7 +115,7 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onSendWidgetPrompt, widget.widget_id]);
+  }, [onSendWidgetPrompt, pushWidgetDoc, widget.widget_id]);
 
   useEffect(() => {
     return () => {
@@ -203,12 +219,18 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
       {!collapsed && (
         <div className={cx('w-full bg-surface-container-lowest', isInspector && 'min-h-0 flex-1')}>
           <iframe
+            key={widget.widget_id}
             ref={iframeRef}
             title={widget.title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
-            srcDoc={srcDoc}
-            onLoad={pushLiveTheme}
+            src={
+              useElectronWidgetProtocol
+                ? `tobi-widget://sandbox/${encodeURIComponent(widget.widget_id)}`
+                : undefined
+            }
+            srcDoc={useElectronWidgetProtocol ? undefined : srcDoc}
+            onLoad={useElectronWidgetProtocol ? pushWidgetDoc : pushLiveTheme}
             style={isInspector ? undefined : { height: `${height}px` }}
             className={cx(
               'block w-full border-0 bg-transparent',

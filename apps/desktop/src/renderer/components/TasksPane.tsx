@@ -12,7 +12,6 @@ import { DelayedSkeleton, EmptyState, Icon, ScrollArea } from './ui';
 interface Props {
   client: TobiRpcClient;
   threadId: string;
-  rootThreadId?: string;
   refreshToken?: number;
 }
 
@@ -20,11 +19,9 @@ interface Props {
 export const TasksPane = memo(function TasksPane({
   client,
   threadId,
-  rootThreadId,
   refreshToken = 0,
 }: Props) {
   const { t } = useI18n();
-  const effectiveRootId = rootThreadId || threadId;
   const [tasks, setTasks] = useState<BackgroundTaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +36,7 @@ export const TasksPane = memo(function TasksPane({
     setError(null);
     try {
       const res = await client.call('task.list', {
-        thread_id: effectiveRootId,
+        thread_id: threadId,
         include_finished: true,
       });
       setTasks(Array.isArray(res.tasks) ? res.tasks : []);
@@ -48,7 +45,7 @@ export const TasksPane = memo(function TasksPane({
     } finally {
       setLoading(false);
     }
-  }, [client, effectiveRootId]);
+  }, [client, threadId]);
 
   useEffect(() => {
     setLoading(true);

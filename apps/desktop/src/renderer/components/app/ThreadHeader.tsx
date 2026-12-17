@@ -169,7 +169,7 @@ export const ThreadHeader = memo(function ThreadHeader({
     <header className="app-drag flex h-12 shrink-0 items-center justify-between gap-gutter-md border-b border-hairline px-4">
       <div className="flex min-w-0 flex-1 items-center gap-gutter-xs">
         {railControls}
-        {parentThreadId && onBackToParent ? (
+        {subagentMeta && parentThreadId && onBackToParent ? (
           <>
             <button
               type="button"

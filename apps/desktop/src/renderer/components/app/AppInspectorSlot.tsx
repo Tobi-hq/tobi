@@ -67,7 +67,7 @@ export function AppInspectorSlot({
         open={open}
         client={client}
         threadId={thread.thread_id}
-        rootThreadId={thread.parent_thread_id || thread.thread_id}
+        rootThreadId={thread.subagent_meta && thread.parent_thread_id ? thread.parent_thread_id : thread.thread_id}
         threadTitle={thread.title}
         workspaceRoot={thread.workspace_root}
         providers={providers}

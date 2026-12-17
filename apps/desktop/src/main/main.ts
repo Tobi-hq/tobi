@@ -5,7 +5,7 @@
  * forwards coalesced notifications from `StdioRpcTransport`, and wires
  * `registerIpcHandlers`. Never accesses workspace files, Git, or archives.
  */
-import { app, BrowserWindow, clipboard, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, Menu, protocol, shell, type MenuItemConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -39,6 +39,42 @@ function parseSafeExternalUrl(raw: unknown): string | null {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const transport = new StdioRpcTransport();
 let mainWindow: BrowserWindow | null = null;
+
+const WIDGET_HOST_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none';";
+
+const WIDGET_SANDBOX_BOOTSTRAP_HTML = `<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${WIDGET_HOST_CSP}"></head>
+<body style="margin:0;background:transparent">
+<script>
+(() => {
+  let rendered = false;
+  window.addEventListener('message', (ev) => {
+    const d = ev && ev.data;
+    if (rendered || !d || d.type !== 'tobi:widget:render' || typeof d.html !== 'string') return;
+    rendered = true;
+    document.open('text/html', 'replace');
+    document.write(d.html);
+    document.close();
+  });
+  if (window.parent) {
+    window.parent.postMessage({ type: 'tobi:widget:ready' }, '*');
+  }
+})();
+</script>
+</body></html>`;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'tobi-widget',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: false,
+      corsEnabled: false,
+    },
+  },
+]);
 
 const notificationBatcher = new NotificationBatcher((msgs) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -204,6 +240,16 @@ function createWindow(): void {
 registerIpcHandlers(transport, () => mainWindow, pushServerReloaded, parseSafeExternalUrl);
 
 app.whenReady().then(() => {
+  protocol.handle('tobi-widget', () => {
+    return new Response(WIDGET_SANDBOX_BOOTSTRAP_HTML, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': WIDGET_HOST_CSP,
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
   createWindow();
   setupDevBackendWatcher(transport, pushServerReloaded);
   app.on('activate', () => {

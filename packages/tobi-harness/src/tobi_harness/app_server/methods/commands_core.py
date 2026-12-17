@@ -280,24 +280,50 @@ class CommandCoreMethodsMixin:
         static_prefix_changed = False
         ttl_expired = False
         if tid:
+            from ...kernel.threads import _load_workspace_config, _resolve_tools_kwargs
             from ...tools.registry import ToolRegistry
 
             st = self._require_thread(str(tid))
-            reg = ToolRegistry(
-                st.workspace_root, archive_store=self.archive, sandbox=st.sandbox_session
+            toml_cfg = _load_workspace_config(st.workspace_root)
+            tools_kwargs = _resolve_tools_kwargs(toml_cfg)
+            reg_sandbox = (
+                st.sandbox_session
+                if getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+                else st.sandbox
             )
-            if not st.bare:
-                for spec in (
+            reg = ToolRegistry(
+                st.workspace_root,
+                archive_store=self.archive,
+                sandbox=reg_sandbox,
+                additional_roots=list(st.additional_roots),
+                readonly_roots=list(st.readonly_roots),
+                task_manager=self.task_manager,
+                subagent_manager=self.subagent_manager,
+                thread_id=st.thread_id,
+                session_store=self.store,
+                marketplace=self.marketplace,
+                plan_handler=self,
+                intelligent_ui_mode=getattr(st.registry, "intelligent_ui_mode", "auto"),
+                **tools_kwargs,
+            )
+            specs = (
+                list(self.extra_tools)
+                if st.bare
+                else [
                     *self.extra_tools,
                     *self._collect_plugin_tool_specs(),
                     *self._collect_stable_plugin_tool_specs(
                         thread_id=st.thread_id, workspace_root=st.workspace_root
                     ),
-                ):
-                    reg.register(spec)
-            else:
-                for spec in self.extra_tools:
-                    reg.register(spec)
+                ]
+            )
+            deferred_catalog = self._populate_registry_with_lazy_tools(
+                reg,
+                specs,
+                workspace_root=st.workspace_root,
+                bare=st.bare,
+                write_schemas=False,
+            )
             self._apply_proxied_core_tools(reg, st.sandbox_session)
             fresh_digest = reg.freeze()
             toolset_changed = fresh_digest != st.frozen_toolset_digest
@@ -311,6 +337,8 @@ class CommandCoreMethodsMixin:
                 model=st.model,
                 provider=st.provider,
                 reasoning_effort=st.reasoning_effort,
+                additional_roots=list(st.additional_roots),
+                deferred_tools_section=deferred_catalog,
             )
             static_prefix_changed = fresh_prefix != st.static_prefix
             ttl_expired = st.cost_model.ttl_expired(time.time())

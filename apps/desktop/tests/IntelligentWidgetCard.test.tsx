@@ -81,4 +81,47 @@ describe('IntelligentWidgetCard', () => {
     );
     expect(onSendWidgetPrompt).toHaveBeenCalledWith('Explain step 4');
   });
+
+  it('uses tobi-widget:// protocol in Electron and posts widget HTML on ready without relaxing sandbox', () => {
+    const winAny = window as unknown as { tobi?: unknown };
+    const prevTobi = winAny.tobi;
+    winAny.tobi = {};
+    try {
+      renderWithI18n(<IntelligentWidgetCard widget={SAMPLE_WIDGET} />);
+
+      const iframe = screen.getByTitle('KV Cache Visualizer') as HTMLIFrameElement;
+      expect(iframe).toHaveAttribute('src', 'tobi-widget://sandbox/wid_demo');
+      expect(iframe).not.toHaveAttribute('srcdoc');
+      expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
+      expect(iframe.getAttribute('sandbox')).not.toContain('allow-same-origin');
+      expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
+
+      const postMessage = vi.fn();
+      const mockIframeWin = { postMessage } as unknown as Window;
+      Object.defineProperty(iframe, 'contentWindow', {
+        configurable: true,
+        value: mockIframeWin,
+      });
+
+      fireEvent(
+        window,
+        new MessageEvent('message', {
+          source: mockIframeWin,
+          data: { type: 'tobi:widget:ready' },
+        }),
+      );
+
+      expect(postMessage).toHaveBeenCalledWith(
+        {
+          type: 'tobi:widget:render',
+          widgetId: 'wid_demo',
+          html: expect.stringContaining('Interactive Widget'),
+        },
+        '*',
+      );
+    } finally {
+      if (prevTobi === undefined) delete winAny.tobi;
+      else winAny.tobi = prevTobi;
+    }
+  });
 });

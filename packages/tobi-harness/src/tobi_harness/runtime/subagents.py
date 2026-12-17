@@ -49,8 +49,8 @@ _DEFAULT_PROFILE_TOOLS: dict[str, tuple[str, list[str] | None]] = {
 }
 
 DEFAULT_SUBAGENT_MAX_STEPS = 12
-DEFAULT_SUBAGENT_TIMEOUT_S = 90.0
-DEFAULT_SUBAGENT_MAX_TOKENS = 4096
+DEFAULT_SUBAGENT_TIMEOUT_S = 600.0
+DEFAULT_SUBAGENT_MAX_TOKENS = 16384
 DEFAULT_SUBAGENT_TEMPERATURE = 0.2
 
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
@@ -91,7 +91,7 @@ def _resolve_subagent_config(workspace_root: str | None = None) -> dict[str, Any
         if isinstance(raw_max_tokens, (int, float))
         and not isinstance(raw_max_tokens, bool)
         and int(raw_max_tokens) >= 1
-        else DEFAULT_SUBAGENT_MAX_TOKENS
+        else None
     )
 
     raw_temp = sub_cfg.get("temperature")
@@ -201,6 +201,7 @@ class SubagentRunState:
     worktree_path: str | None = None
     result_text: str = ""
     error: str | None = None
+    timed_out: bool = False
     tool_calls_count: int = 0
     turns_count: int = 1
     current_tool: str | None = None
@@ -217,6 +218,8 @@ class SubagentRunState:
     _task: asyncio.Task[Any] | None = None
     _unsub: Callable[[], None] | None = None
     _explicit_turn_finish: bool = False
+    _auto_wake_parent: bool = False
+    _result_consumed_by_parent: bool = False
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
 
     def duration_s(self) -> float:
@@ -241,6 +244,7 @@ class SubagentRunState:
             "worktree_exists": bool(self.worktree_path and Path(self.worktree_path).exists()),
             "result_text": self.result_text,
             "error": self.error,
+            "timed_out": self.timed_out,
             "tool_calls_count": self.tool_calls_count,
             "turns_count": self.turns_count,
             "current_tool": self.current_tool,
@@ -873,9 +877,10 @@ class SubagentManager:
         eff_max_steps = (
             max(1, int(max_steps)) if max_steps is not None else cfg_defaults["max_steps"]
         )
-        eff_timeout_s = (
-            max(1.0, float(timeout_s)) if timeout_s is not None else cfg_defaults["timeout_s"]
+        wait_timeout_s = (
+            max(0.1, float(timeout_s)) if timeout_s is not None else cfg_defaults["timeout_s"]
         )
+        exec_timeout_s = max(float(cfg_defaults["timeout_s"]), wait_timeout_s)
         eff_max_tokens = (
             max(1, int(max_tokens)) if max_tokens is not None else cfg_defaults["max_tokens"]
         )
@@ -911,6 +916,7 @@ class SubagentManager:
             provider=model_cfg.get("provider"),
             reasoning_effort=model_cfg.get("reasoning_effort"),
             allowed_tools=allowed,
+            _auto_wake_parent=bool(getattr(parent, "active_turn_id", None)),
         )
         self._runs[run_id] = run
         child_st = self._ensure_child_thread(parent, run, model_cfg=model_cfg)
@@ -936,7 +942,7 @@ class SubagentManager:
                 run,
                 clean_goal,
                 max_steps=eff_max_steps,
-                timeout_s=eff_timeout_s,
+                timeout_s=exec_timeout_s,
                 max_tokens=eff_max_tokens,
                 temperature=eff_temperature,
             )
@@ -944,13 +950,17 @@ class SubagentManager:
         await asyncio.sleep(0)
 
         if not background:
-            return await self.wait_run(run_id, timeout_s=eff_timeout_s)
+            return await self.wait_run(run_id, timeout_s=wait_timeout_s)
 
         return {
             "ok": True,
             "backgrounded": True,
             "child_thread_id": child_tid,
             "run": run.to_dict(),
+            "message": (
+                f"Subagent @{handle} started in the background. Do NOT poll in a loop; "
+                "you will be woken automatically when it completes."
+            ),
         }
 
     async def send_message(
@@ -986,9 +996,10 @@ class SubagentManager:
         eff_max_steps = (
             max(1, int(max_steps)) if max_steps is not None else cfg_defaults["max_steps"]
         )
-        eff_timeout_s = (
-            max(1.0, float(timeout_s)) if timeout_s is not None else cfg_defaults["timeout_s"]
+        wait_timeout_s = (
+            max(0.1, float(timeout_s)) if timeout_s is not None else cfg_defaults["timeout_s"]
         )
+        exec_timeout_s = max(float(cfg_defaults["timeout_s"]), wait_timeout_s)
         eff_max_tokens = (
             max(1, int(max_tokens)) if max_tokens is not None else cfg_defaults["max_tokens"]
         )
@@ -996,15 +1007,19 @@ class SubagentManager:
             float(temperature) if temperature is not None else cfg_defaults["temperature"]
         )
 
+        parent_st = getattr(self.kernel, "threads", {}).get(run.thread_id)
         run.done_event.clear()
         run.status = "running"
         run.result_text = ""
         run.error = None
+        run.timed_out = False
         run.current_tool = None
         run.ended_at = None
         run.ended_mono = None
         run.started_mono = time.monotonic()
         run.turns_count += 1
+        run._auto_wake_parent = bool(getattr(parent_st, "active_turn_id", None))
+        run._result_consumed_by_parent = False
         self._notify(run)
 
         run._task = asyncio.create_task(
@@ -1013,7 +1028,7 @@ class SubagentManager:
                 run,
                 clean_msg,
                 max_steps=eff_max_steps,
-                timeout_s=eff_timeout_s,
+                timeout_s=exec_timeout_s,
                 max_tokens=eff_max_tokens,
                 temperature=eff_temperature,
             )
@@ -1021,7 +1036,7 @@ class SubagentManager:
         await asyncio.sleep(0)
 
         if not background:
-            return await self.wait_run(run.run_id, timeout_s=eff_timeout_s)
+            return await self.wait_run(run.run_id, timeout_s=wait_timeout_s)
 
         return {
             "ok": True,
@@ -1070,7 +1085,7 @@ class SubagentManager:
         *,
         max_steps: int,
         timeout_s: float,
-        max_tokens: int,
+        max_tokens: int | None,
         temperature: float,
     ) -> None:
         """Execute one full streaming turn on ``child_st`` via ``AgentLoop`` or ``agent_runner``."""
@@ -1333,6 +1348,7 @@ class SubagentManager:
         except TimeoutError:
             final_status = "failed"
             run.status = "failed"
+            run.timed_out = True
             run.error = f"subagent timed out after {timeout_s}s"
         except Exception as exc:  # noqa: BLE001
             final_status = "failed"
@@ -1379,6 +1395,32 @@ class SubagentManager:
             run.ended_mono = time.monotonic()
             run.done_event.set()
             self._notify(run)
+            if (
+                run._auto_wake_parent
+                and not run._result_consumed_by_parent
+                and run.status in ("completed", "failed")
+                and hasattr(self.kernel, "_enqueue_subagent_notice")
+            ):
+                handle = run.name or _slugify_handle(run.role or run.profile)
+                out_raw = run.result_text or ""
+                if len(out_raw) > SUBAGENT_RESULT_INLINE_CHARS:
+                    out_raw = out_raw[:SUBAGENT_RESULT_INLINE_CHARS].rstrip() + "\n... [truncated]"
+                self.kernel._enqueue_subagent_notice(
+                    run.thread_id,
+                    {
+                        "run_id": run.run_id,
+                        "name": handle,
+                        "role": run.role,
+                        "profile": run.profile,
+                        "model": run.model,
+                        "provider": run.provider,
+                        "child_thread_id": run.child_thread_id,
+                        "status": run.status,
+                        "elapsed_s": run.duration_s(),
+                        "output": out_raw,
+                        "error": run.error,
+                    },
+                )
 
     def on_child_turn_started(self, child_st: Any, turn_id: str) -> None:
         """Sync ``SubagentRunState`` when a user starts a turn directly on a child thread."""
@@ -1391,6 +1433,7 @@ class SubagentManager:
         run.status = "running"
         run.result_text = ""
         run.error = None
+        run.timed_out = False
         run.current_tool = None
         run.ended_at = None
         run.ended_mono = None
@@ -1525,12 +1568,14 @@ class SubagentManager:
         run = self.get_run(run_id)
         if run is None:
             raise KeyError(f"unknown run_id: {run_id}")
-        timed_out = False
+        wait_timed_out = False
         if not run.done_event.is_set():
             try:
                 await asyncio.wait_for(run.done_event.wait(), timeout=max(0.1, float(timeout_s)))
             except TimeoutError:
-                timed_out = True
+                wait_timed_out = True
+        if not wait_timed_out and run.status in ("completed", "failed", "cancelled"):
+            self._consume_parent_notice(run)
         output_view = run.result_text
         if len(output_view) > SUBAGENT_RESULT_INLINE_CHARS and run.child_thread_id:
             head = output_view[:2_500].rstrip()
@@ -1543,15 +1588,32 @@ class SubagentManager:
                 f"to inspect full child transcript & tool logs] ...\n\n"
                 f"{tail}"
             )
-        return {
-            "ok": run.status == "completed" or timed_out,
-            "backgrounded": timed_out and run.status == "running",
-            "timed_out": timed_out,
+        out: dict[str, Any] = {
+            "ok": run.status == "completed" or (wait_timed_out and run.status == "running"),
+            "backgrounded": wait_timed_out and run.status == "running",
+            "timed_out": bool(wait_timed_out or run.timed_out),
+            "wait_timed_out": wait_timed_out,
+            "execution_timed_out": run.timed_out,
             "child_thread_id": run.child_thread_id,
             "run": run.to_dict(),
             "output": output_view,
             "error": run.error,
         }
+        if wait_timed_out and run.status == "running":
+            out["message"] = (
+                "Subagent is still running in the background (not cancelled). "
+                "End your turn or continue other work—the system will automatically "
+                "wake you with its result upon completion."
+            )
+        return out
+
+    def _consume_parent_notice(self, run: SubagentRunState) -> None:
+        run._result_consumed_by_parent = True
+        threads = getattr(self.kernel, "threads", None)
+        parent = threads.get(run.thread_id) if isinstance(threads, dict) else None
+        notices = getattr(parent, "pending_subagent_notices", None) if parent is not None else None
+        if isinstance(notices, list) and notices:
+            parent.pending_subagent_notices = [n for n in notices if n.get("run_id") != run.run_id]
 
     async def cleanup_worktree(self, run_id: str) -> dict[str, Any]:
         """Remove a subagent run's detached Git worktree if it still exists."""
@@ -1583,6 +1645,7 @@ class SubagentManager:
         run = self.get_run(run_id)
         if run is None:
             raise KeyError(f"unknown run_id: {run_id}")
+        self._consume_parent_notice(run)
         if run.status == "running":
             run.status = "cancelled"
             if run._task is not None and not run._task.done():

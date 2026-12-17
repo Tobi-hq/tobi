@@ -1205,6 +1205,82 @@ order = 20
         self.assertTrue(res_ttl["ttl_expired"])
         self.assertTrue(res_ttl["kv_penalty_free"])
 
+    async def test_reload_and_fork_preserve_settings_and_dry_reload_no_false_positive(
+        self,
+    ) -> None:
+        (self.ws / ".tobi").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".tobi" / "config.toml").write_text(
+            '[shell]\npreferred = "pwsh"\n\n[tools]\nrequire_read_before_edit = true\nshell_timeout_s = 42.5\n',
+            encoding="utf-8",
+        )
+        extra_root = self.tmp / "extra_ctx"
+        extra_root.mkdir(parents=True, exist_ok=True)
+
+        created = await self.kernel.handle_rpc(
+            "thread.create",
+            {
+                "workspace_root": str(self.ws),
+                "additional_roots": [str(extra_root)],
+                "reasoning_effort": "high",
+                "plan_mode": True,
+                "llm_auto_approve": True,
+            },
+        )
+        tid_a = created["thread_id"]
+        st_a = self.kernel.threads[tid_a]
+        st_a.allow_thread_tools.add("custom_allowed_tool")
+
+        # Dry /reload (without --apply) should report zero changes when nothing changed.
+        dry = await self.kernel.handle_rpc(
+            "command.execute",
+            {"command": "reload", "args": "", "thread_id": tid_a},
+        )
+        self.assertEqual(dry["kind"], "message")
+        self.assertFalse(dry["toolset_changed"])
+        self.assertFalse(dry["static_prefix_changed"])
+
+        # /reload --apply preserves session flags, reasoning_effort, shell_pref, and tools config.
+        reloaded = await self.kernel.handle_rpc(
+            "thread.reload", {"thread_id": tid_a, "reload_plugins": False}
+        )
+        tid_b = reloaded["thread_id"]
+        self.assertFalse(reloaded["toolset_changed"])
+        self.assertFalse(reloaded["static_prefix_changed"])
+        st_b = self.kernel.threads[tid_b]
+        row_b = self.kernel.store.get_thread(tid_b) or {}
+        snap_b = self.kernel._thread_snapshot(st_b)
+        for source in (
+            {
+                "reasoning_effort": st_b.reasoning_effort,
+                "plan_mode": st_b.plan_mode,
+                "goal_mode": st_b.goal_mode,
+                "llm_auto_approve": st_b.llm_auto_approve,
+            },
+            row_b,
+            snap_b,
+        ):
+            self.assertEqual(source["reasoning_effort"], "high")
+            self.assertTrue(bool(source["plan_mode"]))
+            self.assertFalse(bool(source["goal_mode"]))
+            self.assertTrue(bool(source["llm_auto_approve"]))
+        self.assertIsNone(snap_b["subagent_meta"])
+        self.assertIn("custom_allowed_tool", st_b.allow_thread_tools)
+        self.assertEqual(st_b.sandbox.user_shell_pref, "pwsh")
+        self.assertTrue(st_b.registry.require_read_before_edit)
+        self.assertEqual(st_b.registry.shell_timeout_s, 42.5)
+
+        # thread.fork also preserves session flags, reasoning_effort, shell_pref, and tools config.
+        forked = await self.kernel.handle_rpc("thread.fork", {"thread_id": tid_b})
+        tid_c = forked["thread_id"]
+        st_c = self.kernel.threads[tid_c]
+        self.assertEqual(st_c.reasoning_effort, "high")
+        self.assertTrue(st_c.plan_mode)
+        self.assertTrue(st_c.llm_auto_approve)
+        self.assertIn("custom_allowed_tool", st_c.allow_thread_tools)
+        self.assertEqual(st_c.sandbox.user_shell_pref, "pwsh")
+        self.assertTrue(st_c.registry.require_read_before_edit)
+        self.assertEqual(st_c.registry.shell_timeout_s, 42.5)
+
     async def test_unified_mention_system_and_turn_attachments(self) -> None:
         from tobi_core.types import TurnMeta
 

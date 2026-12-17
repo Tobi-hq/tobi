@@ -40,9 +40,12 @@ check('P0-1: index.html and vite.config.ts CSP allow https images & keep connect
   const html = fs.readFileSync(path.join(desktopRoot, 'index.html'), 'utf8');
   assert.match(html, /img-src\s+'self'\s+data:\s+https:\s+http:/);
   assert.match(html, /connect-src\s+'none'/);
+  assert.match(html, /script-src\s+'self'/);
+  assert.match(html, /frame-src[^;]*tobi-widget:/);
 
   const viteCfg = fs.readFileSync(path.join(desktopRoot, 'vite.config.ts'), 'utf8');
   assert.match(viteCfg, /img-src\s+'self'\s+data:\s+https:\s+http:/);
+  assert.match(viteCfg, /frame-src[^;]*tobi-widget:/);
 });
 
 // P0-2: Electron main.ts wires setWindowOpenHandler, will-navigate, mailto:, and ExternalLink auxclick
