@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-tobi_harness = ["prompts/*.md"]
+tobi_harness = ["prompts/*.md", "builtin_skills/*/*.md", "builtin_skills/*/*/*.md"]
 
 [project.scripts]
 tobi-app-server = "tobi_harness.app_server.__main__:main"

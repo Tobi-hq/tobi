@@ -33,6 +33,8 @@ stream.undoToHere: 撤销到此节点
 stream.toolCancelled: 已取消
 stream.toolFailed: 失败
 stream.toolStreaming: 输出中
+stream.goalComplete: 目标已完成
+stream.goalBlocked: 等待你的操作
 
 # ---- undo (7) ----
 undo.title: 确认撤销

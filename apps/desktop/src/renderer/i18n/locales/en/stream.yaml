@@ -33,6 +33,8 @@ stream.undoToHere: Undo to this point
 stream.toolCancelled: Cancelled
 stream.toolFailed: Failed
 stream.toolStreaming: Streaming
+stream.goalComplete: Goal complete
+stream.goalBlocked: Action required
 
 # ---- undo (7) ----
 undo.title: Confirm undo

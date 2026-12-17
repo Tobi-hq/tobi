@@ -43,6 +43,32 @@ _MAX_IMAGES_PER_TURN = 6
 _MAX_PREVIEW_DATA_URL_CHARS = 120_000
 _SAFE_IMG_REF_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 _DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", flags=re.DOTALL)
+_PLAN_STATUS_ALIASES: dict[str, str] = {
+    "pending": "pending",
+    "todo": "pending",
+    "not_started": "pending",
+    "queued": "pending",
+    "open": "pending",
+    "in_progress": "in_progress",
+    "in-progress": "in_progress",
+    "inprogress": "in_progress",
+    "running": "in_progress",
+    "active": "in_progress",
+    "doing": "in_progress",
+    "working": "in_progress",
+    "done": "done",
+    "completed": "done",
+    "complete": "done",
+    "finished": "done",
+    "passed": "done",
+    "success": "done",
+    "abandoned": "abandoned",
+    "skipped": "abandoned",
+    "skip": "abandoned",
+    "cancelled": "abandoned",
+    "canceled": "abandoned",
+    "dropped": "abandoned",
+}
 
 
 def _parse_image_attachment(item: dict[str, Any]) -> tuple[str, str, bytes]:
@@ -1077,12 +1103,18 @@ class KernelTurnsMixin:
     ) -> dict[str, Any]:
         st = thread if thread is not None else self._require_thread(thread_id)
         norm_steps: list[dict[str, Any]] = []
+        warnings: list[str] = []
         for idx, raw in enumerate(steps or [], 1):
             if not isinstance(raw, dict):
                 continue
-            status = str(raw.get("status") or "pending").strip().lower()
-            if status not in ("pending", "in_progress", "done", "abandoned"):
+            raw_status = str(raw.get("status") or "pending").strip().lower()
+            status = _PLAN_STATUS_ALIASES.get(raw_status)
+            if status is None:
                 status = "pending"
+                warnings.append(
+                    f"Step {idx} status {raw.get('status')!r} is not in "
+                    "['pending', 'in_progress', 'done', 'abandoned']; defaulted to 'pending'."
+                )
             item: dict[str, Any] = {
                 "index": idx,
                 "title": str(raw.get("title") or f"Step {idx}"),
@@ -1105,7 +1137,10 @@ class KernelTurnsMixin:
                     "steps": norm_steps,
                 },
             )
-        return {"ok": True, "goal": st.plan_goal, "steps": norm_steps}
+        out: dict[str, Any] = {"ok": True, "goal": st.plan_goal, "steps": norm_steps}
+        if warnings:
+            out["warnings"] = warnings
+        return out
 
     async def _plan_exit(
         self,

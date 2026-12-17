@@ -38,7 +38,7 @@ class _AuthFlow:
     auth_state: dict[str, Any] | None = None
     interval_s: int = 5
     expires_at: float = 0.0
-    loopback_server: asyncio.AbstractServer | None = None
+    loopback_servers: list[asyncio.AbstractServer] = field(default_factory=list)
     expiry_task: asyncio.Task[Any] | None = None
 
 
@@ -164,7 +164,8 @@ class PluginOAuthMixin:
         *,
         port: int,
         callback_path: str,
-    ) -> tuple[asyncio.AbstractServer, str]:
+        callback_host: str = "127.0.0.1",
+    ) -> tuple[list[asyncio.AbstractServer], str]:
         target_path = callback_path if callback_path.startswith("/") else f"/{callback_path}"
 
         async def _handle_conn(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -187,6 +188,14 @@ class PluginOAuthMixin:
                 parsed = urllib.parse.urlparse(parts[1])
                 if parsed.path != target_path:
                     await self._write_http(writer, 404, "Not Found", "Callback path not found.")
+                    return
+                if flow.status == "completed":
+                    await self._write_http(
+                        writer,
+                        200,
+                        "Authorized",
+                        "Authorization already completed. You may close this window and return to Tobi.",
+                    )
                     return
                 qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
                 err_param = qs.get("error", [None])[0]
@@ -252,10 +261,21 @@ class PluginOAuthMixin:
                 if flow.status != "pending":
                     asyncio.create_task(self._cleanup_flow(flow))
 
-        server = await asyncio.start_server(_handle_conn, "127.0.0.1", port)
-        sock = server.sockets[0]
+        host_label = (
+            "localhost" if str(callback_host or "").strip().lower() == "localhost" else "127.0.0.1"
+        )
+        srv_v4 = await asyncio.start_server(_handle_conn, "127.0.0.1", port)
+        sock = srv_v4.sockets[0]
         bound_port = int(sock.getsockname()[1])
-        return server, f"http://127.0.0.1:{bound_port}{target_path}"
+        servers: list[asyncio.AbstractServer] = [srv_v4]
+        if host_label == "localhost":
+            try:
+                srv_v6 = await asyncio.start_server(_handle_conn, "::1", bound_port)
+            except OSError:
+                pass
+            else:
+                servers.append(srv_v6)
+        return servers, f"http://{host_label}:{bound_port}{target_path}"
 
     @staticmethod
     async def _write_http(
@@ -340,11 +360,12 @@ class PluginOAuthMixin:
             port = 0
             if isinstance(req_port, int) and 1024 <= req_port <= 65535:
                 port = req_port
+            cb_host = str(res.get("callback_host") or "127.0.0.1").strip().lower()
             try:
-                srv, cb_url = await self._start_loopback_server(
-                    flow, port=port, callback_path=cb_path
+                srvs, cb_url = await self._start_loopback_server(
+                    flow, port=port, callback_path=cb_path, callback_host=cb_host
                 )
-                flow.loopback_server = srv
+                flow.loopback_servers = srvs
                 flow.callback_url = cb_url
                 # If the plugin asked Core to allocate the loopback URL first, notify auth_start once if needed
                 if auth_url is None:

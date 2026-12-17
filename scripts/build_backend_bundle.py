@@ -37,6 +37,7 @@ _ADD_DATA = (
     ("packages/tobi-harness/src/tobi_harness/prompts", "tobi_harness/prompts"),
     ("packages/tobi-harness/src/tobi_harness/builtin_skills", "tobi_harness/builtin_skills"),
     ("packages/tobi-cli/src/tobi_cli/man", "tobi_cli/man"),
+    ("packages/tobi-plugin-sdk/src/tobi_plugin_sdk", "tobi_plugin_sdk_src/tobi_plugin_sdk"),
 )
 
 _COLLECT_DATA = (
@@ -83,6 +84,9 @@ _REQUIRED_BUNDLED_FILES = (
     "tobi_harness/prompts/goal_mode.md",
     "tobi_harness/prompts/goal_continuation.md",
     "tobi_harness/builtin_skills/tobi-plugin-dev/SKILL.md",
+    "tobi_harness/builtin_skills/tobi-plugin-dev/references/provider-api.md",
+    "tobi_plugin_sdk_src/tobi_plugin_sdk/__init__.py",
+    "tobi_plugin_sdk_src/tobi_plugin_sdk/provider.py",
     "tobi_core/compact/prompt.md",
     "tobi_cli/man/help.md",
 )
@@ -228,6 +232,33 @@ def _smoke_test_bundle(output_dir: Path, cli_exe: Path, server_exe: Path) -> Non
         raise RuntimeError(
             "Smoke test failed for `--plugin-host` handshake.\n"
             f"returncode={ph_proc.returncode}\nstdout={ph_out[:1000]}\nstderr={ph_err[:1000]}"
+        )
+
+    sdk_res = subprocess.run(
+        [str(cli_exe), "plugin", "sdk-path", "--json"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+    if sdk_res.returncode != 0:
+        raise RuntimeError(
+            "Smoke test failed for `tobi plugin sdk-path --json`.\n"
+            f"returncode={sdk_res.returncode}\nstdout={sdk_res.stdout[:500]}\nstderr={sdk_res.stderr[:500]}"
+        )
+    try:
+        sdk_info = json.loads(sdk_res.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            f"Invalid JSON from `tobi plugin sdk-path --json`: {sdk_res.stdout[:500]}"
+        ) from exc
+    if (
+        not isinstance(sdk_info, dict)
+        or not (Path(str(sdk_info.get("package_dir", ""))) / "provider.py").is_file()
+    ):
+        raise RuntimeError(
+            f"Bundled tobi_plugin_sdk provider.py missing from sdk-path output: {sdk_info!r}"
         )
 
 

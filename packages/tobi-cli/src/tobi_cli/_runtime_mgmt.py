@@ -120,6 +120,20 @@ async def _cmd_management(args: argparse.Namespace) -> int:
         sys.stdout.write(json.dumps(result, indent=2, default=str) + "\n")
         return 0
 
+    if args.command == "plugin" and action == "sdk-path":
+        from tobi_harness.plugins.sdk_locate import plugin_sdk_info
+
+        try:
+            info = plugin_sdk_info()
+        except FileNotFoundError as exc:
+            sys.stderr.write(f"{exc}\n")
+            return 1
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(info, indent=2) + "\n")
+        else:
+            sys.stdout.write(f"{info['pythonpath']}\n")
+        return 0
+
     if args.command == "daemon" and action == "logs":
         from pathlib import Path
 

@@ -383,3 +383,61 @@ async def test_memory_add_worktree_apply_and_plugin_schema_compat(tmp_path, monk
     out = await collected[0].handler(msg="hi")
     assert out.ok is True and '"echo": "hi"' in out.output
     k.store.close()
+
+
+async def test_update_plan_normalizes_synonyms_and_warns_unknown(tmp_path) -> None:
+    k = ServerKernel(
+        store=SessionStore(tmp_path / "state.sqlite"),
+        archive=ArchiveStore(tmp_path / "home"),
+        workspace_root=str(tmp_path),
+    )
+    tid = (await k.handle_rpc("thread.create", {"workspace_root": str(tmp_path)}))["thread_id"]
+    st = k._require_thread(tid)
+
+    # 1. Synonyms normalize cleanly without warnings
+    syn_res = await k._execute_tool(
+        st,
+        "turn_syn",
+        "update_plan",
+        {
+            "goal": "Synonym check",
+            "steps": [
+                {"title": "A", "status": "completed"},
+                {"title": "B", "status": "finished"},
+                {"title": "C", "status": "running"},
+                {"title": "D", "status": "in-progress"},
+                {"title": "E", "status": "skipped"},
+                {"title": "F", "status": "cancelled"},
+            ],
+        },
+    )
+    assert syn_res.ok is True
+    syn_payload = json.loads(syn_res.output)
+    assert "warnings" not in syn_payload
+    assert [s["status"] for s in st.plan_steps] == [
+        "done",
+        "done",
+        "in_progress",
+        "in_progress",
+        "abandoned",
+        "abandoned",
+    ]
+
+    # 2. Unrecognized status defaults to 'pending' and emits a clear warning
+    unk_res = await k._execute_tool(
+        st,
+        "turn_unk",
+        "update_plan",
+        {
+            "steps": [
+                {"title": "Done step", "status": "done"},
+                {"title": "Unknown step", "status": "blocked"},
+            ],
+        },
+    )
+    assert unk_res.ok is True
+    unk_payload = json.loads(unk_res.output)
+    assert [s["status"] for s in st.plan_steps] == ["done", "pending"]
+    assert unk_payload["warnings"]
+    assert "'blocked'" in unk_payload["warnings"][0]
+    k.store.close()

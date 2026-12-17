@@ -246,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
             "configure",
             "reload",
             "init",
+            "sdk-path",
         ],
         default="list",
     )

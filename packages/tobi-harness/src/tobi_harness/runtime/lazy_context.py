@@ -13,6 +13,7 @@ that preserve KV-prefix stability and the Frozen Toolset invariant:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -650,6 +651,7 @@ def curated_readonly_context_roots(
     memory stores, and global AGENTS.md — never granting access to credentials,
     secrets, or DBs.
     """
+    from ..plugins.sdk_locate import locate_plugin_sdk_src
     from .memory_store import global_memory_dir, resolve_project_memory_dir
 
     home_tobi = tobi_home()
@@ -662,6 +664,10 @@ def curated_readonly_context_roots(
         builtin_skills_dir(),
         Path.home() / ".agents" / "skills",
     ]
+    with contextlib.suppress(Exception):
+        sdk_root = locate_plugin_sdk_src()
+        if sdk_root is not None:
+            allowed_dirs.append(sdk_root / "tobi_plugin_sdk")
     if workspace_root:
         allowed_dirs.append(resolve_project_memory_dir(workspace_root))
     allowed_files = [

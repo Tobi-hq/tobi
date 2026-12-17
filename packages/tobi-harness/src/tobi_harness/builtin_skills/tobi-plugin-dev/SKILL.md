@@ -33,7 +33,7 @@ description: Author, test, reload, and package Tobi Stable Tier plugins (`tobi-p
 - **Protected Core Slots:** NEVER target `core.*` (`core.approval_modal`, `core.permission_dialog`, `core.secrets_input`, `core.auth_prompt`) or another plugin's `ext.*` slot — rejected with `-32012 PLUGIN_PERMISSION_DENIED`.
 - **Keyed Slots:** `slot_mode = "keyed"` REQUIRES a non-empty `slot_key` (`-32602` otherwise).
 - **Allowlisted Secrets Only:** `tobi-plugin-host` scrubs `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AWS_*`, `GITHUB_TOKEN`. Declare secrets in `[secrets.*]` and read via `ctx.get_secret("KEY")`.
-- **Provider Plugin Rules (`[[capabilities.providers]]`):** Requires `[permissions].provider_register = true`. Keep Tier A `resolve_request` strictly metadata-only (Core never passes `messages`; reuse native transports so KV caches stay warm). Declare `protocol_id` when `mode = "custom_transport"` and `register_wire_format = true`. Never collide with built-in preset names (`openai`, `anthropic`, etc.) or built-in protocol IDs (`openai_responses`, `openai_chat`, `anthropic_messages`, `gemini`). Core owns `127.0.0.1` loopback HTTP callbacks and persists encrypted OAuth tokens isolated under `__oauth__:<provider>`.
+- **Provider Plugin Rules (`[[capabilities.providers]]`):** Requires `[permissions].provider_register = true`. Keep Tier A `resolve_request` strictly metadata-only (Core never passes `messages`; reuse native transports so KV caches stay warm). Declare `protocol_id` when `mode = "custom_transport"` and `register_wire_format = true`. Never collide with built-in preset names (`openai`, `anthropic`, etc.) or built-in protocol IDs (`openai_responses`, `openai_chat`, `anthropic_messages`, `gemini`). Core owns ephemeral `127.0.0.1` loopback HTTP callbacks — or dual-stack `127.0.0.1` + `::1` when `AuthStartResult(callback_host="localhost")` — and persists encrypted OAuth tokens isolated under `__oauth__:<provider>`.
 - **Honest Sandbox Capabilities:** Only list policies in `supported_policies` that the sandbox genuinely enforces; set `supports_network_isolation` / `supports_ro_git` to `true` only if enforced.
 - **Marketplace Pinning:** `index.json` `git` sources MUST include a full 40-char hex `commit` SHA; `wheel`/`tarball` MUST include a 64-char `sha256`. Branch tips without a commit SHA are rejected.
 - **Frozen Toolset & `/reload`:** `plugin.reload` / `/reload` reloads runtime plugins/themes/slots with zero KV-cache penalty; active threads keep their frozen toolset until `/reload --apply` (`thread.reload`), `/clear`, or a new thread.
@@ -274,6 +274,8 @@ class PanelView:
 
 ### Model Provider & Custom Wire Format (`[[capabilities.providers]]`)
 
+*(See bundled [references/provider-api.md](references/provider-api.md) for complete DTO schemas, `[[capabilities.providers]]` manifest fields, and all `protocol_options` keys.)*
+
 ```python
 from tobi_plugin_sdk import (
     AuthCompleteRequest,
@@ -291,7 +293,13 @@ from tobi_plugin_sdk import (
 
 class MyProvider(ProviderPlugin):
     async def auth_start(self, req: AuthStartRequest) -> AuthStartResult:
-        return AuthStartResult(kind="oauth_pkce", auth_url="https://...", state="csrf")
+        return AuthStartResult(
+            kind="oauth_pkce",
+            auth_url="https://...",
+            state="csrf",
+            callback_host="localhost",  # "127.0.0.1" (default) | "localhost" (dual-stack 127.0.0.1 + ::1)
+            callback_port=1455,  # optional fixed port (1024..65535); omit for ephemeral + 2-phase auth_url
+        )
 
     async def auth_complete(self, req: AuthCompleteRequest) -> AuthTokens:
         return AuthTokens(access_token="...", refresh_token="...", account_label="user@example.com")
@@ -320,9 +328,12 @@ class MyProvider(ProviderPlugin):
 ## 5. Testing, Installing & Reloading
 
 ```bash
-# Scaffold & unit-test via PluginApp helpers (call_tool, call_command, call_rpc, render_view, handle_view_action)
+# Scaffold & locate the bundled tobi_plugin_sdk (works even in packaged Desktop installs)
 tobi plugin init my-plugin
-pytest
+tobi plugin sdk-path --json
+
+# Run unit tests via PluginApp helpers (call_tool, call_command, call_rpc, render_view, handle_view_action)
+PYTHONPATH="$(tobi plugin sdk-path)" pytest   # PowerShell: $env:PYTHONPATH = (tobi plugin sdk-path); pytest
 
 # Install locally & inspect
 tobi plugin install --local ./my-plugin -y
@@ -340,6 +351,8 @@ tobi plugin reload
 
 ## 6. Further Reference
 
-- Full schema, SDK DTOs, 16 canonical slots, 48 theme tokens & error codes: [docs/plugins/reference.md](../../docs/plugins/reference.md)
-- Specification: [docs/PLUGINS.md](../../docs/PLUGINS.md)
-- Frozen conformance examples: [plugins/golden-v1/](../../plugins/golden-v1/)
+- Self-contained Provider Plugin & `protocol_options` API reference (bundled next to `SKILL.md`): [references/provider-api.md](references/provider-api.md)
+- On-disk `tobi_plugin_sdk` sources & file list on any install: `tobi plugin sdk-path --json`
+- Full schema, SDK DTOs, 16 canonical slots, 48 theme tokens & error codes *(source checkouts)*: [docs/plugins/reference.md](../../docs/plugins/reference.md)
+- Specification *(source checkouts)*: [docs/PLUGINS.md](../../docs/PLUGINS.md)
+- Frozen conformance examples *(source checkouts)*: [plugins/golden-v1/](../../plugins/golden-v1/)

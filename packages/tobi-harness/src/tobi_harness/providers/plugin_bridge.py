@@ -131,9 +131,9 @@ class PluginProviderManager(PluginOAuthMixin):
             with contextlib.suppress(asyncio.CancelledError):
                 await flow.expiry_task
             flow.expiry_task = None
-        srv = flow.loopback_server
-        flow.loopback_server = None
-        if srv is not None:
+        servers = list(flow.loopback_servers)
+        flow.loopback_servers.clear()
+        for srv in servers:
             srv.close()
             with contextlib.suppress(Exception):
                 await srv.wait_closed()

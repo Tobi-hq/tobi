@@ -656,7 +656,7 @@ darwin = ["bin/tobi-tui-native"]
 | `mention.search` | `{ thread_id?, workspace_root?, scope?, prefix?, plugin_id?, query?, limit? }` | 跨 `files`、`rules`、`conversations`、`skills`、`archive`、`plugins`（外加 `marketplace_hints`）以及实时 `plugin_provider` `@prefix:` 提供者聚合 `@` 提及候选，而不修改静态前缀或冻结工具集。 |
 | `mention.resolve` | `{ kind, ref, plugin_id?, prefix?, thread_id?, workspace_root?, max_bytes? }` | 为 `turn.start` 的 `attachments` 解析有界（`max_bytes`，上限 65536）附件内容（`file`、`rule`、`conversation`、`skill`、`archive_step`、`plugin` 或 `plugin_item`）。 |
 | `provider.list` | `{ workspace_root? }` | 列出已配置的内置、自定义及插件（`source: "plugin"`）供应商，同时返回动态 `protocols[]`（内置格式 + `register_wire_format = true` 的插件 `protocol_id`）、OAuth `auth_state`，以及当依赖的自定义传输插件被禁用/卸载时的 `missing_protocol_plugin` 标记。 |
-| `provider.auth.start` / `poll` / `complete` / `cancel` / `logout` / `status` | `{ provider?, mode?, flow_id?, code?, redirect_url? }` | 启动由 Core 拥有的临时 `127.0.0.1` 环回 HTTP 回调服务（或手动粘贴回调 URL/授权码与 Device Code 轮询），将隔离的加密 OAuth 凭据写入 `__oauth__:<provider>`（`oauth_b64:...`），并处理注销/吊销。并发单飞 `asyncio.Lock` 刷新与 401 自动重试在对话轮次中透明执行。 |
+| `provider.auth.start` / `poll` / `complete` / `cancel` / `logout` / `status` | `{ provider?, mode?, flow_id?, code?, redirect_url? }` | 启动由 Core 拥有的临时 `127.0.0.1` 环回 HTTP 回调服务——当插件声明 `callback_host = "localhost"` 时额外以双栈（`127.0.0.1` + `::1`）监听并返回 `http://localhost:...`——（或手动粘贴回调 URL/授权码与 Device Code 轮询），将隔离的加密 OAuth 凭据写入 `__oauth__:<provider>`（`oauth_b64:...`），并处理注销/吊销。并发单飞 `asyncio.Lock` 刷新与 401 自动重试在对话轮次中透明执行。 |
 | `ext.<publisher>.<name>.*` | `object` | 由 `tobi-app-server` 路由至 `tobi-plugin-host` 中对应插件的命名空间插件 RPC（强制执行声明的权限）。 |
 
 ### 8.4 沙箱后端 RPC

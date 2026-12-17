@@ -14,6 +14,57 @@ import { resolveSurfaceConfig, useStreamMotionStore } from './streamMotionConfig
 import { usePrefersReducedMotion } from './streamScheduler';
 import { stabilizeStreamingMarkdown } from './streamingMarkdown';
 
+type GoalMarker = 'complete' | 'blocked';
+
+const GOAL_MARKER_LINE_RE = /^`?\[GOAL_(COMPLETE|BLOCKED)\]`?$/i;
+const FENCE_OPEN_OR_CLOSE_RE = /^\s*(?:```|~~~)/;
+
+function extractGoalMarker(
+  raw: string,
+  streaming: boolean,
+): { body: string; marker: GoalMarker | null } {
+  const trimmedRight = raw.replace(/\s+$/, '');
+  if (!trimmedRight) {
+    return { body: raw, marker: null };
+  }
+  const lines = trimmedRight.split(/\r?\n/);
+  const lastLine = (lines[lines.length - 1] ?? '').trim();
+  if (!lastLine) {
+    return { body: raw, marker: null };
+  }
+
+  let fenceCount = 0;
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    if (FENCE_OPEN_OR_CLOSE_RE.test(lines[i])) {
+      fenceCount += 1;
+    }
+  }
+  if (fenceCount % 2 === 1) {
+    return { body: raw, marker: null };
+  }
+
+  const exact = lastLine.match(GOAL_MARKER_LINE_RE);
+  if (exact) {
+    const body = lines.slice(0, -1).join('\n').replace(/\s+$/, '');
+    const marker: GoalMarker = exact[1].toUpperCase() === 'COMPLETE' ? 'complete' : 'blocked';
+    return { body, marker };
+  }
+
+  if (streaming) {
+    const upper = lastLine.toUpperCase();
+    if (
+      upper.length >= 2 &&
+      upper.startsWith('[G') &&
+      ('[GOAL_COMPLETE]'.startsWith(upper) || '[GOAL_BLOCKED]'.startsWith(upper))
+    ) {
+      const body = lines.slice(0, -1).join('\n').replace(/\s+$/, '');
+      return { body, marker: null };
+    }
+  }
+
+  return { body: raw, marker: null };
+}
+
 /**
  * Renders an assistant response with optional reasoning disclosure, incremental
  * streaming markdown stabilization, copy/retry/fork actions, and O(1) settled fast-path.
@@ -44,6 +95,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOpenLocalLink?: (href: string) => void;
 }) {
   const { t } = useI18n();
+  const parsed = useMemo(() => extractGoalMarker(text, streaming), [text, streaming]);
+  const bodyText = parsed.body;
   const reducedMotion = usePrefersReducedMotion();
   const motionStore = useStreamMotionStore();
   const proseResolved = resolveSurfaceConfig('prose', motionStore);
@@ -60,7 +113,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           : 0;
 
   const prosePaced = usePacedStream(
-    text,
+    bodyText,
     streaming,
     proseResolved.effect,
     proseResolved.unit,
@@ -72,7 +125,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   const reasoningPaced = usePacedStream(
     reasoning ?? '',
-    streaming && !text,
+    streaming && !bodyText,
     reasoningResolved.effect,
     reasoningResolved.unit,
     reasoningResolved.settings,
@@ -88,11 +141,11 @@ export const AssistantMessage = memo(function AssistantMessage({
     if (isActivelyRevealing) {
       wasBusyRef.current = true;
       setAnnounceDone(false);
-    } else if (wasBusyRef.current && text.trim()) {
+    } else if (wasBusyRef.current && (bodyText.trim() || parsed.marker)) {
       wasBusyRef.current = false;
       setAnnounceDone(true);
     }
-  }, [isActivelyRevealing, text]);
+  }, [isActivelyRevealing, bodyText, parsed.marker]);
 
   const proseRenderCtx = useMemo<StreamRenderContext | undefined>(
     () =>
@@ -171,17 +224,17 @@ export const AssistantMessage = memo(function AssistantMessage({
   const forkRef = useDismiss(forkOpen, () => setForkOpen(false));
 
   const copy = () => {
-    void navigator.clipboard?.writeText(text);
+    void navigator.clipboard?.writeText(bodyText);
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   };
 
-  if (!streaming && prosePaced.settled && !text.trim() && !reasoning?.trim()) {
+  if (!streaming && prosePaced.settled && !bodyText.trim() && !reasoning?.trim() && !parsed.marker) {
     return null;
   }
 
   const displayMarkdown = prosePaced.settled
-    ? text
+    ? bodyText
     : stabilizeStreamingMarkdown(prosePaced.visibleText);
   const waitingForFirstText = streaming && prosePaced.visibleText.length === 0;
   const hasReasoning = Boolean(reasoning && reasoning.trim());
@@ -267,7 +320,28 @@ export const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
 
-      {showActions && !isActivelyRevealing && text.trim() && (
+      {parsed.marker && !isActivelyRevealing && (
+        <div className="flex items-center">
+          <span
+            className={cx(
+              'inline-flex items-center gap-gutter-2xs rounded-md border px-2 py-1 font-label text-label-sm',
+              parsed.marker === 'complete'
+                ? 'border-diff-add/30 bg-diff-add-bg/60 text-diff-add'
+                : 'border-outline-variant bg-surface-container-low text-on-surface-variant',
+            )}
+          >
+            <Icon
+              name={parsed.marker === 'complete' ? 'check_circle' : 'warning'}
+              size={14}
+            />
+            <span>
+              {t(parsed.marker === 'complete' ? 'stream.goalComplete' : 'stream.goalBlocked')}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {showActions && !isActivelyRevealing && (bodyText.trim() || parsed.marker) && (
         <div className="tobi-actions-fade relative flex items-center gap-gutter-xs pt-gutter-2xs transition-opacity group-hover:opacity-100">
           <Tooltip label={t('stream.copyResponse')}>
             <button

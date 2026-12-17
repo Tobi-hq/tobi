@@ -87,11 +87,20 @@ export const DiffLineRow = memo(function DiffLineRow({
   const oldLabel = row.oldNo !== undefined ? String(row.oldNo) : '';
   const newLabel = row.newNo !== undefined ? String(row.newNo) : '';
   const gutterText = `${oldLabel.padStart(4)}  ${newLabel.padStart(4)}`;
+  const sign = row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ';
+  const bodyText =
+    row.kind === 'add' && row.text.startsWith('+')
+      ? row.text.slice(1)
+      : row.kind === 'del' && row.text.startsWith('-')
+        ? row.text.slice(1)
+        : row.kind === 'ctx' && row.text.startsWith(' ')
+          ? row.text.slice(1)
+          : row.text;
 
   return (
     <div
       className={cx(
-        'grid grid-cols-[76px_1fr] border-l-2 px-inset-xs',
+        'grid grid-cols-[76px_20px_1fr] border-l-2 px-inset-xs',
         compact ? 'py-0 leading-5' : 'leading-[1.55]',
         row.kind === 'add'
           ? 'border-diff-add/70 bg-diff-add-bg'
@@ -103,22 +112,20 @@ export const DiffLineRow = memo(function DiffLineRow({
       <span className="select-none pr-2 text-right text-[11px] tabular-nums text-on-surface-variant/70 whitespace-pre">
         {gutterText}
       </span>
-      <span className={cx('whitespace-pre selectable', tone)}>
+      <span className={cx('select-none text-center opacity-75', tone)}>{sign}</span>
+      <span className={cx('whitespace-pre pl-1 selectable', tone)}>
         {segs ? (
-          <>
-            <span className="opacity-75">{row.kind === 'del' ? '-' : '+'}</span>
-            {segs.map((s, i) =>
-              s.changed ? (
-                <span key={i} className={row.kind === 'add' ? 'bg-diff-add-hl' : 'bg-diff-del-hl'}>
-                  {s.text}
-                </span>
-              ) : (
-                s.text
-              ),
-            )}
-          </>
+          segs.map((s, i) =>
+            s.changed ? (
+              <span key={i} className={row.kind === 'add' ? 'bg-diff-add-hl' : 'bg-diff-del-hl'}>
+                {s.text}
+              </span>
+            ) : (
+              s.text
+            ),
+          )
         ) : (
-          row.text
+          bodyText
         )}
       </span>
     </div>

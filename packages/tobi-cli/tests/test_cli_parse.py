@@ -161,3 +161,30 @@ async def test_serve_dispatch_invokes_harness_serve(monkeypatch, capsys) -> None
     assert captured["kernel"] is sentinel_kernel
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == 8765
+
+
+async def test_plugin_sdk_path_cli(capsys) -> None:
+    import json
+    from pathlib import Path
+
+    from tobi_cli._runtime import dispatch
+
+    args_text = build_parser().parse_args(["plugin", "sdk-path"])
+    args_text.prompt = None
+    rc_text = await dispatch(args_text)
+    out_text = capsys.readouterr()
+    assert rc_text == 0
+    assert out_text.err == ""
+    sdk_root = Path(out_text.out.strip())
+    assert (sdk_root / "tobi_plugin_sdk" / "provider.py").is_file()
+
+    args_json = build_parser().parse_args(["plugin", "sdk-path", "--json"])
+    args_json.prompt = None
+    rc_json = await dispatch(args_json)
+    out_json = capsys.readouterr()
+    assert rc_json == 0
+    assert out_json.err == ""
+    payload = json.loads(out_json.out)
+    assert Path(payload["pythonpath"]) == sdk_root
+    assert (Path(payload["package_dir"]) / "provider.py").is_file()
+    assert "provider.py" in payload["files"]

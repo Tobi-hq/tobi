@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 ProviderMode = Literal["native_adapter", "custom_transport", "agent_bridge"]
 ProviderAuthMode = Literal["oauth_pkce", "device_code", "api_key", "external_cli", "none"]
+CallbackHost = Literal["127.0.0.1", "localhost"]
 NativeProtocolName = Literal[
     "openai_responses",
     "openai_chat",
@@ -50,6 +51,7 @@ class AuthStartResult(SdkModel):
     auth_url: str | None = None
     state: str | None = None
     callback_mode: Literal["loopback", "manual_paste", "both"] = "both"
+    callback_host: CallbackHost = "127.0.0.1"
     callback_port: int | None = None
     callback_path: str = "/auth/callback"
     verification_uri: str | None = None
@@ -288,6 +290,7 @@ __all__ = [
     "AuthStatusRequest",
     "AuthStatusResult",
     "AuthTokens",
+    "CallbackHost",
     "CustomTransportRequest",
     "CustomTransportResponse",
     "CustomTransportToolCall",

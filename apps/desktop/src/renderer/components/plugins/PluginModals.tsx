@@ -13,7 +13,7 @@ import type {
   PluginTrustTier,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, Checkbox, Icon, IconButton, Modal, Tag } from '../ui';
+import { Button, Checkbox, Icon, IconButton, Modal, Tag, getHostPlatform } from '../ui';
 import {
   describePermissions,
   tierLabel,
@@ -233,7 +233,9 @@ export function InstallPermissionModal({
               type="text"
               value={localPathValue}
               onChange={(e) => setLocalPathValue(e.target.value)}
-              placeholder="C:\path\to\my-plugin"
+              placeholder={
+                getHostPlatform() === 'win32' ? 'C:\\path\\to\\my-plugin' : '/path/to/my-plugin'
+              }
               className="min-w-0 flex-1 rounded border border-hairline bg-surface-container-low px-gutter-sm py-gutter-xs font-code text-code-md text-on-surface focus:border-primary focus:outline-none"
             />
             {typeof window.tobi?.pickWorkspaceDir === 'function' && (

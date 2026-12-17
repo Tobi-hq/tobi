@@ -886,6 +886,184 @@ class ProviderPluginE2ETests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(ctx.exception.status_code, 501)
 
+    async def test_oauth_localhost_callback_host_dual_stack_and_idempotency(self) -> None:
+        plug_dir = self.tmp / "localhost-oauth-plug"
+        pkg_dir = plug_dir / "localhost_oauth"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        state_file = self.tmp / "localhost_state.json"
+        (plug_dir / "tobi-plugin.toml").write_text(
+            """[plugin]
+id = "acme/localhost-oauth"
+name = "Localhost OAuth"
+version = "1.0.0"
+description = "Provider requiring http://localhost:<port>/auth/callback"
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[[capabilities.providers]]
+entry = "localhost_oauth.plugin:LocalhostOAuthProvider"
+provider_id = "mock-localhost"
+label = "Mock Localhost"
+mode = "native_adapter"
+protocol = "openai_responses"
+billing_mode = "subscription"
+auth_modes = ["oauth_pkce"]
+requires_api_key = false
+
+[permissions]
+provider_register = true
+""",
+            encoding="utf-8",
+        )
+        (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+        (pkg_dir / "plugin.py").write_text(
+            f"""from __future__ import annotations
+
+import json
+from pathlib import Path
+from tobi_plugin_sdk import (
+    AuthCompleteRequest,
+    AuthStartRequest,
+    AuthStartResult,
+    AuthTokens,
+    ProviderPlugin,
+)
+
+STATE_PATH = Path({json.dumps(str(state_file))})
+
+
+class LocalhostOAuthProvider(ProviderPlugin):
+    async def auth_start(self, req: AuthStartRequest) -> AuthStartResult:
+        return AuthStartResult(
+            kind="oauth_pkce",
+            auth_url="https://auth.example/authorize?client_id=localhost-client",
+            state="localhost-state-1",
+            callback_mode="loopback",
+            callback_host="localhost",
+            callback_port=0,
+            callback_path="/auth/callback",
+            expires_in_s=120,
+        )
+
+    async def auth_complete(self, req: AuthCompleteRequest) -> AuthTokens:
+        cnt = 0
+        if STATE_PATH.exists():
+            cnt = int(json.loads(STATE_PATH.read_text(encoding="utf-8")).get("complete_calls", 0))
+        STATE_PATH.write_text(json.dumps({{"complete_calls": cnt + 1}}), encoding="utf-8")
+        return AuthTokens(
+            access_token=f"lh-access-{{req.code or 'none'}}",
+            refresh_token="lh-refresh",
+            account_label="Localhost User",
+        )
+""",
+            encoding="utf-8",
+        )
+        await self._install_and_enable(plug_dir)
+
+        started = await self.kernel.handle_rpc(
+            "provider.auth.start",
+            {"provider": "mock-localhost", "mode": "oauth_pkce"},
+        )
+        cb_url = started["callback_url"]
+        parsed_cb = urllib.parse.urlparse(cb_url)
+        self.assertEqual(parsed_cb.scheme, "http")
+        self.assertEqual(parsed_cb.hostname, "localhost")
+        self.assertIsNotNone(parsed_cb.port)
+        self.assertEqual(parsed_cb.path, "/auth/callback")
+
+        flow = self.kernel.provider_plugins._flows[started["flow_id"]]
+        captured_servers = list(flow.loopback_servers)
+        self.assertGreaterEqual(len(captured_servers), 1)
+
+        # Pre-open a second connection so the idempotent HTTP 200 path can be tested
+        # before _cleanup_flow closes the listening sockets.
+        reader2, writer2 = await asyncio.open_connection("127.0.0.1", parsed_cb.port)
+        try:
+            query = urllib.parse.urlencode({"code": "lh123", "state": "localhost-state-1"})
+            good_url = f"{cb_url}?{query}"
+            resp1_body, status1 = await asyncio.to_thread(
+                lambda: (lambda r: (r.read().decode("utf-8"), r.status))(
+                    urllib.request.urlopen(good_url, timeout=5)
+                )
+            )
+            self.assertEqual(status1, 200)
+            self.assertIn("complete", resp1_body.lower())
+
+            writer2.write(
+                f"GET {parsed_cb.path}?{query} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode("ascii")
+            )
+            await writer2.drain()
+            raw_second = await asyncio.wait_for(reader2.read(), timeout=5.0)
+        finally:
+            writer2.close()
+
+        second_text = raw_second.decode("utf-8", errors="replace")
+        self.assertTrue(second_text.startswith("HTTP/1.1 200 Authorized"))
+        self.assertIn("already completed", second_text.lower())
+
+        stored = provider_store.load_oauth_tokens("mock-localhost")
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored["access_token"], "lh-access-lh123")
+        disk = json.loads(state_file.read_text(encoding="utf-8"))
+        self.assertEqual(disk["complete_calls"], 1)
+
+        await asyncio.sleep(0.05)
+        self.assertEqual(flow.loopback_servers, [])
+        for srv in captured_servers:
+            self.assertFalse(srv.is_serving())
+
+    def test_sdk_locator_curated_roots_and_builtin_skill_reference(self) -> None:
+        from unittest import mock
+
+        from tobi_harness.plugins.sdk_locate import locate_plugin_sdk_src, plugin_sdk_info
+        from tobi_harness.runtime.lazy_context import (
+            builtin_skills_dir,
+            curated_readonly_context_roots,
+        )
+
+        # 1. Source checkout detection
+        sdk_root = locate_plugin_sdk_src()
+        self.assertIsNotNone(sdk_root)
+        self.assertTrue((sdk_root / "tobi_plugin_sdk" / "provider.py").is_file())
+        info = plugin_sdk_info()
+        self.assertEqual(Path(info["pythonpath"]), sdk_root)
+        self.assertIn("provider.py", info["files"])
+
+        # 2. Frozen _MEIPASS bundle detection
+        fake_meipass = self.tmp / "fake_meipass"
+        fake_pkg = fake_meipass / "tobi_plugin_sdk_src" / "tobi_plugin_sdk"
+        fake_pkg.mkdir(parents=True, exist_ok=True)
+        (fake_pkg / "__init__.py").write_text("", encoding="utf-8")
+        (fake_pkg / "provider.py").write_text("", encoding="utf-8")
+        with (
+            mock.patch.object(sys, "frozen", True, create=True),
+            mock.patch.object(sys, "_MEIPASS", str(fake_meipass), create=True),
+        ):
+            frozen_root = locate_plugin_sdk_src()
+        self.assertEqual(frozen_root, (fake_meipass / "tobi_plugin_sdk_src").resolve())
+
+        # 3. Curated read-only roots expose tobi_plugin_sdk/ for read_file
+        allowed_dirs, _ = curated_readonly_context_roots()
+        self.assertIn(sdk_root / "tobi_plugin_sdk", allowed_dirs)
+
+        # 4. Self-contained provider-api.md exists next to SKILL.md with key APIs
+        ref_doc = builtin_skills_dir() / "tobi-plugin-dev" / "references" / "provider-api.md"
+        self.assertTrue(ref_doc.is_file())
+        ref_text = ref_doc.read_text(encoding="utf-8")
+        for token in (
+            "AuthStartResult",
+            "callback_host",
+            "ResolvedProviderRequest",
+            "force_store_false",
+            "instructions_from_system",
+            "strip_body_keys",
+            "tobi plugin sdk-path",
+        ):
+            self.assertIn(token, ref_text)
+
 
 if __name__ == "__main__":
     unittest.main()

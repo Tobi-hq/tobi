@@ -178,7 +178,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 
 ### CLI 与对话斜杠命令
 
-- **`tobi plugin`：** `init <dir>`、`list`、`install [--local <dir> | --url <url> | <id> --source <alias> --version <ver>] [-y]`、`uninstall <id>`、`enable <id>`、`disable <id>`、`configure <id> key=value ...`（或 `--set key=value`）、`reload`
+- **`tobi plugin`：** `init <dir>`、`sdk-path [--json]`、`list`、`install [--local <dir> | --url <url> | <id> --source <alias> --version <ver>] [-y]`、`uninstall <id>`、`enable <id>`、`disable <id>`、`configure <id> key=value ...`（或 `--set key=value`）、`reload`
 - **`tobi marketplace`：** `sources`、`add <alias> <url> [--branch <branch>]`、`remove <alias>`、`sync [alias]`、`search [query] [--capability ...] [--trust-tier ...] [--source ...]`、`detail <plugin_id> [--source ...]`
 - **其他常用参数：** `tobi --sandbox-backend <backend_id>`、`tobi -d plugins`
 - **对话内斜杠命令：** `/plugins`（别名 `/plugin`）、`/reload`（别名 `/reload-plugins`，零 KV 惩罚热重载）、`/reload --apply`（或 `/reload thread`，调用 `thread.reload` 在新延续线程中应用新工具与静态前缀并保留上下文/沙箱）、`/clear`
