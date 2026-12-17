@@ -188,7 +188,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 - **市场：** `marketplace.source.list`、`marketplace.source.add`、`marketplace.source.remove`、`marketplace.sync`、`marketplace.search`、`marketplace.detail`
 - **生命周期与配置：** `plugin.list`、`plugin.install`、`plugin.uninstall`、`plugin.enable`、`plugin.disable`、`plugin.configure`、`plugin.reload`、`plugin.secrets.set`、`plugin.secrets.delete`、`plugin.secrets.status`、`thread.reload`
 - **UI 与主题：** `plugin.ui.list`、`plugin.ui.render`、`plugin.ui.action`、`plugin.ui.token`、`theme.list`、`theme.get`、`theme.override`、`theme.clear_override`、`ext.<publisher>.<name>.*`
-- **沙箱、供应商与自动化：** `sandbox.backend.list`、`sandbox.session.status`、`sandbox.session.suspend`、`sandbox.session.resume`、`provider.list`、`provider.auth.{start,poll,complete,cancel,logout,status}`、`automation.*`、`daemon.*`
+- **沙箱、供应商与自动化：** `sandbox.backend.list`、`sandbox.session.status`、`sandbox.session.suspend`、`sandbox.session.resume`、`provider.list`、`provider.quota`、`provider.auth.{start,poll,complete,cancel,logout,status}`、`automation.*`、`daemon.*`
 - **统一 `@` 提及与附件：** `mention.search`（`scope`: `"all"|"files"|"rules"|"conversations"|"skills"|"archive"|"plugins"|"plugin_provider"`）、`mention.resolve`（`kind`: `"file"|"rule"|"conversation"|"skill"|"archive_step"|"plugin"|"plugin_item"`，默认 `max_bytes=32768`、上限 `65536`）、`turn.start` `attachments`（不改写静态前缀与 Frozen Toolset）
 
 ### 扩展错误码

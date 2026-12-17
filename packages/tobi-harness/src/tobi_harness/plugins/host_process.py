@@ -457,6 +457,26 @@ class HostSandboxProxyMixin:
         )
         return list(res.get("models", [])) if isinstance(res, dict) else []
 
+    async def provider_get_quota(
+        self,
+        provider_id: str,
+        *,
+        tokens: dict[str, Any] | None = None,
+        settings: dict[str, Any] | None = None,
+        response_headers: dict[str, str] | None = None,
+        timeout: float | None = 15.0,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "plugin.provider.get_quota",
+            {
+                "provider_id": provider_id,
+                "tokens": dict(tokens) if tokens else None,
+                "settings": settings,
+                "response_headers": dict(response_headers or {}),
+            },
+            timeout=timeout,
+        )
+
     async def provider_stream_complete(
         self,
         request_payload: dict[str, Any],

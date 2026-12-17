@@ -116,6 +116,27 @@ export interface ProviderAuthLogoutResult {
   status?: ProviderListResult;
 }
 
+export interface QuotaWindow {
+  label: string;
+  used_percent?: number | null;
+  remaining_percent?: number | null;
+  used?: number | null;
+  limit?: number | null;
+  unit?: string;
+  reset_at?: number | null;
+  detail?: string | null;
+}
+
+export interface ProviderQuotaResult {
+  provider_id: string;
+  supported: boolean;
+  source?: 'plugin' | 'response_headers' | 'none' | string;
+  plan_label?: string | null;
+  windows: QuotaWindow[];
+  note?: string | null;
+  fetched_at?: number | null;
+}
+
 export interface ProviderSetParams {
   name: string;
   protocol?: ProviderProtocol | string;

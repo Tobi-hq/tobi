@@ -321,6 +321,13 @@ class ProviderModelsParams(SdkModel):
     settings: dict[str, Any] | None = None
 
 
+class ProviderQuotaParams(SdkModel):
+    provider_id: str
+    tokens: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
+    response_headers: dict[str, str] = Field(default_factory=dict)
+
+
 class ProviderStreamParams(SdkModel):
     request_id: str
     provider_id: str = ""
@@ -394,5 +401,6 @@ __all__ = [
     "ProviderAuthStatusParams",
     "ProviderResolveParams",
     "ProviderModelsParams",
+    "ProviderQuotaParams",
     "ProviderStreamParams",
 ]

@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
+from .quota import record_provider_response_headers
 from .retry import (
     classify_stream_error,
     read_json_with_retry,
@@ -121,7 +122,7 @@ def _to_responses_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return items
 
 
-_REASONING_MODEL_PREFIXES = ("gpt-5", "o1", "o3", "o4", "codex")
+_REASONING_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4", "codex")
 
 
 def _is_reasoning_model(model: str, extra_models: Sequence[str] | None = None) -> bool:
@@ -474,6 +475,9 @@ class OpenAIResponsesTransport:
         data = read_json_with_retry(
             _make_req,
             timeout_s=resolve_timeout_s(req.timeout_s, self.config),
+            on_response=lambda resp: record_provider_response_headers(
+                self.config.provider, getattr(resp, "headers", None)
+            ),
             **retry_kwargs_from_config(self.config),
         )
         return parse_openai_responses_response(data)
@@ -527,6 +531,7 @@ class OpenAIResponsesTransport:
             emit_delta: Callable[[str], Any] | None,
             emit_reasoning: Callable[[str], Any] | None,
         ) -> ProviderResponse:
+            record_provider_response_headers(self.config.provider, getattr(resp, "headers", None))
             if is_json_content_type(resp):
                 parsed = parse_openai_responses_response(json.loads(resp.read().decode("utf-8")))
                 if parsed.reasoning_content and emit_reasoning is not None:

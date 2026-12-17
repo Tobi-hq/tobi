@@ -23,6 +23,7 @@ from .plugin_transports import (
     PluginCustomTransport,
     RetryingPluginNativeTransport,
 )
+from .quota import get_header_quota_snapshot, get_provider_response_headers
 from .retry import ProviderError
 from .store import (
     _VALID_PROTOCOLS,
@@ -84,6 +85,7 @@ class PluginProviderManager(PluginOAuthMixin):
         self._flows: dict[str, _AuthFlow] = {}
         self._refresh_locks: dict[str, asyncio.Lock] = {}
         self._resolve_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self._quota_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def _capture_loop(self) -> None:
@@ -107,10 +109,12 @@ class PluginProviderManager(PluginOAuthMixin):
     def invalidate_cache(self, provider_id: str | None = None) -> None:
         if provider_id is None:
             self._resolve_cache.clear()
+            self._quota_cache.clear()
             return
         target = provider_id.strip().lower()
         for key in [k for k in self._resolve_cache if k[0] == target]:
             self._resolve_cache.pop(key, None)
+        self._quota_cache.pop(target, None)
 
     def mark_needs_reauth(self, provider_id: str) -> None:
         tokens = load_oauth_tokens(provider_id)
@@ -124,6 +128,7 @@ class PluginProviderManager(PluginOAuthMixin):
         for fid in list(self._flows.keys()):
             await self._cleanup_flow(self._flows.pop(fid))
         self._resolve_cache.clear()
+        self._quota_cache.clear()
 
     async def _cleanup_flow(self, flow: _AuthFlow) -> None:
         if flow.expiry_task is not None and not flow.expiry_task.done():
@@ -565,6 +570,100 @@ class PluginProviderManager(PluginOAuthMixin):
                 workspace_root=workspace_root,
             )
         return prov_cfg, make_transport(prov_cfg)
+
+    async def get_quota(self, provider_id: str, *, force_refresh: bool = False) -> dict[str, Any]:
+        self._capture_loop()
+        pid = provider_id.strip()
+        cache_key = pid.lower()
+        now = time.time()
+        if not force_refresh and cache_key in self._quota_cache:
+            exp, cached = self._quota_cache[cache_key]
+            if now < exp:
+                return dict(cached)
+            self._quota_cache.pop(cache_key, None)
+
+        await self.kernel._ensure_stable_plugins_loaded()
+        resp_headers = get_provider_response_headers(pid)
+        header_snap = get_header_quota_snapshot(pid)
+
+        meta = self.kernel.plugin_host.get_provider_meta(pid)
+        if meta is not None:
+            plugin_id = str(meta.get("plugin_id") or "")
+            settings = self._plugin_settings_for(plugin_id)
+            tokens: dict[str, Any] | None = None
+            with contextlib.suppress(Exception):
+                tokens = await self.ensure_fresh_tokens(pid)
+            if tokens is None and "api_key" in [str(m) for m in (meta.get("auth_modes") or [])]:
+                api_key = load_credentials().get(pid, "")
+                if api_key:
+                    tokens = {"access_token": api_key, "auth_mode": "api_key"}
+            try:
+                raw_res = await self.kernel.plugin_host.provider_get_quota(
+                    pid,
+                    tokens=tokens,
+                    settings=settings,
+                    response_headers=resp_headers,
+                )
+            except Exception:  # noqa: BLE001 - fall back cleanly to header snapshot if plugin fails
+                raw_res = {}
+            if isinstance(raw_res, dict) and raw_res.get("supported"):
+                norm_windows: list[dict[str, Any]] = []
+                for w in raw_res.get("windows") or []:
+                    if not isinstance(w, dict) or not str(w.get("label") or "").strip():
+                        continue
+                    used_pct = w.get("used_percent")
+                    rem_pct = w.get("remaining_percent")
+                    if used_pct is None and isinstance(rem_pct, (int, float)):
+                        used_pct = round(max(0.0, min(100.0, 100.0 - float(rem_pct))), 1)
+                    if rem_pct is None and isinstance(used_pct, (int, float)):
+                        rem_pct = round(max(0.0, min(100.0, 100.0 - float(used_pct))), 1)
+                    norm_windows.append(
+                        {
+                            "label": str(w["label"]).strip(),
+                            "used_percent": float(used_pct)
+                            if isinstance(used_pct, (int, float))
+                            else None,
+                            "remaining_percent": float(rem_pct)
+                            if isinstance(rem_pct, (int, float))
+                            else None,
+                            "used": float(w["used"])
+                            if isinstance(w.get("used"), (int, float))
+                            else None,
+                            "limit": float(w["limit"])
+                            if isinstance(w.get("limit"), (int, float))
+                            else None,
+                            "unit": str(w.get("unit") or ""),
+                            "reset_at": float(w["reset_at"])
+                            if isinstance(w.get("reset_at"), (int, float))
+                            else None,
+                            "detail": str(w["detail"]) if w.get("detail") is not None else None,
+                        }
+                    )
+                note_val = raw_res.get("note")
+                if norm_windows or note_val:
+                    ttl = max(5, min(600, int(raw_res.get("cache_ttl_s") or 60)))
+                    snapshot: dict[str, Any] = {
+                        "provider_id": pid,
+                        "supported": True,
+                        "source": "plugin",
+                        "plan_label": raw_res.get("plan_label"),
+                        "windows": norm_windows,
+                        "note": note_val,
+                        "fetched_at": float(raw_res.get("fetched_at") or now),
+                    }
+                    self._quota_cache[cache_key] = (now + ttl, snapshot)
+                    return dict(snapshot)
+
+        if header_snap is not None:
+            return header_snap
+
+        return {
+            "provider_id": pid,
+            "supported": False,
+            "source": "none",
+            "windows": [],
+            "fetched_at": now,
+        }
 
     def has_configured_provider_plugins(self, workspace_root: str | None = None) -> bool:
         installed = [

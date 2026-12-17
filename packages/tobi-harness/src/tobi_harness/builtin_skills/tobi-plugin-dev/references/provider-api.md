@@ -161,6 +161,12 @@ NativeProtocolName = Literal["openai_responses", "openai_chat", "anthropic_messa
   - `provider_id: str = ""`, `protocol_id: str = ""`, `tokens: AuthTokens | None = None`, `api_base: str = ""`, `api_key: str = ""`, `settings: dict[str, Any] = {}`
 - **`ProviderModelInfo`**:
   - `id: str`, `name: str = ""`, `owned_by: str = ""`, `context_window: int | None = None`, `max_input_tokens: int | None = None`, `max_output_tokens: int | None = None`, `capabilities: dict[str, Any] | None = None`
+- **`QuotaWindow`**:
+  - `label: str`, `used_percent: float | None = None`, `remaining_percent: float | None = None`, `used: float | None = None`, `limit: float | None = None`, `unit: str = ""`, `reset_at: float | None = None`, `detail: str | None = None`
+- **`ProviderQuotaRequest`**:
+  - `provider_id: str`, `tokens: AuthTokens | None = None`, `settings: dict[str, Any] = {}`, `response_headers: dict[str, str] = {}` *(latest captured `x-codex-*` / `x-ratelimit-*` / `anthropic-ratelimit-*` / `retry-after` headers)*
+- **`ProviderQuotaResult`**:
+  - `supported: bool = True`, `plan_label: str | None = None`, `windows: list[QuotaWindow] = []`, `note: str | None = None`, `fetched_at: float | None = None`, `cache_ttl_s: int = 60`
 - **`CustomTransportToolCall`**:
   - `id: str`, `name: str`, `arguments: dict[str, Any] = {}`, `thought_signature: str | None = None`, `raw_arguments: str | None = None`, `parse_error: str | None = None`
 - **`CustomTransportRequest`**:
@@ -182,6 +188,7 @@ Subclass `ProviderPlugin`. Instance attributes injected by `tobi-plugin-host`: `
 - `async def auth_status(self, req: AuthStatusRequest) -> AuthStatusResult`
 - `async def resolve_request(self, req: ProviderResolveRequest) -> ResolvedProviderRequest` *(Tier A `native_adapter`)*
 - `async def list_models(self, req: ModelListRequest) -> list[ProviderModelInfo]`
+- `async def get_quota(self, req: ProviderQuotaRequest) -> ProviderQuotaResult` *(optional subscription / rate-limit usage reporting; Core also captures `x-codex-*` / `x-ratelimit-*` / `anthropic-ratelimit-*` headers automatically as fallback)*
 - `async def stream_complete(self, req: CustomTransportRequest) -> CustomTransportResponse` *(Tier B `custom_transport`)*
 - Streaming helpers for Tier B:
   - `await self.emit_text_delta(req.request_id, text)`

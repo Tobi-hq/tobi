@@ -1064,6 +1064,261 @@ class LocalhostOAuthProvider(ProviderPlugin):
         ):
             self.assertIn(token, ref_text)
 
+    async def test_oauth_callback_page_l10n_escaping_and_security_headers(self) -> None:
+        from tobi_harness.providers.oauth_callback_page import (
+            prefers_zh,
+            render_oauth_callback_html,
+        )
+
+        self.assertTrue(prefers_zh("zh-CN,zh;q=0.9,en;q=0.8"))
+        self.assertFalse(prefers_zh("en-US,en;q=0.9,zh-CN;q=0.5"))
+        self.assertFalse(prefers_zh(None))
+
+        rendered = render_oauth_callback_html(
+            status=400,
+            title="Err <tag>",
+            heading="Heading <tag>",
+            message="Bad <script>alert(1)</script> input",
+            provider_id="chatgpt-codex",
+            zh=True,
+        ).decode("utf-8")
+        self.assertIn("prefers-color-scheme: dark", rendered)
+        self.assertIn('viewBox="0 0 512 512"', rendered)
+        self.assertIn("chatgpt-codex", rendered)
+        self.assertNotIn("<script>alert(1)</script>", rendered)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
+        self.assertNotIn("&amp;lt;script&amp;gt;", rendered)
+
+        plug_dir = self.tmp / "zh-cb-plug"
+        state_file = self.tmp / "zh_cb_state.json"
+        _write_tier_a_provider_plugin(
+            plug_dir,
+            state_file=state_file,
+            provider_id="zh-mock-oauth",
+            plugin_id="acme/zh-mock-oauth",
+        )
+        await self._install_and_enable(plug_dir)
+
+        started = await self.kernel.handle_rpc(
+            "provider.auth.start",
+            {"provider": "zh-mock-oauth", "mode": "oauth_pkce"},
+        )
+        good_url = f"{started['callback_url']}?" + urllib.parse.urlencode(
+            {"code": "zh99", "state": "expected-state-42"}
+        )
+
+        def _fetch_zh() -> tuple[int, dict[str, str], str]:
+            req = urllib.request.Request(good_url, headers={"Accept-Language": "zh-CN,zh;q=0.9"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return (
+                    resp.status,
+                    {k.lower(): v for k, v in resp.headers.items()},
+                    resp.read().decode("utf-8"),
+                )
+
+        status_code, hdrs, body = await asyncio.to_thread(_fetch_zh)
+        self.assertEqual(status_code, 200)
+        self.assertIn("授权已完成", body)
+        self.assertIn("zh-mock-oauth", body)
+        self.assertIn("default-src 'none'", hdrs.get("content-security-policy", ""))
+        self.assertEqual(hdrs.get("referrer-policy"), "no-referrer")
+        self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
+        self.assertEqual(hdrs.get("cache-control"), "no-store")
+
+    async def test_provider_quota_headers_passive_capture_and_plugin_override(self) -> None:
+        from tobi_harness.providers.openai_responses import OpenAIResponsesTransport
+        from tobi_harness.providers.quota import (
+            clear_provider_response_headers,
+            parse_quota_from_headers,
+        )
+        from tobi_harness.providers.types import ProviderConfig
+
+        clear_provider_response_headers()
+
+        # 1. Pure header parsing: Codex headers + standard rate-limit headers
+        codex_q = parse_quota_from_headers(
+            {
+                "x-codex-plan-type": "pro",
+                "x-codex-credits-balance": "42.5",
+                "x-codex-primary-used-percent": "25",
+                "x-codex-primary-window-minutes": "300",
+                "x-codex-primary-reset-after-seconds": "1800",
+                "x-codex-secondary-used-percent": "10",
+                "x-codex-secondary-window-minutes": "10080",
+            },
+            provider="codex-test",
+            fetched_at=1_700_000_000.0,
+        )
+        self.assertIsNotNone(codex_q)
+        self.assertEqual(codex_q["plan_label"], "pro")
+        self.assertEqual(codex_q["note"], "Credits: 42.5")
+        self.assertEqual([w["label"] for w in codex_q["windows"]], ["5h", "7d"])
+        self.assertEqual(codex_q["windows"][0]["remaining_percent"], 75.0)
+        self.assertEqual(codex_q["windows"][0]["reset_at"], 1_700_001_800.0)
+        self.assertEqual(codex_q["windows"][1]["remaining_percent"], 90.0)
+
+        rl_q = parse_quota_from_headers(
+            {
+                "x-ratelimit-limit-requests": "100",
+                "x-ratelimit-remaining-requests": "60",
+                "x-ratelimit-reset-requests": "30s",
+            },
+            provider="std-test",
+            fetched_at=1_700_000_000.0,
+        )
+        self.assertIsNotNone(rl_q)
+        self.assertEqual(rl_q["windows"][0]["label"], "Requests")
+        self.assertEqual(rl_q["windows"][0]["remaining_percent"], 60.0)
+        self.assertEqual(rl_q["windows"][0]["reset_at"], 1_700_000_030.0)
+
+        # 2. Passive header capture during OpenAIResponsesTransport stream + fallback provider.quota
+        class _QuotaHeaderHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: Any) -> None:
+                return None
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length") or "0")
+                _ = self.rfile.read(length)
+                body = (
+                    b"event: response.completed\n"
+                    b'data: {"type":"response.completed","response":{"id":"r1","status":"completed",'
+                    b'"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],'
+                    b'"usage":{"input_tokens":5,"output_tokens":2}}}\n\n'
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("x-codex-plan-type", "plus")
+                self.send_header("x-codex-primary-used-percent", "20")
+                self.send_header("x-codex-primary-window-minutes", "300")
+                self.send_header("x-codex-secondary-used-percent", "5")
+                self.send_header("x-codex-secondary-window-minutes", "10080")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = HTTPServer(("127.0.0.1", 0), _QuotaHeaderHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            tr = OpenAIResponsesTransport(
+                ProviderConfig(
+                    protocol="openai_responses",
+                    model="gpt-6.3-astra",
+                    api_base=f"http://127.0.0.1:{srv.server_port}/v1",
+                    provider="passive-codex",
+                )
+            )
+            resp = await tr.complete_stream(
+                ProviderRequest(model="gpt-6.3-astra", messages=[{"role": "user", "content": "hi"}])
+            )
+            self.assertEqual(resp.text, "ok")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        passive_res = await self.kernel.handle_rpc("provider.quota", {"provider": "passive-codex"})
+        self.assertTrue(passive_res["supported"])
+        self.assertEqual(passive_res["source"], "response_headers")
+        self.assertEqual(passive_res["plan_label"], "plus")
+        self.assertEqual([w["label"] for w in passive_res["windows"]], ["5h", "7d"])
+        self.assertEqual(passive_res["windows"][0]["remaining_percent"], 80.0)
+
+        # 3. Plugin ProviderPlugin.get_quota() override + cache + force_refresh + received headers
+        plug_dir = self.tmp / "quota-plug"
+        pkg_dir = plug_dir / "quota_prov"
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        state_file = self.tmp / "quota_state.json"
+        (plug_dir / "tobi-plugin.toml").write_text(
+            """[plugin]
+id = "acme/quota-provider"
+name = "Quota Provider"
+version = "1.0.0"
+description = "Provider plugin testing get_quota"
+license = "Apache-2.0"
+tier = "stable"
+plugin_api = "1"
+python_requires = ">=3.11"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[[capabilities.providers]]
+entry = "quota_prov.plugin:QuotaMockProvider"
+provider_id = "passive-codex"
+label = "Quota Mock"
+mode = "native_adapter"
+protocol = "openai_responses"
+billing_mode = "subscription"
+auth_modes = ["api_key"]
+requires_api_key = false
+
+[permissions]
+provider_register = true
+""",
+            encoding="utf-8",
+        )
+        (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+        (pkg_dir / "plugin.py").write_text(
+            f"""from __future__ import annotations
+
+import json
+from pathlib import Path
+from tobi_plugin_sdk import (
+    ProviderPlugin,
+    ProviderQuotaRequest,
+    ProviderQuotaResult,
+    ProviderResolveRequest,
+    QuotaWindow,
+    ResolvedProviderRequest,
+)
+
+STATE_PATH = Path({json.dumps(str(state_file))})
+
+
+class QuotaMockProvider(ProviderPlugin):
+    async def resolve_request(self, req: ProviderResolveRequest) -> ResolvedProviderRequest:
+        return ResolvedProviderRequest(protocol="openai_responses", api_base="https://mock.example/v1")
+
+    async def get_quota(self, req: ProviderQuotaRequest) -> ProviderQuotaResult:
+        cnt = 0
+        if STATE_PATH.exists():
+            cnt = int(json.loads(STATE_PATH.read_text(encoding="utf-8")).get("calls", 0))
+        cnt += 1
+        STATE_PATH.write_text(
+            json.dumps({{"calls": cnt, "headers": req.response_headers}}),
+            encoding="utf-8",
+        )
+        return ProviderQuotaResult(
+            supported=True,
+            plan_label="Plugin Pro",
+            windows=[QuotaWindow(label="Monthly", used_percent=30.0)],
+            note=f"calls={{cnt}}",
+            cache_ttl_s=60,
+        )
+""",
+            encoding="utf-8",
+        )
+        await self._install_and_enable(plug_dir)
+
+        q1 = await self.kernel.handle_rpc("provider.quota", {"provider": "passive-codex"})
+        self.assertTrue(q1["supported"])
+        self.assertEqual(q1["source"], "plugin")
+        self.assertEqual(q1["plan_label"], "Plugin Pro")
+        self.assertEqual(q1["windows"][0]["remaining_percent"], 70.0)
+        self.assertEqual(q1["note"], "calls=1")
+
+        # Plugin received the passively captured Codex headers
+        state_disk = json.loads(state_file.read_text(encoding="utf-8"))
+        self.assertEqual(state_disk["headers"].get("x-codex-plan-type"), "plus")
+
+        # Cached hit does not re-invoke plugin
+        q2 = await self.kernel.handle_rpc("provider.quota", {"provider": "passive-codex"})
+        self.assertEqual(q2["note"], "calls=1")
+
+        # force_refresh=True bypasses cache
+        q3 = await self.kernel.handle_rpc(
+            "provider.quota", {"provider": "passive-codex", "force_refresh": True}
+        )
+        self.assertEqual(q3["note"], "calls=2")
+
 
 if __name__ == "__main__":
     unittest.main()

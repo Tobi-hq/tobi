@@ -149,6 +149,9 @@ telemetry.savedCost: Cache saved
 telemetry.usageSection: Usage
 telemetry.subscriptionQuota: Subscription quota
 telemetry.subscriptionHint: Quota telemetry will appear here once reported by the subscription provider.
+telemetry.quotaLeft: "{pct}% left"
+telemetry.quotaResetIn: "Resets in {time}"
+telemetry.quotaRefresh: Refresh quota
 telemetry.details: Details
 telemetry.promptTokens: Prompt
 telemetry.cachedTokens: Cached

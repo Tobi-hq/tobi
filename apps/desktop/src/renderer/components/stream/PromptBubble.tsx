@@ -107,9 +107,10 @@ const PromptChip = memo(function PromptChip({
           ? `@${att.prefix}:${att.label || att.ref}`
           : `@${att.label || att.ref}`
     : `${t('mention.quotePrefix')}: ${fallbackQuoteLabel ?? ''}`;
-  const preview = att?.content
-    ? sanitizeQuoteLabel(att.content, 120)
-    : att?.ref || att?.label || fallbackQuoteLabel || '';
+  const preview =
+    att?.content && !att.content.startsWith('data:')
+      ? sanitizeQuoteLabel(att.content, 120)
+      : att?.ref || att?.label || fallbackQuoteLabel || '';
   const title = isSkill ? undefined : isQuote ? t('mention.quoteChipTitle', { preview }) : preview;
   const icon = att?.icon || iconForMentionKind(att?.kind ?? 'quote');
 

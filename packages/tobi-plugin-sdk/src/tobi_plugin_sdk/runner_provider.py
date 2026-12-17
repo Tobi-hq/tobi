@@ -15,6 +15,7 @@ from .protocol import (
     ProviderAuthStartParams,
     ProviderAuthStatusParams,
     ProviderModelsParams,
+    ProviderQuotaParams,
     ProviderResolveParams,
     ProviderStreamParams,
 )
@@ -29,6 +30,7 @@ from .provider import (
     CustomTransportRequest,
     ModelListRequest,
     ProviderPlugin,
+    ProviderQuotaRequest,
     ProviderResolveRequest,
 )
 
@@ -156,6 +158,18 @@ class ProviderWorkerMixin:
         )
         models = await plugin.list_models(dto)
         return {"models": [m.model_dump() for m in models]}
+
+    async def _provider_get_quota(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = ProviderQuotaParams.model_validate(params)
+        _, loaded, plugin = self._resolve_provider_plugin(provider_id=req.provider_id)
+        dto = ProviderQuotaRequest(
+            provider_id=req.provider_id,
+            tokens=AuthTokens.model_validate(req.tokens) if req.tokens else None,
+            settings=dict(req.settings if req.settings is not None else loaded.settings),
+            response_headers=dict(req.response_headers),
+        )
+        res = await plugin.get_quota(dto)
+        return res.model_dump()
 
     async def _provider_stream_complete(self, params: dict[str, Any]) -> dict[str, Any]:
         req = ProviderStreamParams.model_validate(params)

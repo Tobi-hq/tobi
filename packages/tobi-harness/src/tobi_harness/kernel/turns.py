@@ -8,6 +8,7 @@ import binascii
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from tobi_core.types import (
@@ -40,9 +41,16 @@ _IMAGE_MIME_TO_EXT: dict[str, str] = {
 }
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _MAX_IMAGES_PER_TURN = 6
+_MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024
+_MAX_UPLOAD_FILES_PER_TURN = 10
+_INLINE_UPLOAD_TEXT_BYTES = 16 * 1024
 _MAX_PREVIEW_DATA_URL_CHARS = 120_000
 _SAFE_IMG_REF_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 _DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", flags=re.DOTALL)
+_UPLOAD_DATA_URL_RE = re.compile(
+    r"^data:([^;,]+)?(?:;[^;,=]+=[^;,]+)*;base64,(.*)$",
+    flags=re.DOTALL | re.IGNORECASE,
+)
 _PLAN_STATUS_ALIASES: dict[str, str] = {
     "pending": "pending",
     "todo": "pending",
@@ -110,6 +118,42 @@ def _parse_image_attachment(item: dict[str, Any]) -> tuple[str, str, bytes]:
         )
     clean_b64 = base64.b64encode(decoded).decode("ascii")
     return mime, clean_b64, decoded
+
+
+def _parse_uploaded_file_attachment(item: dict[str, Any]) -> tuple[str, bytes]:
+    """Validate and decode an uploaded file attachment into ``(mime_type, raw_bytes)``."""
+    raw_content = item.get("content")
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    if not isinstance(raw_content, str):
+        raw_content = meta.get("data_url")
+    if not isinstance(raw_content, str):
+        raise invalid_params("uploaded file attachment requires base64 content or data URL")
+
+    raw_str = raw_content.strip()
+    mime = str(meta.get("mime_type") or "").strip().lower()
+    b64_part = raw_str
+    m = _UPLOAD_DATA_URL_RE.match(raw_str)
+    if m:
+        if m.group(1):
+            mime = m.group(1).strip().lower()
+        b64_part = m.group(2)
+    if not mime:
+        mime = "application/octet-stream"
+
+    compact_b64 = "".join(b64_part.split())
+    if len(compact_b64) > (_MAX_UPLOAD_FILE_BYTES * 4 // 3) + 64:
+        raise invalid_params(
+            f"file exceeds maximum size of {_MAX_UPLOAD_FILE_BYTES // (1024 * 1024)} MB"
+        )
+    try:
+        decoded = base64.b64decode(compact_b64, validate=True) if compact_b64 else b""
+    except (binascii.Error, ValueError) as exc:
+        raise invalid_params(f"invalid uploaded file base64 payload: {exc}") from exc
+    if len(decoded) > _MAX_UPLOAD_FILE_BYTES:
+        raise invalid_params(
+            f"file exceeds maximum size of {_MAX_UPLOAD_FILE_BYTES // (1024 * 1024)} MB"
+        )
+    return mime, decoded
 
 
 class KernelTurnsMixin:
@@ -294,6 +338,7 @@ class KernelTurnsMixin:
         summaries: list[dict[str, Any]] = []
         blocks: list[str] = []
         image_blocks: list[dict[str, Any]] = []
+        uploaded_count = 0
         max_att_chars = 32_768
         for item in raw_attachments:
             if not isinstance(item, dict):
@@ -351,6 +396,86 @@ class KernelTurnsMixin:
                         "path": str(dest),
                     }
                 )
+                continue
+
+            raw_meta_obj = item.get("metadata")
+            if kind == "file" and isinstance(raw_meta_obj, dict) and raw_meta_obj.get("upload_b64"):
+                if uploaded_count >= _MAX_UPLOAD_FILES_PER_TURN:
+                    raise invalid_params(
+                        f"at most {_MAX_UPLOAD_FILES_PER_TURN} uploaded file attachments allowed per turn"
+                    )
+                uploaded_count += 1
+                mime, raw_bytes = _parse_uploaded_file_attachment(item)
+                raw_name = Path(ref).name or "file"
+                stem_raw, dot, ext_raw = raw_name.rpartition(".")
+                if not dot:
+                    stem_raw, ext_raw = raw_name, ""
+                safe_stem = _SAFE_IMG_REF_RE.sub("_", stem_raw).strip("._")[:48] or "file"
+                safe_ext = _SAFE_IMG_REF_RE.sub("", ext_raw)[:16]
+                ext_suffix = f".{safe_ext}" if safe_ext else ""
+                att_dir = tobi_home() / "sessions" / st.thread_id / "attachments"
+                att_dir.mkdir(parents=True, exist_ok=True)
+                dest = att_dir / f"{safe_stem}{ext_suffix}"
+                if dest.exists():
+                    suffix_idx = uploaded_count
+                    while True:
+                        candidate = att_dir / f"{safe_stem}_{suffix_idx}{ext_suffix}"
+                        if not candidate.exists():
+                            dest = candidate
+                            break
+                        suffix_idx += 1
+                dest.write_bytes(raw_bytes)
+
+                inlined_text: str | None = None
+                if len(raw_bytes) <= _INLINE_UPLOAD_TEXT_BYTES and b"\x00" not in raw_bytes:
+                    try:
+                        inlined_text = raw_bytes.decode("utf-8")
+                    except UnicodeDecodeError:
+                        inlined_text = None
+
+                if inlined_text is not None:
+                    res_mode = "inline"
+                    content = f"Staged path: {dest}\n\n{inlined_text}"
+                    if len(content) > max_att_chars:
+                        content = content[:max_att_chars]
+                        truncated = True
+                    else:
+                        truncated = False
+                else:
+                    res_mode = "pointer"
+                    content = (
+                        f"Uploaded file: {label} ({mime}, {len(raw_bytes)} bytes)\n"
+                        f"Staged path: {dest}\n"
+                        "Inspect this staged file on demand with read_file or shell tools."
+                    )
+                    truncated = False
+
+                up_meta: dict[str, Any] = {
+                    "mime_type": mime,
+                    "size_bytes": len(raw_bytes),
+                    "path": str(dest),
+                    "uploaded": True,
+                    "resolution_mode": res_mode,
+                }
+                if isinstance(raw_meta_obj.get("source_path"), str) and raw_meta_obj["source_path"]:
+                    up_meta["source_path"] = raw_meta_obj["source_path"]
+
+                summaries.append(
+                    {
+                        "kind": "file",
+                        "ref": ref,
+                        "label": label,
+                        "truncated": truncated,
+                        "metadata": up_meta,
+                    }
+                )
+                up_attrs = [
+                    'kind="file"',
+                    f"ref={quoteattr(ref)}",
+                    f"label={quoteattr(label)}",
+                    f"mode={quoteattr(res_mode)}",
+                ]
+                blocks.append(f"<attachment {' '.join(up_attrs)}>\n{content}\n</attachment>")
                 continue
 
             raw_content = item.get("content")

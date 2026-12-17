@@ -22,6 +22,11 @@ import type { ActiveMentionMatch, InlineComposerEditorHandle } from '../InlineCo
 import type { MentionDrillState, MentionPaletteHandle } from '../MentionPalette';
 import { launchMessageFlight, useFeedback } from '../ui';
 import {
+  FileValidationError,
+  MAX_PENDING_FILES,
+  fileToTurnAttachment,
+} from './fileDrop';
+import {
   ImageValidationError,
   MAX_PENDING_IMAGES,
   fileToImageAttachment,
@@ -40,6 +45,8 @@ export interface UseComposerActionsParams {
   setAttachments: Dispatch<SetStateAction<TurnAttachment[]>>;
   pendingImages: TurnAttachment[];
   setPendingImages: Dispatch<SetStateAction<TurnAttachment[]>>;
+  pendingFiles: TurnAttachment[];
+  setPendingFiles: Dispatch<SetStateAction<TurnAttachment[]>>;
   slashDismissed: boolean;
   setSlashDismissed: Dispatch<SetStateAction<boolean>>;
   slashIndex: number;
@@ -77,6 +84,8 @@ export function useComposerActions({
   setAttachments,
   pendingImages,
   setPendingImages,
+  pendingFiles,
+  setPendingFiles,
   slashDismissed,
   setSlashDismissed,
   slashIndex,
@@ -334,6 +343,55 @@ export function useComposerActions({
     [setPendingImages],
   );
 
+  const handleAddFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0 || disabled) return;
+      const remaining = Math.max(0, MAX_PENDING_FILES - pendingFiles.length);
+      if (remaining === 0) {
+        toast(t('composer.fileLimitReached'), { tone: 'error' });
+        return;
+      }
+      if (files.length > remaining) {
+        toast(t('composer.fileLimitReached'), { tone: 'error' });
+      }
+      const nextSlice = files.slice(0, remaining);
+      const added: TurnAttachment[] = [];
+      for (const file of nextSlice) {
+        try {
+          added.push(await fileToTurnAttachment(file, workspaceRoot));
+        } catch (err) {
+          if (err instanceof FileValidationError && err.code === 'too_large') {
+            toast(t('composer.fileTooLarge', { name: err.fileName }), { tone: 'error' });
+          } else {
+            toast(
+              t('composer.fileReadFailed', { name: file.name || 'file' }),
+              { tone: 'error' },
+            );
+          }
+        }
+      }
+      if (added.length > 0) {
+        setPendingFiles((prev) => {
+          const existingRefs = new Set(prev.map((item) => item.ref));
+          const deduped = added.filter((item) => {
+            if (existingRefs.has(item.ref)) return false;
+            existingRefs.add(item.ref);
+            return true;
+          });
+          return [...prev, ...deduped].slice(0, MAX_PENDING_FILES);
+        });
+      }
+    },
+    [disabled, pendingFiles.length, setPendingFiles, t, toast, workspaceRoot],
+  );
+
+  const handleRemoveFile = useCallback(
+    (ref: string) => {
+      setPendingFiles((prev) => prev.filter((item) => item.ref !== ref));
+    },
+    [setPendingFiles],
+  );
+
   const submitComposer = useCallback(() => {
     const serialized = editorRef.current?.getSerialized();
     const promptText = serialized ? serialized.text : value;
@@ -343,13 +401,14 @@ export function useComposerActions({
         : attachments.length > 0
           ? [...attachments]
           : [];
-    const mergedAtts = [...inlineAtts, ...pendingImages];
+    const mergedAtts = [...inlineAtts, ...pendingFiles, ...pendingImages];
     const nextAtts = mergedAtts.length > 0 ? mergedAtts : undefined;
     const trimmed = promptText.trim();
     if ((!trimmed && !nextAtts) || disabled) return;
     if (trimmed.startsWith('/') && onRunSlashCommand) {
       editorRef.current?.clear();
       setPendingImages([]);
+      setPendingFiles([]);
       onChange('');
       onRunSlashCommand(trimmed);
       return;
@@ -361,6 +420,7 @@ export function useComposerActions({
     editorRef.current?.clear();
     setAttachments([]);
     setPendingImages([]);
+    setPendingFiles([]);
     onChange('');
     if (running && onQueueMessage) {
       onQueueMessage(promptText, nextAtts);
@@ -375,9 +435,11 @@ export function useComposerActions({
     onQueueMessage,
     onRunSlashCommand,
     onSend,
+    pendingFiles,
     pendingImages,
     running,
     setAttachments,
+    setPendingFiles,
     setPendingImages,
     value,
   ]);
@@ -483,6 +545,8 @@ export function useComposerActions({
     handleSelectMentionAttachment,
     handleAddImages,
     handleRemoveImage,
+    handleAddFiles,
+    handleRemoveFile,
     insertMention,
     selectSlashCommand,
     submitComposer,

@@ -424,6 +424,31 @@ class ConfigProviderMethodsMixin:
             raise invalid_params("provider is required")
         return await self.provider_plugins.auth_status(provider)
 
+    async def _rpc_provider_quota(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...providers import load_config
+
+        provider = str(params.get("provider") or "").strip()
+        if not provider:
+            tid = str(params.get("thread_id") or "").strip()
+            if tid:
+                st = self.threads.get(tid)
+                if st is not None and getattr(st, "provider", None):
+                    provider = str(st.provider).strip()
+                else:
+                    row = self.store.get_thread(tid)
+                    if row and row.get("provider"):
+                        provider = str(row["provider"]).strip()
+        if not provider:
+            ws = params.get("workspace_root") or self.default_workspace
+            cfg = load_config(workspace_root=ws, scope="effective")
+            provider = str(cfg.get("default_provider") or "").strip()
+        if not provider:
+            return {"provider_id": "", "supported": False, "source": "none", "windows": []}
+        return await self.provider_plugins.get_quota(
+            provider,
+            force_refresh=bool(params.get("force_refresh", False)),
+        )
+
     def _reload_pricing_state(self) -> None:
         from ...providers import load_pricing_overrides
 

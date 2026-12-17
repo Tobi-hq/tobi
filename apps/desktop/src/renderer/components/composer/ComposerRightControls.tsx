@@ -53,6 +53,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   onCloseTelemetry,
   client,
   threadId,
+  provider,
   statusHudViews,
   sandboxBackends = [],
   modeRef,
@@ -94,6 +95,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   onCloseTelemetry?: () => void;
   client?: TobiRpcClient;
   threadId?: string | null;
+  provider?: string;
   statusHudViews?: PluginUiViewDescriptor[];
   sandboxBackends?: SandboxBackendInfo[];
   modeRef: RefObject<HTMLDivElement>;
@@ -372,6 +374,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
               onClose={onCloseTelemetry}
               client={client}
               threadId={threadId}
+              provider={provider}
               statusHudViews={statusHudViews}
             />
           </div>

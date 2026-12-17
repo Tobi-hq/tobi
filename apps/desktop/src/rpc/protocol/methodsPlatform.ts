@@ -22,6 +22,7 @@ import type {
   ProviderAuthState,
   ProviderListResult,
   ProviderModelsResult,
+  ProviderQuotaResult,
   ProviderSetParams,
 } from './commands_providers';
 import type {
@@ -97,6 +98,10 @@ export interface PlatformRpcMethodMap {
   'provider.auth.status': {
     params: { provider: string };
     result: ProviderAuthState & { provider_id: string };
+  };
+  'provider.quota': {
+    params: { provider?: string; thread_id?: string; force_refresh?: boolean; workspace_root?: string };
+    result: ProviderQuotaResult;
   };
   'pricing.get': {
     params: {

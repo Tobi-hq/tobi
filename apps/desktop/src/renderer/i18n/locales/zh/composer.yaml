@@ -81,6 +81,10 @@ composer.imageTooLarge: 图片超过 10 MB 限制：{name}
 composer.imageUnsupported: 不支持的图片格式：{name}
 composer.imageLimitReached: 单条消息最多附加 6 张图片。
 composer.imageReadFailed: 读取粘贴图片失败：{name}
+composer.removeFile: 移除文件 {name}
+composer.fileTooLarge: 文件超过 20 MB 限制：{name}
+composer.fileLimitReached: 单条消息最多附加 10 个文件。
+composer.fileReadFailed: 读取拖入文件失败：{name}
 composer.openSkillFile: 打开 SKILL.md
 composer.slashGroupCommands: 命令
 composer.slashGroupSkills: 技能

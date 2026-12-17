@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
-import html
 import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from .oauth_callback_page import prefers_zh, render_oauth_callback_html
 from .store import (
     delete_oauth_tokens,
     load_oauth_tokens,
@@ -169,32 +169,63 @@ class PluginOAuthMixin:
         target_path = callback_path if callback_path.startswith("/") else f"/{callback_path}"
 
         async def _handle_conn(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            accept_lang: str | None = None
+            is_zh = False
             try:
                 raw_line = await asyncio.wait_for(reader.readline(), timeout=5.0)
                 if not raw_line:
                     return
-                # Drain headers until empty line
+                # Drain headers until empty line while capturing Accept-Language.
                 while True:
                     hdr = await asyncio.wait_for(reader.readline(), timeout=2.0)
                     if not hdr or hdr in (b"\r\n", b"\n"):
                         break
+                    hdr_text = hdr.decode("latin-1", errors="replace").strip()
+                    if ":" in hdr_text:
+                        hname, _, hval = hdr_text.partition(":")
+                        if hname.strip().lower() == "accept-language":
+                            accept_lang = hval.strip()
+                is_zh = prefers_zh(accept_lang)
                 line = raw_line.decode("ascii", errors="replace").strip()
                 parts = line.split(" ")
                 if len(parts) < 2 or parts[0].upper() != "GET":
                     await self._write_http(
-                        writer, 405, "Method Not Allowed", "Invalid HTTP method."
+                        writer,
+                        405,
+                        "Method Not Allowed",
+                        "回调路径或请求方法无效，请返回 Tobi 重试。"
+                        if is_zh
+                        else "Invalid HTTP method.",
+                        heading="请求无效" if is_zh else "Method Not Allowed",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
                     )
                     return
                 parsed = urllib.parse.urlparse(parts[1])
                 if parsed.path != target_path:
-                    await self._write_http(writer, 404, "Not Found", "Callback path not found.")
+                    await self._write_http(
+                        writer,
+                        404,
+                        "Not Found",
+                        "回调路径或请求方法无效，请返回 Tobi 重试。"
+                        if is_zh
+                        else "Callback path not found.",
+                        heading="请求无效" if is_zh else "Not Found",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
+                    )
                     return
                 if flow.status == "completed":
                     await self._write_http(
                         writer,
                         200,
                         "Authorized",
-                        "Authorization already completed. You may close this window and return to Tobi.",
+                        "此前已完成授权，你可以关闭此窗口并返回 Tobi。"
+                        if is_zh
+                        else "Authorization already completed. You may close this window and return to Tobi.",
+                        heading="授权已完成" if is_zh else "Authorized",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
                     )
                     return
                 qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -207,7 +238,10 @@ class PluginOAuthMixin:
                         writer,
                         400,
                         "Authorization Failed",
-                        f"Authorization failed: {html.escape(str(desc))}",
+                        f"授权失败：{desc}" if is_zh else f"Authorization failed: {desc}",
+                        heading="授权未完成" if is_zh else "Authorization Failed",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
                     )
                     asyncio.create_task(self._cleanup_flow(flow))
                     return
@@ -219,7 +253,12 @@ class PluginOAuthMixin:
                         writer,
                         400,
                         "Invalid State",
-                        "OAuth state mismatch. Please retry from Tobi.",
+                        "OAuth 状态参数不匹配，请返回 Tobi 重试。"
+                        if is_zh
+                        else "OAuth state mismatch. Please retry from Tobi.",
+                        heading="状态校验失败" if is_zh else "Invalid State",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
                     )
                     return
                 code = qs.get("code", [None])[0]
@@ -243,18 +282,38 @@ class PluginOAuthMixin:
                         writer,
                         500,
                         "Completion Error",
-                        f"Failed to complete authorization: {html.escape(str(exc))}",
+                        f"完成授权时出现错误：{exc}"
+                        if is_zh
+                        else f"Failed to complete authorization: {exc}",
+                        heading="授权处理出错" if is_zh else "Completion Error",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
                     )
                     return
                 await self._write_http(
                     writer,
                     200,
                     "Authorized",
-                    "Authorization complete. You may close this window and return to Tobi.",
+                    "授权成功，你可以关闭此窗口并返回 Tobi。"
+                    if is_zh
+                    else "Authorization complete. You may close this window and return to Tobi.",
+                    heading="授权已完成" if is_zh else "Authorized",
+                    provider_id=flow.provider_id,
+                    zh=is_zh,
                 )
             except Exception:  # noqa: BLE001
                 with contextlib.suppress(Exception):
-                    await self._write_http(writer, 500, "Error", "Unexpected callback error.")
+                    await self._write_http(
+                        writer,
+                        500,
+                        "Error",
+                        "处理回调时发生未知错误，请返回 Tobi 重试。"
+                        if is_zh
+                        else "Unexpected callback error.",
+                        heading="授权处理出错" if is_zh else "Error",
+                        provider_id=flow.provider_id,
+                        zh=is_zh,
+                    )
             finally:
                 with contextlib.suppress(Exception):
                     writer.close()
@@ -279,18 +338,30 @@ class PluginOAuthMixin:
 
     @staticmethod
     async def _write_http(
-        writer: asyncio.StreamWriter, status: int, reason: str, message: str
+        writer: asyncio.StreamWriter,
+        status: int,
+        reason: str,
+        message: str,
+        *,
+        heading: str | None = None,
+        provider_id: str = "",
+        zh: bool = False,
     ) -> None:
-        doc = (
-            "<!doctype html><html><head><meta charset='utf-8'>"
-            f"<title>Tobi - {html.escape(reason)}</title>"
-            "<style>body{font-family:system-ui,-apple-system,sans-serif;padding:48px;color:#111;}"
-            "main{max-width:460px;margin:auto;}</style></head>"
-            f"<body><main><h2>{html.escape(reason)}</h2><p>{message}</p></main></body></html>"
-        ).encode()
+        doc = render_oauth_callback_html(
+            status=status,
+            title=heading or reason,
+            heading=heading or reason,
+            message=message,
+            provider_id=provider_id,
+            zh=zh,
+        )
         head = (
             f"HTTP/1.1 {status} {reason}\r\n"
             "Content-Type: text/html; charset=utf-8\r\n"
+            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:\r\n"
+            "Referrer-Policy: no-referrer\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Cache-Control: no-store\r\n"
             f"Content-Length: {len(doc)}\r\n"
             "Connection: close\r\n\r\n"
         ).encode("ascii")

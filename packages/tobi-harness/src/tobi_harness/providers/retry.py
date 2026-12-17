@@ -546,6 +546,7 @@ def read_json_with_retry(
     base_delay_s: float = 0.5,
     max_delay_s: float = 8.0,
     sleep_fn: Callable[[float], Any] | None = None,
+    on_response: Callable[[Any], None] | None = None,
 ) -> dict[str, Any]:
     """Open an HTTP request and read its JSON response with retry on transport errors."""
     retries = max(0, int(max_retries))
@@ -558,6 +559,8 @@ def read_json_with_retry(
                 max_retries=0,
                 sleep_fn=do_sleep,
             ) as resp:
+                if on_response is not None:
+                    on_response(resp)
                 raw_bytes = resp.read()
             return json.loads(raw_bytes.decode("utf-8"))
         except (ProviderError, *_TRANSPORT_EXCEPTIONS) as exc:

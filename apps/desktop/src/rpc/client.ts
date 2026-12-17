@@ -68,6 +68,8 @@ export interface TobiBridge {
   onServerReloaded?: (listener: (evt: ServerReloadEvent) => void) => () => void;
   /** Open a native OS folder picker and return the chosen path (or null if cancelled). */
   pickWorkspaceDir?: () => Promise<string | null>;
+  /** Resolve the host filesystem path of a dropped `File` (via Electron `webUtils`). */
+  getPathForFile?: (file: File) => string;
   /** Frameless window chrome controls. Absent outside Electron. */
   windowMinimize?: () => Promise<void>;
   windowToggleMaximize?: () => Promise<void>;

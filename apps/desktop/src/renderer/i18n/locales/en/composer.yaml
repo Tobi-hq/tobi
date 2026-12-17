@@ -81,6 +81,10 @@ composer.imageTooLarge: "Image exceeds 10 MB limit: {name}"
 composer.imageUnsupported: "Unsupported image format: {name}"
 composer.imageLimitReached: Up to 6 images can be attached per message.
 composer.imageReadFailed: "Failed to read pasted image: {name}"
+composer.removeFile: Remove file {name}
+composer.fileTooLarge: "File exceeds 20 MB limit: {name}"
+composer.fileLimitReached: Up to 10 files can be attached per message.
+composer.fileReadFailed: "Failed to read dropped file: {name}"
 composer.openSkillFile: Open SKILL.md
 composer.slashGroupCommands: Commands
 composer.slashGroupSkills: Skills

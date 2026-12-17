@@ -5,7 +5,7 @@
  * no access to Node `fs`, `child_process`, or raw IPC channel names. Supports
  * both single notifications and coalesced notification batches.
  */
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IpcChannels } from '../rpc/ipc-channels.js';
 import type { JsonRpcNotification, JsonRpcResponse } from '../rpc/protocol';
 import type {
@@ -67,6 +67,14 @@ const bridge: TobiBridge = {
 
   pickWorkspaceDir(): Promise<string | null> {
     return ipcRenderer.invoke(IpcChannels.PICK_WORKSPACE_DIR);
+  },
+
+  getPathForFile(file: File): string {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
   },
 
   windowMinimize(): Promise<void> {

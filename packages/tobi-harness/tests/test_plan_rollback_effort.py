@@ -441,3 +441,80 @@ async def test_update_plan_normalizes_synonyms_and_warns_unknown(tmp_path) -> No
     assert unk_payload["warnings"]
     assert "'blocked'" in unk_payload["warnings"][0]
     k.store.close()
+
+
+async def test_resolve_turn_uploaded_file_attachments(tmp_path) -> None:
+    import base64
+    from pathlib import Path
+
+    import pytest
+
+    from tobi_harness.errors import RpcError
+
+    k = ServerKernel(
+        store=SessionStore(tmp_path / "state.sqlite"),
+        archive=ArchiveStore(tmp_path / "home"),
+        workspace_root=str(tmp_path),
+    )
+    tid = (await k.handle_rpc("thread.create", {"workspace_root": str(tmp_path)}))["thread_id"]
+    st = k._require_thread(tid)
+
+    # 1. Small UTF-8 text file is staged to attachments/ and inlined cleanly
+    txt_bytes = b"print('hello uploaded')\n"
+    txt_b64 = base64.b64encode(txt_bytes).decode("ascii")
+    # 2. Binary .zip file is staged to attachments/ with pointer card and zero base64 in summary
+    zip_bytes = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00dummy-zip-payload"
+    zip_b64 = base64.b64encode(zip_bytes).decode("ascii")
+
+    summaries, att_block, image_blocks = await k._resolve_turn_attachments(
+        st,
+        [
+            {
+                "kind": "file",
+                "ref": "snippet.py",
+                "label": "snippet.py",
+                "content": f"data:text/x-python;base64,{txt_b64}",
+                "metadata": {"upload_b64": True, "size_bytes": len(txt_bytes)},
+            },
+            {
+                "kind": "file",
+                "ref": "bundle.zip",
+                "label": "bundle.zip",
+                "content": f"data:application/zip;base64,{zip_b64}",
+                "metadata": {"upload_b64": True, "size_bytes": len(zip_bytes)},
+            },
+        ],
+    )
+
+    assert image_blocks == []
+    assert len(summaries) == 2
+
+    txt_sum, zip_sum = summaries
+    assert txt_sum["metadata"]["uploaded"] is True
+    assert txt_sum["metadata"]["resolution_mode"] == "inline"
+    assert Path(txt_sum["metadata"]["path"]).read_bytes() == txt_bytes
+    assert "print('hello uploaded')" in att_block
+    assert "Staged path:" in att_block
+
+    assert zip_sum["metadata"]["uploaded"] is True
+    assert zip_sum["metadata"]["resolution_mode"] == "pointer"
+    staged_zip = Path(zip_sum["metadata"]["path"])
+    assert staged_zip.read_bytes() == zip_bytes
+    assert zip_b64 not in json.dumps(summaries)
+    assert "Inspect this staged file on demand" in att_block
+
+    # 3. Oversized payload (>20 MiB) raises invalid_params RpcError
+    oversized_b64 = "A" * ((20 * 1024 * 1024 * 4 // 3) + 128)
+    with pytest.raises(RpcError):
+        await k._resolve_turn_attachments(
+            st,
+            [
+                {
+                    "kind": "file",
+                    "ref": "huge.bin",
+                    "content": f"data:application/octet-stream;base64,{oversized_b64}",
+                    "metadata": {"upload_b64": True},
+                }
+            ],
+        )
+    k.store.close()

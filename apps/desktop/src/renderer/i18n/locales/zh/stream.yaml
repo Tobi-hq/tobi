@@ -149,6 +149,9 @@ telemetry.savedCost: 缓存节省
 telemetry.usageSection: 用量
 telemetry.subscriptionQuota: 订阅配额
 telemetry.subscriptionHint: 接入订阅制配额上报后将在此展示剩余额度。
+telemetry.quotaLeft: "剩余 {pct}%"
+telemetry.quotaResetIn: "{time} 后重置"
+telemetry.quotaRefresh: 刷新配额
 telemetry.details: 详细指标
 telemetry.promptTokens: 输入
 telemetry.cachedTokens: 缓存

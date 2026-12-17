@@ -9,9 +9,9 @@
  *   - own API / self-hosted -> honest cost breakdown only when
  *     `pricing_source !== 'estimated_ratio'` (AGENTS.md #10).
  */
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type { TobiRpcClient } from '../../rpc/client';
-import type { PluginUiViewDescriptor, Telemetry } from '../../rpc/protocol';
+import type { PluginUiViewDescriptor, ProviderQuotaResult, Telemetry } from '../../rpc/protocol';
 import { formatUsd } from '../../rpc/parse.mjs';
 import { useI18n } from '../i18n';
 import { DeclarativeUiRenderer } from './plugins/DeclarativeUiRenderer';
@@ -19,7 +19,20 @@ import { formatTps, formatTtft } from './composer/useLiveTps';
 import { TelemetryDetailsSection } from './panes/TelemetryDetailsSection';
 import { LegendRow, TtlCounter, formatCompactTokens, pctText } from './panes/TelemetryHelpers';
 import { TelemetryTraceExport } from './panes/TelemetryTraceExport';
-import { Icon, Tag } from './ui';
+import { Icon, Tag, Tooltip } from './ui';
+
+function formatQuotaResetDuration(resetAt?: number | null): string | null {
+  if (typeof resetAt !== 'number' || !Number.isFinite(resetAt)) return null;
+  const diffSec = Math.max(0, Math.round(resetAt - Date.now() / 1000));
+  if (diffSec < 60) return '<1m';
+  const totalMins = Math.floor(diffSec / 60);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
 
 interface Props {
   telemetry: Telemetry | null;
@@ -27,6 +40,7 @@ interface Props {
   onClose?: () => void;
   client?: TobiRpcClient;
   threadId?: string | null;
+  provider?: string;
   statusHudViews?: PluginUiViewDescriptor[];
 }
 
@@ -36,10 +50,56 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
   open,
   client,
   threadId,
+  provider,
   statusHudViews = [],
 }: Props) {
   const { t } = useI18n();
   const [showDetails, setShowDetails] = useState(false);
+  const [quota, setQuota] = useState<ProviderQuotaResult | null>(null);
+  const [quotaLoading, setQuotaLoading] = useState(false);
+
+  const loadQuota = useCallback(
+    async (forceRefresh = false) => {
+      if (!client || (!provider && !threadId)) return;
+      setQuotaLoading(true);
+      try {
+        const res = await client.call('provider.quota', {
+          provider: provider || undefined,
+          thread_id: threadId || undefined,
+          force_refresh: forceRefresh,
+        });
+        setQuota(res);
+      } catch {
+        setQuota(null);
+      } finally {
+        setQuotaLoading(false);
+      }
+    },
+    [client, provider, threadId],
+  );
+
+  useEffect(() => {
+    if (!open || !client || (!provider && !threadId)) return;
+    let active = true;
+    setQuotaLoading(true);
+    void client
+      .call('provider.quota', {
+        provider: provider || undefined,
+        thread_id: threadId || undefined,
+      })
+      .then((res) => {
+        if (active) setQuota(res);
+      })
+      .catch(() => {
+        if (active) setQuota(null);
+      })
+      .finally(() => {
+        if (active) setQuotaLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, open, provider, telemetry, threadId]);
 
   if (!open) return null;
 
@@ -52,9 +112,11 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
 
   const prefixBarPct = budget > 0 ? Math.min(100, (prefixTokens / budget) * 100) : 0;
   const convBarPct = budget > 0 ? Math.min(100 - prefixBarPct, (convTokens / budget) * 100) : 0;
-  const isSubscription = telemetry?.cost.billing_mode === 'subscription';
   const showUsdCost =
     telemetry !== null && telemetry.cost.pricing_source !== 'estimated_ratio';
+  const showQuota = Boolean(
+    quota?.supported && ((quota.windows?.length ?? 0) > 0 || Boolean(quota.note)),
+  );
 
   return (
     <div
@@ -193,17 +255,70 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
         </section>
       )}
 
-      {telemetry && isSubscription && (
+      {showQuota && quota && (
         <section className="border-t border-hairline pt-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-on-surface-variant">
               {t('telemetry.usageSection')}
             </span>
-            <Tag>{t('telemetry.subscriptionQuota')}</Tag>
+            <div className="flex items-center gap-1">
+              <Tag tone="running">
+                {quota.plan_label || t('telemetry.subscriptionQuota')}
+              </Tag>
+              {client && (
+                <Tooltip label={t('telemetry.quotaRefresh')}>
+                  <button
+                    type="button"
+                    aria-label={t('telemetry.quotaRefresh')}
+                    disabled={quotaLoading}
+                    onClick={() => void loadQuota(true)}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface disabled:opacity-50"
+                  >
+                    <Icon name="refresh" size={14} spin={quotaLoading} />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           </div>
-          <p className="font-body text-body-sm text-on-surface-variant">
-            {t('telemetry.subscriptionHint')}
-          </p>
+
+          {quota.windows.map((win) => {
+            const rawRem =
+              typeof win.remaining_percent === 'number' && Number.isFinite(win.remaining_percent)
+                ? win.remaining_percent
+                : typeof win.used_percent === 'number' && Number.isFinite(win.used_percent)
+                  ? 100 - win.used_percent
+                  : typeof win.limit === 'number' &&
+                      win.limit > 0 &&
+                      typeof win.used === 'number'
+                    ? ((win.limit - win.used) / win.limit) * 100
+                    : null;
+            const remPct =
+              rawRem !== null ? Math.max(0, Math.min(100, Math.round(rawRem))) : null;
+            const resetStr = formatQuotaResetDuration(win.reset_at);
+            return (
+              <div key={win.label} className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2 font-code text-code-sm tabular-nums">
+                  <span className="font-medium text-on-surface">{win.label}</span>
+                  <span className="text-on-surface-variant">
+                    {remPct !== null ? t('telemetry.quotaLeft', { pct: remPct }) : (win.detail ?? '')}
+                    {resetStr ? ` · ${t('telemetry.quotaResetIn', { time: resetStr })}` : ''}
+                  </span>
+                </div>
+                {remPct !== null && (
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-state-change"
+                      style={{ width: `${remPct}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {quota.note && (
+            <p className="font-body text-body-sm text-on-surface-variant">{quota.note}</p>
+          )}
         </section>
       )}
 

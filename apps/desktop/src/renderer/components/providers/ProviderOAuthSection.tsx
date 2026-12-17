@@ -297,19 +297,31 @@ export const ProviderOAuthSection = memo(function ProviderOAuthSection({
                         toast(t('modelEdit.copied'), { tone: 'success' });
                       }}
                     >
-                      {t('modelEdit.copyId')}
+                      {t('providers.oauth.copyCode')}
                     </Button>
                   </div>
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-gutter-xs">
                   {pendingFlow.verification_uri && (
-                    <Button
-                      variant="primary"
-                      icon="open_in_new"
-                      onClick={() => openExternalUrl(pendingFlow.verification_uri)}
-                    >
-                      {t('providers.oauth.openVerificationPage')}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      <Button
+                        variant="primary"
+                        icon="open_in_new"
+                        onClick={() => openExternalUrl(pendingFlow.verification_uri)}
+                      >
+                        {t('providers.oauth.openVerificationPage')}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        icon="content_copy"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(pendingFlow.verification_uri ?? '');
+                          toast(t('modelEdit.copied'), { tone: 'success' });
+                        }}
+                      >
+                        {t('providers.oauth.copyAuthUrl')}
+                      </Button>
+                    </div>
                   )}
                   <Button variant="ghost" onClick={() => void cancelFlow()}>
                     {t('common.cancel')}
@@ -318,40 +330,55 @@ export const ProviderOAuthSection = memo(function ProviderOAuthSection({
               </div>
             ) : (
               <div className="flex flex-col gap-gutter-sm">
-                <div className="flex items-center justify-between gap-gutter-xs">
-                  <div className="flex items-center gap-gutter-xs">
-                    <Icon name="progress_activity" size={16} spin className="text-primary" />
-                    <span className="font-title text-title-sm text-on-surface">
-                      {t('providers.oauth.waitingBrowserTitle')}
-                    </span>
-                  </div>
-                  {pendingFlow.callback_url && (
-                    <span className="font-code text-code-sm text-on-surface-variant">
-                      {pendingFlow.callback_url}
-                    </span>
-                  )}
+                <div className="flex items-center gap-gutter-xs">
+                  <Icon name="progress_activity" size={16} spin className="shrink-0 text-primary" />
+                  <span className="font-title text-title-sm text-on-surface">
+                    {t('providers.oauth.waitingBrowserTitle')}
+                  </span>
                 </div>
                 <p className="font-body text-body-sm text-on-surface-variant">
                   {t('providers.oauth.waitingBrowserDesc')}
                 </p>
-                <div className="flex flex-wrap items-center gap-gutter-xs">
-                  {pendingFlow.auth_url && (
-                    <Button
-                      variant="secondary"
-                      icon="open_in_new"
-                      onClick={() => openExternalUrl(pendingFlow.auth_url)}
-                    >
-                      {t('providers.oauth.reopenBrowser')}
-                    </Button>
-                  )}
-                  {pendingFlow.callback_mode !== 'loopback' && (
-                    <Button
-                      variant="ghost"
-                      onClick={() => setManualOpen((v) => !v)}
-                    >
-                      {t('providers.oauth.manualFallbackToggle')}
-                    </Button>
-                  )}
+                {pendingFlow.callback_url && (
+                  <div
+                    className="truncate font-code text-code-sm text-on-surface-variant"
+                    title={pendingFlow.callback_url}
+                  >
+                    {pendingFlow.callback_url}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-gutter-xs pt-gutter-2xs">
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    {pendingFlow.auth_url && (
+                      <Button
+                        variant="secondary"
+                        icon="open_in_new"
+                        onClick={() => openExternalUrl(pendingFlow.auth_url)}
+                      >
+                        {t('providers.oauth.reopenBrowser')}
+                      </Button>
+                    )}
+                    {pendingFlow.auth_url && (
+                      <Button
+                        variant="secondary"
+                        icon="content_copy"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(pendingFlow.auth_url ?? '');
+                          toast(t('modelEdit.copied'), { tone: 'success' });
+                        }}
+                      >
+                        {t('providers.oauth.copyAuthUrl')}
+                      </Button>
+                    )}
+                    {pendingFlow.callback_mode !== 'loopback' && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => setManualOpen((v) => !v)}
+                      >
+                        {t('providers.oauth.manualFallbackToggle')}
+                      </Button>
+                    )}
+                  </div>
                   <Button variant="ghost" onClick={() => void cancelFlow()}>
                     {t('common.cancel')}
                   </Button>
@@ -438,13 +465,15 @@ export const ProviderOAuthSection = memo(function ProviderOAuthSection({
             </div>
           ) : (
             <div className="flex flex-col gap-gutter-sm">
-              <div className="flex items-center justify-between gap-gutter-xs">
+              <div className="flex items-start justify-between gap-gutter-xs">
                 <span className="font-body text-body-md text-on-surface">
                   {selectedMode === 'external_cli'
                     ? t('providers.oauth.externalCliDesc')
                     : t('providers.oauth.notSignedInDesc')}
                 </span>
-                <Tag tone="neutral">{t('providers.oauth.statusSignedOut')}</Tag>
+                <span className="shrink-0">
+                  <Tag tone="neutral">{t('providers.oauth.statusSignedOut')}</Tag>
+                </span>
               </div>
               {cliHint && (
                 <p className="font-code text-code-sm text-on-surface-variant">{cliHint}</p>

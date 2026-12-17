@@ -379,6 +379,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             "plugin.provider.auth_status": self._provider_auth_status,
             "plugin.provider.resolve_request": self._provider_resolve_request,
             "plugin.provider.list_models": self._provider_list_models,
+            "plugin.provider.get_quota": self._provider_get_quota,
             "plugin.provider.stream_complete": self._provider_stream_complete,
         }
         fn = handlers.get(method)

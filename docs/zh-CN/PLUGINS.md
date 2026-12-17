@@ -317,6 +317,7 @@ flowchart LR
 | **供应商（Provider）** | `plugin.provider.auth_start` / `complete` / `poll` / `refresh` / `revoke` / `status` | Server -> Host | 编排 PKCE / Device Code / API Key 登录、单飞（single-flight）令牌刷新、注销与认证状态查询。 |
 | | `plugin.provider.resolve_request` | Server -> Host | 档位 A（`native_adapter`）仅元数据请求解析（返回 `protocol`、`api_base`、`headers`、`extra_body`、`protocol_options`；**不包含 `messages`**），复用内核原生传输并保持 Prompt KV Cache 温暖。 |
 | | `plugin.provider.list_models` | Server -> Host | 发现插件供应商或已注册 `protocol_id` 支持的模型与能力列表。 |
+| | `plugin.provider.get_quota` | Server -> Host | 查询订阅或速率配额窗口（`ProviderQuotaResult`），向插件传入当前凭据与最新捕获的 HTTP 响应头。 |
 | | `plugin.provider.stream_complete` | Server -> Host | 档位 B（`custom_transport`）自定义线协议补全执行，通过 `stream.chunk` 流式回传 `provider_llm` 增量。 |
 | **沙箱（Sandbox）** | `sandbox.session.create` | Server -> Host | 实例化并启动绑定到新 `Thread` 的 `SandboxSession`。 |
 | | `sandbox.session.status` / `suspend` / `resume` / `destroy` | Server -> Host | 管理远程/容器/本地会话生命周期。 |
@@ -657,6 +658,7 @@ darwin = ["bin/tobi-tui-native"]
 | `mention.resolve` | `{ kind, ref, plugin_id?, prefix?, thread_id?, workspace_root?, max_bytes? }` | 为 `turn.start` 的 `attachments` 解析有界（`max_bytes`，上限 65536）附件内容（`file`、`rule`、`conversation`、`skill`、`archive_step`、`plugin` 或 `plugin_item`）。 |
 | `provider.list` | `{ workspace_root? }` | 列出已配置的内置、自定义及插件（`source: "plugin"`）供应商，同时返回动态 `protocols[]`（内置格式 + `register_wire_format = true` 的插件 `protocol_id`）、OAuth `auth_state`，以及当依赖的自定义传输插件被禁用/卸载时的 `missing_protocol_plugin` 标记。 |
 | `provider.auth.start` / `poll` / `complete` / `cancel` / `logout` / `status` | `{ provider?, mode?, flow_id?, code?, redirect_url? }` | 启动由 Core 拥有的临时 `127.0.0.1` 环回 HTTP 回调服务——当插件声明 `callback_host = "localhost"` 时额外以双栈（`127.0.0.1` + `::1`）监听并返回 `http://localhost:...`——（或手动粘贴回调 URL/授权码与 Device Code 轮询），将隔离的加密 OAuth 凭据写入 `__oauth__:<provider>`（`oauth_b64:...`），并处理注销/吊销。并发单飞 `asyncio.Lock` 刷新与 401 自动重试在对话轮次中透明执行。 |
+| `provider.quota` | `{ provider?, thread_id?, force_refresh?, workspace_root? }` | 返回归一化的订阅 / 速率配额窗口（`QuotaWindow[]`）：优先调用 `ProviderPlugin.get_quota()`（按供应商缓存），若未实现或不可用则自动回退到 Core 原生传输被动捕获的 `x-codex-*` / `x-ratelimit-*` / `anthropic-ratelimit-*` HTTP 响应头快照。 |
 | `ext.<publisher>.<name>.*` | `object` | 由 `tobi-app-server` 路由至 `tobi-plugin-host` 中对应插件的命名空间插件 RPC（强制执行声明的权限）。 |
 
 ### 8.4 沙箱后端 RPC

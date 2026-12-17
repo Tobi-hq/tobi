@@ -24,7 +24,7 @@ import { ComposerModelPopover } from './composer/ComposerModelPopover';
 import { ComposerRightControls } from './composer/ComposerRightControls';
 import { ComposerSlashPopover } from './composer/ComposerSlashPopover';
 import { ImageLightbox, type LightboxImageItem } from './composer/ImageLightbox';
-import { extractClipboardImages } from './composer/imagePaste';
+import { fileExtensionBadge, formatFileSize, splitDroppedFiles } from './composer/fileDrop';
 import { useComposerActions } from './composer/useComposerActions';
 import { useComposerModels } from './composer/useComposerModels';
 import { useComposerState } from './composer/useComposerState';
@@ -142,6 +142,8 @@ export const Composer = memo(function Composer({
     setAttachments: st.setAttachments,
     pendingImages: st.pendingImages,
     setPendingImages: st.setPendingImages,
+    pendingFiles: st.pendingFiles,
+    setPendingFiles: st.setPendingFiles,
     slashDismissed: st.slashDismissed,
     setSlashDismissed: st.setSlashDismissed,
     slashIndex: st.slashIndex,
@@ -192,7 +194,10 @@ export const Composer = memo(function Composer({
   );
 
   const canSend =
-    (value.trim().length > 0 || st.attachments.length > 0 || st.pendingImages.length > 0) &&
+    (value.trim().length > 0 ||
+      st.attachments.length > 0 ||
+      st.pendingImages.length > 0 ||
+      st.pendingFiles.length > 0) &&
     !disabled;
   const activeTier = TIERS.find((item) => item.value === tier) ?? TIERS[1];
   const activeEnv = ENVS.find((item) => item.value === env) ?? ENVS[0];
@@ -274,10 +279,11 @@ export const Composer = memo(function Composer({
         onDrop={(e) => {
           st.setIsDragOverImages(false);
           if (disabled) return;
-          const images = extractClipboardImages(e.dataTransfer);
-          if (images.length > 0) {
+          const { images, files } = splitDroppedFiles(e.dataTransfer);
+          if (images.length > 0 || files.length > 0) {
             e.preventDefault();
-            void actions.handleAddImages(images);
+            if (images.length > 0) void actions.handleAddImages(images);
+            if (files.length > 0) void actions.handleAddFiles(files);
           }
         }}
         className={cx(
@@ -286,7 +292,7 @@ export const Composer = memo(function Composer({
           st.isDragOverImages ? 'border-primary ring-2 ring-primary/20' : 'focus-within:border-outline',
         )}
       >
-        {st.pendingImages.length > 0 && (
+        {(st.pendingImages.length > 0 || st.pendingFiles.length > 0) && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {st.pendingImages.map((img, idx) => {
               const item = pendingLightboxItems[idx];
@@ -323,6 +329,37 @@ export const Composer = memo(function Composer({
                       actions.handleRemoveImage(img.ref);
                     }}
                     className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface-container-lowest/90 text-on-surface shadow-sm transition-opacity hover:bg-surface-container focus:opacity-100"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+              );
+            })}
+            {st.pendingFiles.map((fileAtt) => {
+              const fileLabel = fileAtt.label || fileAtt.ref;
+              const extBadge = fileExtensionBadge(fileLabel);
+              const rawSize =
+                typeof fileAtt.metadata?.size_bytes === 'number'
+                  ? formatFileSize(fileAtt.metadata.size_bytes)
+                  : '';
+              const titleText = rawSize ? `${fileAtt.ref} (${rawSize})` : fileAtt.ref;
+              return (
+                <div
+                  key={fileAtt.ref}
+                  title={titleText}
+                  className="inline-flex h-9 max-w-[220px] items-center gap-2 rounded-lg border border-hairline bg-surface-container-low px-2 py-1 text-on-surface"
+                >
+                  <span className="shrink-0 rounded bg-surface-container-highest px-1 font-code text-code-sm text-on-surface-variant">
+                    {extBadge}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-body text-body-sm">
+                    {fileLabel}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={t('composer.removeFile', { name: fileLabel })}
+                    onClick={() => actions.handleRemoveFile(fileAtt.ref)}
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
                   >
                     <Icon name="close" size={12} />
                   </button>
@@ -512,6 +549,7 @@ export const Composer = memo(function Composer({
             onCloseTelemetry={onCloseTelemetry}
             client={client}
             threadId={threadId}
+            provider={models.activeProviderName || provider || undefined}
             statusHudViews={statusHudViews}
             sandboxBackends={sandboxBackends}
             modeRef={st.modeRef}

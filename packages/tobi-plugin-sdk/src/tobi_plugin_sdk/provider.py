@@ -152,6 +152,39 @@ class ProviderModelInfo(SdkModel):
     capabilities: dict[str, Any] | None = None
 
 
+class QuotaWindow(SdkModel):
+    """Normalized usage / rate-limit window reported by a subscription or provider."""
+
+    label: str
+    used_percent: float | None = None
+    remaining_percent: float | None = None
+    used: float | None = None
+    limit: float | None = None
+    unit: str = ""
+    reset_at: float | None = None
+    detail: str | None = None
+
+
+class ProviderQuotaRequest(SdkModel):
+    """Request passed to ``ProviderPlugin.get_quota`` with latest credentials & response headers."""
+
+    provider_id: str
+    tokens: AuthTokens | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
+    response_headers: dict[str, str] = Field(default_factory=dict)
+
+
+class ProviderQuotaResult(SdkModel):
+    """Quota/rate-limit snapshot returned by ``ProviderPlugin.get_quota``."""
+
+    supported: bool = True
+    plan_label: str | None = None
+    windows: list[QuotaWindow] = Field(default_factory=list)
+    note: str | None = None
+    fetched_at: float | None = None
+    cache_ttl_s: int = 60
+
+
 class CustomTransportToolCall(SdkModel):
     id: str
     name: str
@@ -245,6 +278,9 @@ class ProviderPlugin:
     async def list_models(self, req: ModelListRequest) -> list[ProviderModelInfo]:
         return []
 
+    async def get_quota(self, req: ProviderQuotaRequest) -> ProviderQuotaResult:
+        return ProviderQuotaResult(supported=False)
+
     async def stream_complete(self, req: CustomTransportRequest) -> CustomTransportResponse:
         raise NotImplementedError(f"{type(self).__name__} does not implement stream_complete")
 
@@ -300,6 +336,9 @@ __all__ = [
     "ProviderMode",
     "ProviderModelInfo",
     "ProviderPlugin",
+    "ProviderQuotaRequest",
+    "ProviderQuotaResult",
     "ProviderResolveRequest",
+    "QuotaWindow",
     "ResolvedProviderRequest",
 ]

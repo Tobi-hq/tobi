@@ -122,94 +122,100 @@ export const ProviderCredentialsSection = memo(function ProviderCredentialsSecti
     return { label: credentialBackend, tone: 'neutral' as const };
   })();
 
+  const displayName = resolveProviderDisplayName(active.name, active.label, providerProfiles);
+  const pluginLabel = active.pluginName || active.pluginId || '';
+  const pluginMatchesTitle =
+    pluginLabel.trim().toLowerCase() === displayName.trim().toLowerCase();
+  const hasMetaBadges = Boolean(
+    active.isDefault || active.billingMode === 'subscription' || (isPluginProvider && active.pluginId),
+  );
+
   return (
     <>
-                <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                  <div className="flex flex-wrap items-center gap-gutter-xs">
-                    {active.pluginIcon ? (
-                      <PluginLogo
-                        icon={active.pluginIcon}
-                        name={resolveProviderDisplayName(
-                          active.name,
-                          active.label,
-                          providerProfiles,
+                <div className="flex flex-col gap-gutter-xs">
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <div className="flex min-w-0 items-center gap-gutter-xs">
+                      <span className="shrink-0">
+                        {active.pluginIcon ? (
+                          <PluginLogo
+                            icon={active.pluginIcon}
+                            name={displayName}
+                            size="sm"
+                          />
+                        ) : (
+                          <ProviderAvatar
+                            name={active.name}
+                            displayName={displayName}
+                            fallbackIcon={active.icon}
+                            avatar={resolveProviderAvatar(active.name, providerProfiles)}
+                            size={24}
+                            active
+                          />
                         )}
-                        size="sm"
-                      />
-                    ) : (
-                      <ProviderAvatar
-                        name={active.name}
-                        displayName={resolveProviderDisplayName(
-                          active.name,
-                          active.label,
-                          providerProfiles,
-                        )}
-                        fallbackIcon={active.icon}
-                        avatar={resolveProviderAvatar(active.name, providerProfiles)}
-                        size={24}
-                        active
-                      />
-                    )}
-                    <h2 className="font-headline text-headline-md text-on-surface">
-                      {resolveProviderDisplayName(active.name, active.label, providerProfiles)}
-                    </h2>
-                    {active.isDefault && <Tag tone="add">{t('onboarding.step2.default')}</Tag>}
-                    {isPluginProvider && active.pluginId && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenPluginDetail?.(active.pluginId!)}
-                        className="inline-flex items-center gap-1 rounded border border-hairline bg-surface-container-low px-2 py-0 font-label text-label-sm text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                      </span>
+                      <h2
+                        className="min-w-0 truncate font-headline text-headline-md text-on-surface"
+                        title={displayName}
                       >
-                        <Icon name="extension" size={11} />
-                        <span>
-                          {t('providers.managedByPluginTag', {
-                            plugin: active.pluginName || active.pluginId,
-                          })}
-                        </span>
-                      </button>
-                    )}
-                    {active.billingMode === 'subscription' && (
-                      <Tag tone="running">{t('providers.subscriptionBadge')}</Tag>
-                    )}
-                    <IconTipButton
-                      icon="tune"
-                      label={t('onboarding.step2.apiSettings')}
-                      size={16}
-                      onClick={onOpenApiSettings}
-                    />
-                  </div>
-                  <div className="flex shrink-0 items-center gap-gutter-xs">
-                    {!active.isDefault && (
-                      <Button
-                        variant="secondary"
-                        loading={saving}
-                        onClick={() => onSaveProvider(true)}
-                      >
-                        {t('providers.setDefault')}
-                      </Button>
-                    )}
-                    {isPluginProvider && active.pluginId && onOpenPluginDetail ? (
+                        {displayName}
+                      </h2>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-gutter-xs">
+                      {!active.isDefault && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={saving}
+                          onClick={() => onSaveProvider(true)}
+                        >
+                          {t('providers.setDefault')}
+                        </Button>
+                      )}
                       <IconTipButton
-                        icon="extension"
-                        label={t('providers.managePlugin')}
-                        onClick={() => onOpenPluginDetail(active.pluginId!)}
+                        icon="tune"
+                        label={t('onboarding.step2.apiSettings')}
+                        size={16}
+                        onClick={onOpenApiSettings}
                         className="h-8 w-8"
                       />
-                    ) : (
-                      <IconTipButton
-                        icon="delete"
-                        tone="danger"
-                        label={t('providers.remove')}
-                        onClick={onRequestRemove}
-                        className="h-8 w-8"
+                      {!isPluginProvider && (
+                        <IconTipButton
+                          icon="delete"
+                          tone="danger"
+                          label={t('providers.remove')}
+                          onClick={onRequestRemove}
+                          className="h-8 w-8"
+                        />
+                      )}
+                      <Switch
+                        checked={active.enabled}
+                        onChange={onToggleEnabled}
+                        label={t('onboarding.step2.enable', { name: active.label })}
                       />
-                    )}
-                    <Switch
-                      checked={active.enabled}
-                      onChange={onToggleEnabled}
-                      label={t('onboarding.step2.enable', { name: active.label })}
-                    />
+                    </div>
                   </div>
+                  {hasMetaBadges && (
+                    <div className="flex flex-wrap items-center gap-gutter-xs">
+                      {active.isDefault && <Tag tone="add">{t('onboarding.step2.default')}</Tag>}
+                      {active.billingMode === 'subscription' && (
+                        <Tag tone="running">{t('providers.subscriptionBadge')}</Tag>
+                      )}
+                      {isPluginProvider && active.pluginId && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPluginDetail?.(active.pluginId!)}
+                          className="inline-flex items-center gap-1 rounded border border-hairline bg-surface-container-low px-2 py-0 font-label text-label-sm text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                        >
+                          <Icon name="extension" size={11} />
+                          <span>
+                            {pluginMatchesTitle
+                              ? t('providers.managePlugin')
+                              : t('providers.managedByPluginTag', { plugin: pluginLabel })}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {active.missingProtocolPlugin && (

@@ -47,6 +47,7 @@ export function useComposerState({
   const slashAtStart = slashMatch?.atStart ?? true;
   const [attachments, setAttachments] = useState<TurnAttachment[]>([]);
   const [pendingImages, setPendingImages] = useState<TurnAttachment[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<TurnAttachment[]>([]);
   const [isDragOverImages, setIsDragOverImages] = useState(false);
   const [addCtxOpen, setAddCtxOpen] = useState(false);
   const [addCtxMode, setAddCtxMode] = useState<'root' | 'files' | 'folders'>('root');
@@ -147,6 +148,8 @@ export function useComposerState({
     setAttachments,
     pendingImages,
     setPendingImages,
+    pendingFiles,
+    setPendingFiles,
     isDragOverImages,
     setIsDragOverImages,
     addCtxOpen,
