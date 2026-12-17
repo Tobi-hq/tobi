@@ -16,7 +16,26 @@ from tobi_core.types import BillingMode, CloudCostRates, PricingSource, Provider
 
 from ..paths import config_path, pricing_cache_path
 from .discovery import DiscoveredModel, parse_models_response
+from .retry import open_http_request
 from .store import _VALID_PROTOCOLS, dumps_toml, load_config, read_toml_file
+
+try:
+    import httpx
+
+    _HTTPX_ERR_TYPES: tuple[type[BaseException], ...] = (httpx.HTTPError,)
+except ImportError:  # pragma: no cover
+    httpx = None  # type: ignore[assignment]
+    _HTTPX_ERR_TYPES = ()
+
+_PRICING_FETCH_ERRORS: tuple[type[BaseException], ...] = (
+    urllib.error.URLError,
+    urllib.error.HTTPError,
+    TimeoutError,
+    OSError,
+    ValueError,
+    EOFError,
+    *_HTTPX_ERR_TYPES,
+)
 
 LITELLM_PRICING_URL = (
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
@@ -435,10 +454,9 @@ def _fetch_json(url: str, timeout_s: float) -> Any:
             method="GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with open_http_request(req, timeout_s=timeout_s) as resp:
                 raw = resp.read()
-                enc = str(resp.headers.get("Content-Encoding") or "").lower()
-                if "gzip" in enc or raw[:2] == b"\x1f\x8b":
+                if raw[:2] == b"\x1f\x8b":
                     raw = gzip.decompress(raw)
                 return json.loads(raw.decode("utf-8", errors="replace"))
         except TimeoutError as exc:
@@ -448,6 +466,16 @@ def _fetch_json(url: str, timeout_s: float) -> Any:
             last_exc = exc
             if isinstance(getattr(exc, "reason", None), TimeoutError) or attempt >= 1:
                 break
+        except Exception as exc:  # noqa: BLE001
+            if httpx is not None and isinstance(exc, httpx.TimeoutException):
+                last_exc = exc
+                break
+            if httpx is not None and isinstance(exc, httpx.HTTPError):
+                last_exc = exc
+                if attempt >= 1:
+                    break
+            else:
+                raise
     assert last_exc is not None
     raise last_exc
 
@@ -521,14 +549,7 @@ def refresh_pricing_cache(
             if parsed:
                 return label, parsed, None
             return label, None, f"{label}: empty catalog"
-        except (
-            urllib.error.URLError,
-            urllib.error.HTTPError,
-            TimeoutError,
-            OSError,
-            ValueError,
-            EOFError,
-        ) as exc:
+        except _PRICING_FETCH_ERRORS as exc:
             return label, None, f"{label}: {exc}"
 
     results: dict[str, tuple[dict[str, dict[str, Any]] | None, str | None]] = {}

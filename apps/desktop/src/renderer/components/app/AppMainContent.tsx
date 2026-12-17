@@ -70,6 +70,9 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     refreshRunningAgents,
     planDoc,
     onOpenPlanDoc,
+    widgetDoc,
+    onOpenWidget,
+    onSendWidgetPrompt,
     openInspectorTab,
     prompt,
     setPrompt,
@@ -397,6 +400,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onViewPlanInSidebar={() => openInspectorTab('plan')}
                     onOpenPlanDoc={onOpenPlanDoc}
                     onOpenFile={(relPath) => openInspectorTab('file', undefined, relPath)}
+                    onOpenWidget={onOpenWidget}
+                    onSendWidgetPrompt={onSendWidgetPrompt}
                     onRequestUndo={onRequestUndo}
                     telemetry={telemetry}
                     onPin={(id, p) => void onPin(id, p)}
@@ -618,6 +623,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                       stopSubagentRun={stopSubagentRun}
                       refreshRunningAgents={refreshRunningAgents}
                       onOpenPlanDoc={onOpenPlanDoc}
+                      onOpenWidget={onOpenWidget}
                       refreshRecentThreads={async () => undefined}
                       refreshExtensions={refreshExtensions}
                       onServerReloadNeeded={() => setServerReloadSeq((n) => n + 1)}
@@ -651,6 +657,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 refreshToken={diffRefresh + tasksRefreshToken}
                 tabRequest={inspectorTabRequest}
                 planDoc={planDoc}
+                widgetDoc={widgetDoc}
+                onSendWidgetPrompt={onSendWidgetPrompt}
               />
             )}
           </>

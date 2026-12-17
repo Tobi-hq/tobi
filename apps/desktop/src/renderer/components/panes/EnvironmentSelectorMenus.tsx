@@ -48,11 +48,14 @@ export function EnvSelectorMenu({
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={onToggle}
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-hairline bg-surface-container-lowest px-3 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container"
+        className={cx(
+          'inline-flex h-8 items-center gap-2 rounded-md px-2 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container',
+          open && 'bg-surface-container',
+        )}
       >
         <Icon name={activeEnv.icon} size={16} className="text-on-surface-variant" />
         <span className="font-label text-label-md">{t(activeEnv.labelKey)}</span>
-        <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant" />
+        <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant/70" />
       </button>
       {open && (
         <div
@@ -166,13 +169,16 @@ export function SandboxBackendMenu({
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={onToggle}
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-hairline bg-surface-container-lowest px-3 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container"
+        className={cx(
+          'inline-flex h-8 items-center gap-2 rounded-md px-2 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container',
+          open && 'bg-surface-container',
+        )}
       >
         <Icon name="deployed_code" size={16} className="text-on-surface-variant" />
         <span className="font-label text-label-md">
           {activeBackend ? (activeBackend.name ?? activeBackend.backend_id) : t('newConv.sandboxDefault')}
         </span>
-        <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant" />
+        <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant/70" />
       </button>
       {open && (
         <div

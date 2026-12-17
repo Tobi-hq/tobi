@@ -61,11 +61,14 @@ export function WorkspaceSelectorMenu({
           if (open) setWsQuery('');
           onToggle();
         }}
-        className="inline-flex h-9 max-w-[320px] items-center gap-2 rounded-md border border-hairline bg-surface-container-lowest px-3 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container"
+        className={cx(
+          'inline-flex h-8 max-w-[320px] items-center gap-2 rounded-md px-2 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container',
+          open && 'bg-surface-container',
+        )}
       >
         <Icon name="folder" size={16} className="text-on-surface-variant shrink-0" />
         <span className="truncate font-label text-label-md">{activeWsLabel}</span>
-        <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant shrink-0" />
+        <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant/70 shrink-0" />
       </button>
 
       {open && (

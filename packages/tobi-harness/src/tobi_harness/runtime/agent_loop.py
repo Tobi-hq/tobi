@@ -1,4 +1,4 @@
-"""Real multi-step LLM <-> Tool execution loop for ``ServerKernel``."""
+"""Multi-step LLM <-> Tool execution loop for ``ServerKernel``."""
 
 from __future__ import annotations
 
@@ -6,211 +6,35 @@ import asyncio
 import inspect
 import json
 import time
-import uuid
 from typing import Any
 
-from tobi_core.compact import SummarizeFn
 from tobi_core.types import TokenUsage, TurnMeta
 
-from ..errors import SECURITY_RPC_CODES, RpcError
 from ..providers import ProviderRequest, ProviderTransport
-from .lazy_context import DEFAULT_TOOL_OUTPUT_SPILL_CHARS, spill_tool_output
-
-DEFAULT_MAX_STEPS = 30
-DEFAULT_GOAL_MAX_STEPS = 120
-DEFAULT_MAX_TOKENS = 8192
-DEFAULT_WRAP_UP_MAX_TOKENS = 2048
-DEFAULT_TEMPERATURE = 0.2
-DEFAULT_MAX_TRUNCATION_CONTINUATIONS = 2
-DEFAULT_MAX_GOAL_CONTINUATIONS = 3
-DEFAULT_MAX_EMERGENCY_COMPACTIONS = 2
-DEFAULT_REPEAT_WARN_THRESHOLD = 3
-DEFAULT_REPEAT_BREAK_THRESHOLD = 5
-
-_GOAL_DONE_MARKERS = (
-    "[goal_complete]",
-    "<goal_complete/>",
-    "[goal_blocked]",
-    "<goal_blocked/>",
+from .agent_loop_helpers import (
+    _EMERGENCY_COMPACT_INSTRUCTIONS,
+    _GOAL_DONE_MARKERS,
+    DEFAULT_GOAL_MAX_STEPS,
+    DEFAULT_MAX_EMERGENCY_COMPACTIONS,
+    DEFAULT_MAX_GOAL_CONTINUATIONS,
+    DEFAULT_MAX_PARALLEL_TOOLS,
+    DEFAULT_MAX_STEPS,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_MAX_TRUNCATION_CONTINUATIONS,
+    DEFAULT_REPEAT_BREAK_THRESHOLD,
+    DEFAULT_REPEAT_WARN_THRESHOLD,
+    DEFAULT_TEMPERATURE,
+    DEFAULT_WRAP_UP_MAX_TOKENS,
+    _content_char_count,
+    _is_context_overflow,
+    _is_response_truncated,
+    _resolve_horizon_msg_idx,
+    _uid,
+    build_user_message_content,
+    make_summarize_fn,
+    resolve_agent_settings,
 )
-
-
-def _load_agent_section(workspace_root: str | None = None) -> dict[str, Any]:
-    try:
-        from ..providers import load_config
-
-        cfg = load_config(workspace_root=workspace_root, scope="effective")
-    except Exception:  # noqa: BLE001
-        return {}
-    agent = cfg.get("agent")
-    return dict(agent) if isinstance(agent, dict) else {}
-
-
-def _opt_int(raw: Any, *, minimum: int = 0) -> int | None:
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        val = int(raw)
-        if val >= minimum:
-            return val
-    return None
-
-
-def _opt_float(raw: Any) -> float | None:
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return float(raw)
-    return None
-
-
-def _resolve_model_max_output(
-    model: str | None,
-    *,
-    provider: str | None = None,
-    workspace_root: str | None = None,
-) -> int | None:
-    if not model:
-        return None
-    try:
-        from ..providers import resolve_model_limits
-
-        limits = resolve_model_limits(model, provider=provider, workspace_root=workspace_root)
-    except Exception:  # noqa: BLE001
-        return None
-    return _opt_int(limits.get("max_output_tokens"), minimum=1)
-
-
-_EMERGENCY_COMPACT_INSTRUCTIONS = "Emergency compaction due to context length limit"
-
-
-def _uid(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:24]}"
-
-
-def _content_char_count(content: Any) -> int:
-    if isinstance(content, list):
-        total = 0
-        for blk in content:
-            if not isinstance(blk, dict):
-                total += len(str(blk))
-            elif blk.get("type") == "image":
-                total += 4000
-            else:
-                total += len(str(blk.get("text") or ""))
-        return total
-    return len(str(content or ""))
-
-
-def build_user_message_content(
-    prompt: str,
-    image_blocks: list[dict[str, Any]] | None = None,
-) -> str | list[dict[str, Any]]:
-    """Build string or multimodal user message content preserving canonical blocks."""
-    if not image_blocks:
-        return prompt
-    blocks: list[dict[str, Any]] = []
-    if prompt:
-        blocks.append({"type": "text", "text": prompt})
-    blocks.extend(image_blocks)
-    return blocks
-
-
-def _resolve_horizon_msg_idx(engine: Any, msg_count: int) -> int | None:
-    """Resolve the rendered message index of the compaction horizon safely."""
-    fn = getattr(engine, "rendered_horizon_index", None)
-    if not callable(fn):
-        return None
-    idx = fn()
-    if isinstance(idx, int) and 0 <= idx < msg_count:
-        return idx
-    return None
-
-
-def _is_context_overflow(exc: BaseException) -> bool:
-    return getattr(exc, "kind", None) == "context_overflow"
-
-
-def _is_response_truncated(resp: Any) -> bool:
-    if hasattr(resp, "truncated"):
-        return bool(getattr(resp, "truncated", False))
-    stop_reason = str(getattr(resp, "stop_reason", "") or "").strip().lower()
-    return stop_reason in ("max_tokens", "length", "max_output_tokens")
-
-
-def _canonical_tool_call_key(tc: Any) -> tuple[str, str]:
-    parse_error = getattr(tc, "parse_error", None)
-    if parse_error:
-        raw = str(getattr(tc, "raw_arguments", None) or "")
-        return (str(tc.name), f"__parse_error__:{raw[:200]}")
-    try:
-        canon = json.dumps(tc.arguments, sort_keys=True, ensure_ascii=False)
-    except (TypeError, ValueError):
-        canon = repr(tc.arguments)
-    return (str(tc.name), canon)
-
-
-def _normalize_error_sig(tool_name: str, text: str) -> tuple[str, str] | None:
-    compact = " ".join(str(text or "").strip().split())
-    if not compact:
-        return None
-    return (str(tool_name), compact[:240])
-
-
-def _format_malformed_args_error(tc: Any, *, truncated: bool) -> str:
-    parse_error = str(getattr(tc, "parse_error", None) or "invalid JSON")
-    raw_args = getattr(tc, "raw_arguments", None)
-    if raw_args is None:
-        snippet = "<none>"
-    else:
-        raw_str = str(raw_args)
-        snippet = raw_str[:500] + ("...[truncated]" if len(raw_str) > 500 else "")
-    if truncated:
-        return (
-            f"Error: Tool call '{tc.name}' was NOT executed because the model response was "
-            f"truncated at max_tokens, leaving incomplete/invalid JSON arguments "
-            f"({parse_error}). Raw arguments snippet: {snippet!r}. "
-            "Retry with smaller edits or chunks so the tool call fits within max_tokens."
-        )
-    return (
-        f"Error: Tool call '{tc.name}' was NOT executed because its JSON arguments could not "
-        f"be parsed ({parse_error}). Raw arguments snippet: {snippet!r}. "
-        "Please retry the tool call with valid JSON arguments."
-    )
-
-
-def make_summarize_fn(
-    *,
-    transport: ProviderTransport,
-    model: str,
-    system_prompt: str,
-    tools: list[dict[str, Any]],
-    cache_key: str | None = None,
-) -> SummarizeFn:
-    """Create a synchronous KV-warm compaction ``SummarizeFn`` backed by ``ProviderTransport``."""
-
-    def _summarize(
-        messages: list[dict[str, Any]], max_tokens: int, timeout_s: float
-    ) -> tuple[str | None, dict[str, Any]]:
-        try:
-            resp = transport.complete_sync(
-                ProviderRequest(
-                    model=model,
-                    system_prompt=system_prompt,
-                    messages=messages,
-                    tools=tools,
-                    max_tokens=max_tokens,
-                    temperature=0.0,
-                    timeout_s=timeout_s,
-                    cache_key=cache_key,
-                    disable_tools=True,
-                )
-            )
-            return resp.text, {
-                "prompt_tokens": resp.prompt_tokens,
-                "cached_tokens": resp.cached_tokens,
-                "completion_tokens": resp.completion_tokens,
-            }
-        except Exception as exc:  # noqa: BLE001
-            return None, {"error": str(exc)}
-
-    return _summarize
+from .agent_loop_tools import LoopGuardState, execute_tool_batch
 
 
 class AgentLoop:
@@ -230,6 +54,7 @@ class AgentLoop:
         max_emergency_compactions: int | None = None,
         repeat_warn_threshold: int | None = None,
         repeat_break_threshold: int | None = None,
+        max_parallel_tools: int | None = None,
     ) -> None:
         self.kernel = kernel
         self.transport = transport
@@ -242,6 +67,7 @@ class AgentLoop:
         self._explicit_max_emergency_compactions = max_emergency_compactions
         self._explicit_repeat_warn_threshold = repeat_warn_threshold
         self._explicit_repeat_break_threshold = repeat_break_threshold
+        self._explicit_max_parallel_tools = max_parallel_tools
 
         # Populate initial defaults from user config (refreshed per-thread in run_turn).
         init_cfg = self._resolve_settings(None)
@@ -253,97 +79,22 @@ class AgentLoop:
         self.max_emergency_compactions = init_cfg["max_emergency_compactions"]
         self.repeat_warn_threshold = init_cfg["repeat_warn_threshold"]
         self.repeat_break_threshold = init_cfg["repeat_break_threshold"]
+        self.max_parallel_tools = init_cfg["max_parallel_tools"]
 
     def _resolve_settings(self, st: Any | None) -> dict[str, Any]:
-        ws_root = getattr(st, "workspace_root", None) if st is not None else None
-        agent_cfg = _load_agent_section(ws_root)
-
-        max_steps = (
-            max(0, int(self._explicit_max_steps))
-            if self._explicit_max_steps is not None
-            else (_opt_int(agent_cfg.get("max_steps"), minimum=1) or DEFAULT_MAX_STEPS)
+        return resolve_agent_settings(
+            st,
+            model=self.model,
+            explicit_max_steps=self._explicit_max_steps,
+            explicit_max_tokens=self._explicit_max_tokens,
+            explicit_wrap_up_max_tokens=self._explicit_wrap_up_max_tokens,
+            explicit_temperature=self._explicit_temperature,
+            explicit_max_truncation_continuations=self._explicit_max_truncation_continuations,
+            explicit_max_emergency_compactions=self._explicit_max_emergency_compactions,
+            explicit_repeat_warn_threshold=self._explicit_repeat_warn_threshold,
+            explicit_repeat_break_threshold=self._explicit_repeat_break_threshold,
+            explicit_max_parallel_tools=self._explicit_max_parallel_tools,
         )
-
-        if self._explicit_max_tokens is not None:
-            max_tokens = max(1, int(self._explicit_max_tokens))
-        else:
-            cfg_max_tokens = _opt_int(agent_cfg.get("max_tokens"), minimum=1)
-            if cfg_max_tokens is not None:
-                max_tokens = cfg_max_tokens
-            else:
-                eff_model = self.model or (getattr(st, "model", None) if st is not None else None)
-                eff_provider = getattr(st, "provider", None) if st is not None else None
-                model_out = _resolve_model_max_output(
-                    eff_model, provider=eff_provider, workspace_root=ws_root
-                )
-                max_tokens = (
-                    min(DEFAULT_MAX_TOKENS, model_out)
-                    if model_out is not None
-                    else DEFAULT_MAX_TOKENS
-                )
-
-        if self._explicit_wrap_up_max_tokens is not None:
-            wrap_up_max_tokens = max(1, int(self._explicit_wrap_up_max_tokens))
-        else:
-            cfg_wrap = _opt_int(agent_cfg.get("wrap_up_max_tokens"), minimum=1)
-            wrap_up_max_tokens = (
-                cfg_wrap if cfg_wrap is not None else min(DEFAULT_WRAP_UP_MAX_TOKENS, max_tokens)
-            )
-
-        if self._explicit_temperature is not None:
-            temperature = float(self._explicit_temperature)
-        else:
-            cfg_temp = _opt_float(agent_cfg.get("temperature"))
-            temperature = cfg_temp if cfg_temp is not None else DEFAULT_TEMPERATURE
-
-        if self._explicit_max_truncation_continuations is not None:
-            max_trunc = max(0, int(self._explicit_max_truncation_continuations))
-        else:
-            cfg_trunc = _opt_int(agent_cfg.get("max_truncation_continuations"), minimum=0)
-            max_trunc = cfg_trunc if cfg_trunc is not None else DEFAULT_MAX_TRUNCATION_CONTINUATIONS
-
-        if self._explicit_max_emergency_compactions is not None:
-            max_emerg = max(0, int(self._explicit_max_emergency_compactions))
-        else:
-            cfg_emerg = _opt_int(agent_cfg.get("max_emergency_compactions"), minimum=0)
-            max_emerg = cfg_emerg if cfg_emerg is not None else DEFAULT_MAX_EMERGENCY_COMPACTIONS
-
-        if self._explicit_repeat_warn_threshold is not None:
-            repeat_warn = max(2, int(self._explicit_repeat_warn_threshold))
-        else:
-            cfg_warn = _opt_int(agent_cfg.get("repeat_warn_threshold"), minimum=2)
-            repeat_warn = cfg_warn if cfg_warn is not None else DEFAULT_REPEAT_WARN_THRESHOLD
-
-        if self._explicit_repeat_break_threshold is not None:
-            repeat_break = max(repeat_warn + 1, int(self._explicit_repeat_break_threshold))
-        else:
-            cfg_break = _opt_int(agent_cfg.get("repeat_break_threshold"), minimum=3)
-            repeat_break = max(
-                repeat_warn + 1,
-                cfg_break if cfg_break is not None else DEFAULT_REPEAT_BREAK_THRESHOLD,
-            )
-
-        cfg_goal_steps = _opt_int(agent_cfg.get("goal_max_steps"), minimum=10)
-        goal_max_steps = (
-            cfg_goal_steps if cfg_goal_steps is not None else max(max_steps, DEFAULT_GOAL_MAX_STEPS)
-        )
-        cfg_goal_cont = _opt_int(agent_cfg.get("max_goal_continuations"), minimum=0)
-        max_goal_cont = (
-            cfg_goal_cont if cfg_goal_cont is not None else DEFAULT_MAX_GOAL_CONTINUATIONS
-        )
-
-        return {
-            "max_steps": max_steps,
-            "goal_max_steps": goal_max_steps,
-            "max_tokens": max_tokens,
-            "wrap_up_max_tokens": wrap_up_max_tokens,
-            "temperature": temperature,
-            "max_truncation_continuations": max_trunc,
-            "max_goal_continuations": max_goal_cont,
-            "max_emergency_compactions": max_emerg,
-            "repeat_warn_threshold": repeat_warn,
-            "repeat_break_threshold": repeat_break,
-        }
 
     async def _invoke_transport(
         self,
@@ -636,6 +387,7 @@ class AgentLoop:
         eff_max_emerg_comp: int = settings["max_emergency_compactions"]
         eff_repeat_warn: int = settings["repeat_warn_threshold"]
         eff_repeat_break: int = settings["repeat_break_threshold"]
+        eff_max_parallel: int = settings["max_parallel_tools"]
 
         tools_schema = st.registry.schema()
         pending_user: list[dict[str, Any]] = [
@@ -646,10 +398,7 @@ class AgentLoop:
         emergency_compactions = 0
         truncation_continuations = 0
         goal_continuations = 0
-        last_fail_call_key: tuple[str, str] | None = None
-        consec_same_call_fails = 0
-        last_fail_error_sig: tuple[str, str] | None = None
-        consec_same_error_fails = 0
+        guard_state = LoopGuardState()
         completed_normally = False
 
         for loop_idx in range(eff_max_steps):
@@ -876,249 +625,25 @@ class AgentLoop:
                 completed_normally = True
                 break
 
-            # Execute tool calls sequentially through kernel approval + archive.
-            # If cancellation or an exception interrupts mid-batch, append synthetic
-            # cancelled tool results for all remaining tool_call_ids so the canonical
-            # ledger never contains unmatched assistant.tool_calls.
             truncation_continuations = 0
-            tool_metas: list[TurnMeta] = []
-            repeat_breaker_tripped = False
-            breaker_info: tuple[str, int, str] | None = None
-            appended_count = 0
-            in_flight_item_id: str | None = None
-            in_flight_tc: Any = None
+            outcome = await execute_tool_batch(
+                kernel=self.kernel,
+                st=st,
+                turn_id=turn_id,
+                resp=resp,
+                turn_messages=turn_messages,
+                step_cursor=step_cursor,
+                loop_idx=loop_idx,
+                is_truncated=is_truncated,
+                eff_max_parallel=eff_max_parallel,
+                eff_repeat_warn=eff_repeat_warn,
+                eff_repeat_break=eff_repeat_break,
+                guard_state=guard_state,
+            )
 
-            try:
-                for idx, tc in enumerate(resp.tool_calls):
-                    tc_item_id = _uid("itm")
-                    self.kernel._emit(
-                        st.thread_id,
-                        "item.started",
-                        {
-                            "turn_id": turn_id,
-                            "item_id": tc_item_id,
-                            "kind": "tool_call",
-                            "status": "running",
-                            "tool_name": tc.name,
-                            "args": tc.arguments,
-                        },
-                    )
-                    in_flight_item_id = tc_item_id
-                    in_flight_tc = tc
-                    parse_error = getattr(tc, "parse_error", None)
-                    if parse_error:
-                        err_msg = _format_malformed_args_error(tc, truncated=is_truncated)
-                        res_dict: dict[str, Any] = {
-                            "ok": False,
-                            "exit_code": 1,
-                            "error": err_msg,
-                            "output": err_msg,
-                            "parse_error": str(parse_error),
-                        }
-                        item_status = "failed"
-                        cmd_summary = str(getattr(tc, "raw_arguments", None) or "")[:200]
-                    else:
-                        try:
-                            res = await self.kernel._execute_tool(
-                                st, turn_id, tc.name, tc.arguments
-                            )
-                            res_dict = res.to_dict() if hasattr(res, "to_dict") else dict(res)
-                            item_status = "completed"
-                        except RpcError as exc:
-                            is_sec = exc.code in SECURITY_RPC_CODES
-                            prefix = (
-                                "[Security / Permission Blocked]"
-                                if is_sec
-                                else "[Tool Execution Error]"
-                            )
-                            msg = exc.message
-                            res_dict = {
-                                "ok": False,
-                                "exit_code": 126 if is_sec else 1,
-                                "error": msg,
-                                "output": (
-                                    f"{prefix} `{tc.name}` failed: {msg}. "
-                                    "Choose a permitted alternative or explain the issue to "
-                                    "the user."
-                                ),
-                            }
-                            item_status = "failed"
-                        cmd_summary = json.dumps(tc.arguments, ensure_ascii=False)[:200]
-
-                    out_text = str(res_dict.get("output") or res_dict.get("error") or "")
-                    step_num = step_cursor if idx == 0 else (step_cursor + idx)
-                    ok = bool(res_dict.get("ok", res_dict.get("exit_code", 0) == 0))
-                    exit_code = int(res_dict.get("exit_code", 0) or 0)
-                    meta = TurnMeta(
-                        step=step_num,
-                        tool_indices=[idx],
-                        commands=[cmd_summary],
-                        returncodes=[exit_code],
-                        raw_chars=len(out_text) + (len(resp.text) if idx == 0 else 0),
-                        has_error=not ok,
-                        is_edit=bool(res_dict.get("is_edit")),
-                        file_paths=list(res_dict.get("file_paths") or []),
-                        tool_name=tc.name,
-                        ok=ok,
-                    )
-                    tool_metas.append(meta)
-                    self.kernel.archive.archive_step(st.thread_id, meta, out_text)
-                    spill_chars = getattr(
-                        self.kernel, "tool_output_spill_chars", DEFAULT_TOOL_OUTPUT_SPILL_CHARS
-                    )
-                    llm_out_text, spilled = spill_tool_output(
-                        out_text,
-                        thread_id=st.thread_id,
-                        step_num=step_num,
-                        tool_name=tc.name,
-                        max_chars=int(spill_chars),
-                    )
-
-                    if ok:
-                        last_fail_call_key = None
-                        consec_same_call_fails = 0
-                        last_fail_error_sig = None
-                        consec_same_error_fails = 0
-                    else:
-                        call_key = _canonical_tool_call_key(tc)
-                        if call_key == last_fail_call_key:
-                            consec_same_call_fails += 1
-                        else:
-                            last_fail_call_key = call_key
-                            consec_same_call_fails = 1
-
-                        error_sig = _normalize_error_sig(tc.name, out_text)
-                        if error_sig is not None and error_sig == last_fail_error_sig:
-                            consec_same_error_fails += 1
-                        else:
-                            last_fail_error_sig = error_sig
-                            consec_same_error_fails = 1 if error_sig is not None else 0
-
-                        repeat_count = max(consec_same_call_fails, consec_same_error_fails)
-                        if repeat_count >= eff_repeat_break:
-                            repeat_breaker_tripped = True
-                            breaker_info = (tc.name, repeat_count, out_text.strip()[:300])
-                            llm_out_text = (
-                                f"{llm_out_text}\n\n"
-                                f"[Loop Guard: Stopping after {repeat_count} consecutive identical "
-                                f"failures calling '{tc.name}'.]"
-                            )
-                        elif repeat_count >= eff_repeat_warn:
-                            llm_out_text = (
-                                f"{llm_out_text}\n\n"
-                                f"[Loop Guard: You have repeated this failing '{tc.name}' action "
-                                f"{repeat_count} times in a row with the same failure. Stop repeating "
-                                "the same call—inspect the error, try a different approach, or explain "
-                                "the blocker to the user.]"
-                            )
-
-                    if is_truncated and not parse_error and idx == len(resp.tool_calls) - 1:
-                        llm_out_text = (
-                            f"{llm_out_text}\n\n"
-                            "[Note: Previous response hit max_tokens; keep subsequent edits or "
-                            "tool calls compact.]"
-                        )
-
-                    self.kernel._emit(
-                        st.thread_id,
-                        "item.completed",
-                        {
-                            "turn_id": turn_id,
-                            "item_id": tc_item_id,
-                            "kind": "tool_call",
-                            "status": item_status,
-                            "tool_name": tc.name,
-                            "args": tc.arguments,
-                            "result": res_dict,
-                            "archived_step_id": step_num,
-                            "spilled": spilled,
-                        },
-                    )
-                    in_flight_item_id = None
-                    in_flight_tc = None
-                    tool_msg = {
-                        "role": "tool",
-                        "tool_call_id": tc.id or f"call_{idx}",
-                        "name": tc.name,
-                        "content": llm_out_text,
-                    }
-                    st.engine.append_turn(
-                        {
-                            "messages": [*turn_messages, tool_msg] if idx == 0 else [tool_msg],
-                            "raw_output": out_text,
-                        },
-                        meta,
-                    )
-                    turn_messages.append(tool_msg)
-                    appended_count = idx + 1
-            except BaseException as exc:
-                cancel_text = "[Cancelled before execution]"
-                is_cancel = isinstance(exc, asyncio.CancelledError)
-                if in_flight_item_id is not None and in_flight_tc is not None:
-                    try:
-                        self.kernel._emit(
-                            st.thread_id,
-                            "item.completed",
-                            {
-                                "turn_id": turn_id,
-                                "item_id": in_flight_item_id,
-                                "kind": "tool_call",
-                                "status": "cancelled" if is_cancel else "failed",
-                                "tool_name": in_flight_tc.name,
-                                "args": in_flight_tc.arguments,
-                                "result": {
-                                    "ok": False,
-                                    "exit_code": -1,
-                                    "error": cancel_text,
-                                    "output": cancel_text,
-                                },
-                            },
-                        )
-                    except Exception:  # noqa: BLE001
-                        pass
-                for rem_idx in range(appended_count, len(resp.tool_calls)):
-                    rem_tc = resp.tool_calls[rem_idx]
-                    rem_id = rem_tc.id or f"call_{rem_idx}"
-                    cancel_msg = {
-                        "role": "tool",
-                        "tool_call_id": rem_id,
-                        "name": rem_tc.name,
-                        "content": cancel_text,
-                    }
-                    cancel_meta = TurnMeta(
-                        step=step_cursor + rem_idx,
-                        tool_indices=[rem_idx],
-                        commands=[],
-                        returncodes=[-1],
-                        raw_chars=len(cancel_text) + (len(resp.text) if rem_idx == 0 else 0),
-                        has_error=True,
-                        tool_name=rem_tc.name,
-                        ok=False,
-                    )
-                    msgs_to_append = (
-                        [*turn_messages, cancel_msg]
-                        if (appended_count == 0 and rem_idx == 0)
-                        else [cancel_msg]
-                    )
-                    st.engine.append_turn(
-                        {"messages": msgs_to_append, "raw_output": cancel_text},
-                        cancel_meta,
-                    )
-                st.turn_index = max(
-                    st.turn_index,
-                    step_cursor + len(resp.tool_calls) - (1 if loop_idx == 0 else 0),
-                )
-                try:
-                    self.kernel.store.update_thread(
-                        st.thread_id, horizon_step=st.engine.horizon_step
-                    )
-                except Exception:  # noqa: BLE001
-                    pass
-                raise
-
-            step_cursor += len(tool_metas)
+            step_cursor += len(outcome.tool_metas)
             st.turn_index = max(st.turn_index, step_cursor - (1 if loop_idx == 0 else 0))
-            plan = await asyncio.to_thread(st.engine.on_turn, tool_metas[-1])
+            plan = await asyncio.to_thread(st.engine.on_turn, outcome.tool_metas[-1])
             self._emit_fold_if_needed(st, turn_id, plan)
             self._emit_telemetry(
                 st,
@@ -1130,8 +655,8 @@ class AgentLoop:
             )
             last_prompt_tokens = resp.prompt_tokens
 
-            if repeat_breaker_tripped:
-                b_tool, b_count, b_err = breaker_info or (
+            if outcome.repeat_breaker_tripped:
+                b_tool, b_count, b_err = outcome.breaker_info or (
                     "tool",
                     eff_repeat_break,
                     "",
@@ -1234,4 +759,19 @@ class AgentLoop:
         )
 
 
-__all__ = ["AgentLoop", "make_summarize_fn"]
+__all__ = [
+    "DEFAULT_GOAL_MAX_STEPS",
+    "DEFAULT_MAX_EMERGENCY_COMPACTIONS",
+    "DEFAULT_MAX_GOAL_CONTINUATIONS",
+    "DEFAULT_MAX_PARALLEL_TOOLS",
+    "DEFAULT_MAX_STEPS",
+    "DEFAULT_MAX_TOKENS",
+    "DEFAULT_MAX_TRUNCATION_CONTINUATIONS",
+    "DEFAULT_REPEAT_BREAK_THRESHOLD",
+    "DEFAULT_REPEAT_WARN_THRESHOLD",
+    "DEFAULT_TEMPERATURE",
+    "DEFAULT_WRAP_UP_MAX_TOKENS",
+    "AgentLoop",
+    "build_user_message_content",
+    "make_summarize_fn",
+]

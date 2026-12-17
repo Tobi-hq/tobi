@@ -87,6 +87,22 @@ threadMenu.moreActions: 更多操作
 newConv.headerTitle: 新建会话
 newConv.title: 开始新会话
 newConv.subtitle: 选择一个工作区文件夹并发送指令以启动会话。
+newConv.greetEarly1: 早安，今天先攻哪块代码？
+newConv.greetEarly2: 晨光正好，开始新的一天。
+newConv.greetMorning1: 上午好，今天打算折腾点什么？
+newConv.greetMorning2: 早上好，把想法交给我。
+newConv.greetMorning3: 上午好，准备起飞。
+newConv.greetNoon1: 中午好，饭前还是饭后来一轮？
+newConv.greetNoon2: 午间好，有什么我可以接手的？
+newConv.greetAfternoon1: 下午好，继续推进哪个任务？
+newConv.greetAfternoon2: 下午好，需要查 Bug 还是写新功能？
+newConv.greetAfternoon3: 下午好，随时待命。
+newConv.greetEvening1: 晚上好，今晚想完成哪件事？
+newConv.greetEvening2: 晚上好，来收个尾还是开个新坑？
+newConv.greetEvening3: 夜色渐浓，一起写点好代码。
+newConv.greetNight1: 夜深了，还在冲刺吗？
+newConv.greetNight2: 这么晚还没睡，让我来分担点吧。
+newConv.greetNight3: 深夜静音模式已就位，说吧。
 newConv.selectWorkspace: 选择工作区
 newConv.noRecentProjects: 暂无近期项目
 newConv.envLocal: 本地工作区

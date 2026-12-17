@@ -17,6 +17,7 @@ import type {
   ActivityEvent,
   PluginUiViewDescriptor,
   SlotConflict,
+  WidgetPayload,
 } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
 import type { StreamRow } from '../state/stream';
@@ -64,6 +65,8 @@ interface Props {
   onRequestUndo?: (turnId: string) => void;
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;
+  onOpenWidget?: (widget: WidgetPayload) => void;
+  onSendWidgetPrompt?: (text: string) => void;
   highlightedBlockId?: string | null;
   compact?: boolean;
   scrollerRef?: RefObject<HTMLDivElement | null>;
@@ -97,6 +100,8 @@ export const StreamView = memo(function StreamView({
   onRequestUndo,
   onOpenPlanDoc,
   onOpenFile,
+  onOpenWidget,
+  onSendWidgetPrompt,
   highlightedBlockId,
   compact = false,
   scrollerRef,
@@ -357,6 +362,8 @@ export const StreamView = memo(function StreamView({
             onRequestUndo={onRequestUndo}
             onOpenPlanDoc={onOpenPlanDoc}
             onOpenFile={onOpenFile}
+            onOpenWidget={onOpenWidget}
+            onSendWidgetPrompt={onSendWidgetPrompt}
             onOpenMenu={openMessageMenu}
           />
         );

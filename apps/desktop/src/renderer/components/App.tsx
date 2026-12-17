@@ -34,6 +34,8 @@ export function App() {
     statusText,
     restartBackend,
     openPlanDoc,
+    openWidgetDoc,
+    sendWidgetPrompt,
     running,
     desktopCommands,
   } = useAppController();
@@ -301,6 +303,9 @@ export function App() {
         refreshRunningAgents={agents.refreshRunningAgents}
         planDoc={s.planDoc}
         onOpenPlanDoc={openPlanDoc}
+        widgetDoc={s.widgetDoc}
+        onOpenWidget={openWidgetDoc}
+        onSendWidgetPrompt={sendWidgetPrompt}
         openInspectorTab={actions.openInspectorTab}
         prompt={s.prompt}
         setPrompt={s.setPrompt}

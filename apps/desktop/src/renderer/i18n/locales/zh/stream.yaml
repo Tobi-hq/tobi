@@ -18,6 +18,7 @@ stream.forkCurrentDesc: 在当前工作区从此处分叉会话
 stream.forkWorktreeDesc: 新建独立 Git Worktree 目录与分支
 stream.threadReloaded: 会话已使用最新工具集与静态前缀重载（已保留对话历史）。
 stream.turnCancelled: 已停止当前回复。
+stream.turnInterruptedRestart: 后端服务已重启，本轮执行已中断。
 stream.turnFailed: 当前回合执行失败。
 stream.reloadApplyHint: 执行 {hint} 可应用到当前会话。
 stream.details: 详情
@@ -207,3 +208,14 @@ question.askingStatus: "正在询问 {count} 个问题"
 question.waitingForInput: 正在等待用户输入
 question.answeredStatus: "已回答 {count} 个问题"
 question.skippedStatus: 已跳过提问
+
+# ---- widget (9) ----
+widget.badge: 交互组件
+widget.openInInspector: 在右侧工作台打开
+widget.copyHtml: 复制 HTML
+widget.copiedHtml: 已复制
+widget.exportHtml: 导出 .html
+widget.collapse: 收起组件
+widget.expand: 展开组件
+widget.generatingStatus: 正在生成交互视图…
+widget.emptyTitle: 暂未选择交互组件

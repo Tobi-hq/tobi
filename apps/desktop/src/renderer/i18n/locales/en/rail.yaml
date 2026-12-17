@@ -87,6 +87,22 @@ threadMenu.moreActions: More actions
 newConv.headerTitle: New conversation
 newConv.title: Start a new conversation
 newConv.subtitle: Pick a workspace folder and send a prompt to launch a thread.
+newConv.greetEarly1: "Early start — what are we building today?"
+newConv.greetEarly2: "Good morning. Ready when you are."
+newConv.greetMorning1: "Good morning — what's on the workbench?"
+newConv.greetMorning2: "Good morning. What shall we tackle first?"
+newConv.greetMorning3: "Good morning — ready to ship something clean."
+newConv.greetNoon1: "Good afternoon — quick task over lunch?"
+newConv.greetNoon2: "Midday check-in — what can I take off your plate?"
+newConv.greetAfternoon1: "Good afternoon — what are we working on?"
+newConv.greetAfternoon2: "Good afternoon. Debugging or building something new?"
+newConv.greetAfternoon3: "Good afternoon — ready for the next step."
+newConv.greetEvening1: "Good evening — what would you like to wrap up?"
+newConv.greetEvening2: "Good evening. Wrapping up or starting fresh?"
+newConv.greetEvening3: "Good evening — let's build something solid."
+newConv.greetNight1: "Burning the midnight oil?"
+newConv.greetNight2: "Late night session — let me help carry the load."
+newConv.greetNight3: "Quiet hours — what are we solving tonight?"
 newConv.selectWorkspace: Select workspace
 newConv.noRecentProjects: No recent projects yet
 newConv.envLocal: Local workspace

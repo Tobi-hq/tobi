@@ -682,7 +682,12 @@ async def test_mid_batch_cancellation_appends_synthetic_cancelled_tools_and_next
 
     events: list[dict] = []
     kernel.subscribe(st.thread_id, events.append)
-    loop = AgentLoop(kernel=kernel, transport=_ThreeToolsThenResumeTransport(), model="test-model")
+    loop = AgentLoop(
+        kernel=kernel,
+        transport=_ThreeToolsThenResumeTransport(),
+        model="test-model",
+        max_parallel_tools=1,
+    )
     task = asyncio.create_task(loop.run_turn(st, "turn_cancel_1", "Read 3 files", base_step=1))
     await asyncio.wait_for(tool2_started.wait(), timeout=2.0)
     task.cancel()

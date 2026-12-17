@@ -4,7 +4,7 @@
  */
 import { Suspense, lazy, useEffect, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
-import type { ProviderSummary, Thread } from '../../../rpc/protocol';
+import type { ProviderSummary, Thread, WidgetPayload } from '../../../rpc/protocol';
 import { useStreamTerminalLines, type StreamStore } from '../../state/stream';
 import type { InspectorTabRequest } from '../Inspector';
 import type { PlanDocument } from '../inspector/FilesPanes';
@@ -29,6 +29,8 @@ export interface AppInspectorSlotProps {
   refreshToken: number;
   tabRequest: InspectorTabRequest | null;
   planDoc: PlanDocument | null;
+  widgetDoc?: WidgetPayload | null;
+  onSendWidgetPrompt?: (text: string) => void;
 }
 
 /** Defer mounting `Inspector` until first open and isolate terminal-line updates. */
@@ -48,6 +50,8 @@ export function AppInspectorSlot({
   refreshToken,
   tabRequest,
   planDoc,
+  widgetDoc = null,
+  onSendWidgetPrompt,
 }: AppInspectorSlotProps) {
   const [everOpened, setEverOpened] = useState(open);
   useEffect(() => {
@@ -78,6 +82,8 @@ export function AppInspectorSlot({
         refreshToken={refreshToken}
         tabRequest={tabRequest}
         planDoc={planDoc}
+        widgetDoc={widgetDoc}
+        onSendWidgetPrompt={onSendWidgetPrompt}
       />
     </Suspense>
   );

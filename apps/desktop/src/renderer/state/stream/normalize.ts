@@ -16,6 +16,7 @@ import type {
   TelemetryItem,
   ToolCallItem,
   Turn,
+  WidgetItem,
 } from '../../../rpc/protocol';
 import { parseTelemetry } from '../../../rpc/parse.mjs';
 import type { StreamRow, TerminalLine } from './types';
@@ -111,6 +112,33 @@ export function normalizePluginUiItem(raw: Record<string, unknown>): PluginUiIte
   };
 }
 
+export function normalizeWidgetItem(raw: Record<string, unknown>): WidgetItem | null {
+  const w =
+    typeof raw.widget === 'object' && raw.widget !== null
+      ? (raw.widget as Record<string, unknown>)
+      : raw;
+  const widgetId = String(w.widget_id ?? raw.item_id ?? '').trim();
+  const title = String(w.title ?? 'Interactive Widget').trim();
+  const html = typeof w.html === 'string' ? w.html : '';
+  if (!widgetId || !html.trim()) return null;
+  const rawHeight = w.height;
+  const height =
+    typeof rawHeight === 'number' && Number.isFinite(rawHeight) ? rawHeight : null;
+  return {
+    item_id: String(raw.item_id ?? widgetId),
+    turn_id: String(raw.turn_id ?? ''),
+    kind: 'widget',
+    status: (raw.status as WidgetItem['status']) ?? 'completed',
+    widget: {
+      widget_id: widgetId,
+      title,
+      html,
+      summary: typeof w.summary === 'string' && w.summary.trim() ? w.summary : undefined,
+      height,
+    },
+  };
+}
+
 export function normalizeErrorItem(raw: Record<string, unknown>): ErrorItem {
   const errObj =
     typeof raw.error === 'object' && raw.error !== null
@@ -170,6 +198,8 @@ export function toItem(payload: Record<string, unknown>): Item | null {
       }
     case 'plugin_ui':
       return normalizePluginUiItem(raw);
+    case 'widget':
+      return normalizeWidgetItem(raw);
     case 'error':
       return normalizeErrorItem(raw);
     default:
@@ -190,6 +220,8 @@ export function rowForItem(item: Item): StreamRow | null {
       return { type: 'telemetry', item };
     case 'plugin_ui':
       return { type: 'plugin_ui', item };
+    case 'widget':
+      return { type: 'widget', item };
     case 'error':
       return { type: 'error', item };
     default:

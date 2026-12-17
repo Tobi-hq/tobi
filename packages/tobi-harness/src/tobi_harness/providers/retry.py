@@ -1,7 +1,8 @@
-"""HTTP error classification and retry/backoff helpers for native LLM transports.
+"""HTTP error classification, pooled ``httpx`` client, and retry/backoff helpers for LLM transports.
 
-Stdlib-only (``urllib.request``, ``http.client``, ``socket``, ``email.utils``).
-Calls ``urllib.request.urlopen`` dynamically at request time so tests that
+Uses a shared pooled :class:`httpx.Client` (HTTP/2, HTTP/HTTPS/SOCKS proxies,
+and process-wide TLS configuration via ``truststore`` / ``certifi`` / system CA),
+while dynamically checking ``urllib.request.urlopen`` so unit tests that
 monkeypatch ``urllib.request.urlopen`` continue to work seamlessly.
 """
 
@@ -9,15 +10,24 @@ from __future__ import annotations
 
 import email.utils
 import http.client
+import importlib.util
 import json
+import os
 import random
 import socket
+import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any, TypeVar
+
+try:
+    import httpx
+except ImportError:  # pragma: no cover - optional fallback for stripped envs
+    httpx = None  # type: ignore[assignment]
 
 from .. import __version__
 
@@ -44,14 +54,36 @@ _CONTEXT_OVERFLOW_PATTERNS: tuple[str, ...] = (
 
 _RETRYABLE_SERVER_STATUSES = frozenset({500, 502, 503, 504, 520, 522, 524})
 
-_TRANSPORT_EXCEPTIONS = (
+_ORIG_URLOPEN = urllib.request.urlopen
+_H2_AVAILABLE = importlib.util.find_spec("h2") is not None
+
+_TRANSPORT_EXCEPTIONS: tuple[type[BaseException], ...] = (
     urllib.error.HTTPError,
     urllib.error.URLError,
     TimeoutError,
     ConnectionError,
     http.client.HTTPException,
     socket.gaierror,
+    *((httpx.HTTPError,) if httpx is not None else ()),
 )
+
+_PROXY_TLS_ENV_VARS: tuple[str, ...] = (
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+)
+
+_CLIENT_LOCK = threading.Lock()
+_CACHED_CLIENT: Any = None
+_CACHED_CLIENT_KEY: tuple[Any, ...] | None = None
+_TEST_TRANSPORT: Any = None
 
 
 class ProviderError(RuntimeError):
@@ -147,96 +179,78 @@ def _is_context_overflow_text(text: str) -> bool:
     return any(pat in low for pat in _CONTEXT_OVERFLOW_PATTERNS)
 
 
-def classify_http_error(exc: Exception) -> ProviderError:
-    """Classify an HTTP/urllib/socket exception into a structured :class:`ProviderError`."""
-    if isinstance(exc, ProviderError):
-        return exc
+def _classify_http_status(
+    status: int | None,
+    body: str,
+    reason: str,
+    headers: Any,
+) -> ProviderError:
+    """Classify an HTTP error status code + body into a structured :class:`ProviderError`."""
+    retry_after = _parse_retry_after(headers)
+    snippet = body.strip()[:300]
+    detail = snippet or reason
+    msg = f"HTTP {status}: {detail}" if status is not None else f"HTTP error: {detail}"
 
-    if isinstance(exc, urllib.error.HTTPError):
-        status = int(exc.code) if exc.code is not None else None
-        body = _extract_http_error_body(exc)
-        retry_after = _parse_retry_after(getattr(exc, "headers", None))
-        snippet = body.strip()[:300]
-        detail = snippet or str(getattr(exc, "reason", "") or exc)
-        msg = f"HTTP {status}: {detail}" if status is not None else f"HTTP error: {detail}"
-
-        if status == 429:
+    if status == 429:
+        return ProviderError(
+            msg,
+            kind="rate_limit",
+            status_code=status,
+            retryable=True,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    if status == 529:
+        return ProviderError(
+            msg,
+            kind="overloaded",
+            status_code=status,
+            retryable=True,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    if status in _RETRYABLE_SERVER_STATUSES:
+        return ProviderError(
+            msg,
+            kind="server_error",
+            status_code=status,
+            retryable=True,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    if status is not None and 500 <= status < 600:
+        return ProviderError(
+            msg,
+            kind="server_error",
+            status_code=status,
+            retryable=False,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    if status == 408:
+        return ProviderError(
+            msg,
+            kind="timeout",
+            status_code=status,
+            retryable=True,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    if status in (401, 403):
+        return ProviderError(
+            msg,
+            kind="auth",
+            status_code=status,
+            retryable=False,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    if status in (400, 413, 422):
+        combined = f"{reason} {body}"
+        if _is_context_overflow_text(combined):
             return ProviderError(
                 msg,
-                kind="rate_limit",
-                status_code=status,
-                retryable=True,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status == 529:
-            return ProviderError(
-                msg,
-                kind="overloaded",
-                status_code=status,
-                retryable=True,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status in _RETRYABLE_SERVER_STATUSES:
-            return ProviderError(
-                msg,
-                kind="server_error",
-                status_code=status,
-                retryable=True,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status is not None and 500 <= status < 600:
-            return ProviderError(
-                msg,
-                kind="server_error",
-                status_code=status,
-                retryable=False,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status == 408:
-            return ProviderError(
-                msg,
-                kind="timeout",
-                status_code=status,
-                retryable=True,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status in (401, 403):
-            return ProviderError(
-                msg,
-                kind="auth",
-                status_code=status,
-                retryable=False,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status in (400, 413, 422):
-            combined = f"{getattr(exc, 'reason', '') or ''} {body}"
-            if _is_context_overflow_text(combined):
-                return ProviderError(
-                    msg,
-                    kind="context_overflow",
-                    status_code=status,
-                    retryable=False,
-                    retry_after_s=retry_after,
-                    body=body,
-                )
-            return ProviderError(
-                msg,
-                kind="bad_request",
-                status_code=status,
-                retryable=False,
-                retry_after_s=retry_after,
-                body=body,
-            )
-        if status is not None and 400 <= status < 500:
-            return ProviderError(
-                msg,
-                kind="bad_request",
+                kind="context_overflow",
                 status_code=status,
                 retryable=False,
                 retry_after_s=retry_after,
@@ -244,12 +258,65 @@ def classify_http_error(exc: Exception) -> ProviderError:
             )
         return ProviderError(
             msg,
-            kind="unknown",
+            kind="bad_request",
             status_code=status,
             retryable=False,
             retry_after_s=retry_after,
             body=body,
         )
+    if status is not None and 400 <= status < 500:
+        return ProviderError(
+            msg,
+            kind="bad_request",
+            status_code=status,
+            retryable=False,
+            retry_after_s=retry_after,
+            body=body,
+        )
+    return ProviderError(
+        msg,
+        kind="unknown",
+        status_code=status,
+        retryable=False,
+        retry_after_s=retry_after,
+        body=body,
+    )
+
+
+def classify_http_error(exc: Exception) -> ProviderError:
+    """Classify an HTTP/httpx/urllib/socket exception into a structured :class:`ProviderError`."""
+    if isinstance(exc, ProviderError):
+        return exc
+
+    if httpx is not None and isinstance(exc, httpx.HTTPStatusError):
+        resp = exc.response
+        status = int(resp.status_code) if getattr(resp, "status_code", None) is not None else None
+        try:
+            body = resp.text[:16384]
+        except Exception:  # noqa: BLE001
+            body = ""
+        reason = str(getattr(resp, "reason_phrase", "") or "") or str(exc)
+        return _classify_http_status(status, body, reason, getattr(resp, "headers", None))
+
+    if httpx is not None and isinstance(exc, httpx.TimeoutException):
+        return ProviderError(
+            f"Provider request timed out: {exc}",
+            kind="timeout",
+            retryable=True,
+        )
+
+    if httpx is not None and isinstance(exc, httpx.TransportError):
+        return ProviderError(
+            f"Provider network error: {exc}",
+            kind="network",
+            retryable=True,
+        )
+
+    if isinstance(exc, urllib.error.HTTPError):
+        status = int(exc.code) if exc.code is not None else None
+        body = _extract_http_error_body(exc)
+        reason = str(getattr(exc, "reason", "") or exc)
+        return _classify_http_status(status, body, reason, getattr(exc, "headers", None))
 
     if isinstance(exc, TimeoutError):
         return ProviderError(
@@ -496,6 +563,173 @@ def _compute_retry_delay(
     return exp_delay * (0.5 + random.random() * 0.5)
 
 
+def _proxy_tls_env_key() -> tuple[Any, ...]:
+    return (*(os.environ.get(k) for k in _PROXY_TLS_ENV_VARS), id(_TEST_TRANSPORT))
+
+
+def _get_httpx_client() -> Any:
+    """Return a cached pooled :class:`httpx.Client` honoring proxy & TLS env."""
+    from ..tls import configure_tls
+
+    assert httpx is not None
+    tls_strategy = configure_tls()
+    key = (*_proxy_tls_env_key(), tls_strategy)
+    with _CLIENT_LOCK:
+        global _CACHED_CLIENT, _CACHED_CLIENT_KEY
+        if _CACHED_CLIENT is not None and _CACHED_CLIENT_KEY == key:
+            return _CACHED_CLIENT
+        old_client = _CACHED_CLIENT
+        ssl_ctx = ssl.create_default_context()
+        kwargs: dict[str, Any] = {
+            "http2": _H2_AVAILABLE if _TEST_TRANSPORT is None else False,
+            "trust_env": True,
+            "follow_redirects": True,
+            "verify": ssl_ctx,
+            "limits": httpx.Limits(
+                max_connections=64,
+                max_keepalive_connections=20,
+                keepalive_expiry=30.0,
+            ),
+        }
+        if _TEST_TRANSPORT is not None:
+            kwargs["transport"] = _TEST_TRANSPORT
+        client = httpx.Client(**kwargs)
+        _CACHED_CLIENT = client
+        _CACHED_CLIENT_KEY = key
+        if old_client is not None:
+            try:
+                old_client.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return client
+
+
+def set_httpx_transport_for_tests(transport: Any | None) -> None:
+    """Install (or clear) a custom ``httpx`` transport for unit tests."""
+    global _TEST_TRANSPORT
+    with _CLIENT_LOCK:
+        _TEST_TRANSPORT = transport
+        old_client = _CACHED_CLIENT
+        globals()["_CACHED_CLIENT"] = None
+        globals()["_CACHED_CLIENT_KEY"] = None
+        if old_client is not None:
+            try:
+                old_client.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def close_httpx_client() -> None:
+    """Close and clear the cached pooled :class:`httpx.Client`, if open."""
+    with _CLIENT_LOCK:
+        global _CACHED_CLIENT, _CACHED_CLIENT_KEY
+        old_client = _CACHED_CLIENT
+        _CACHED_CLIENT = None
+        _CACHED_CLIENT_KEY = None
+        if old_client is not None:
+            try:
+                old_client.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class _HttpxStreamAdapter:
+    """File/iterator-compatible adapter over an open ``httpx.Client.stream`` response."""
+
+    def __init__(self, cm: Any, resp: Any) -> None:
+        self._cm = cm
+        self._resp = resp
+        self._closed = False
+
+    @property
+    def status(self) -> int:
+        return int(self._resp.status_code)
+
+    @property
+    def status_code(self) -> int:
+        return int(self._resp.status_code)
+
+    @property
+    def headers(self) -> Any:
+        return self._resp.headers
+
+    def read(self) -> bytes:
+        try:
+            return bytes(self._resp.read())
+        finally:
+            self.close()
+
+    def __iter__(self) -> Iterator[bytes]:
+        return self._resp.iter_bytes()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._cm.__exit__(None, None, None)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def __enter__(self) -> _HttpxStreamAdapter:
+        return self
+
+    def __exit__(self, *exc_info: Any) -> bool:
+        if self._closed:
+            return False
+        self._closed = True
+        try:
+            return bool(self._cm.__exit__(*exc_info))
+        except Exception:  # noqa: BLE001
+            return False
+
+
+def open_http_request(req: Any, *, timeout_s: float) -> Any:
+    """Open an HTTP request using pooled ``httpx`` (or monkeypatched ``urllib``)."""
+    from ..tls import configure_tls
+
+    configure_tls()
+    timeout = max(0.01, float(timeout_s))
+    if isinstance(req, urllib.request.Request):
+        has_ua = any(
+            k.lower() == "user-agent" for k in (*req.headers.keys(), *req.unredirected_hdrs.keys())
+        )
+        if not has_ua:
+            req.add_header("User-Agent", DEFAULT_USER_AGENT)
+
+    # Preserve full compatibility for unit tests that monkeypatch urllib.request.urlopen.
+    if (
+        urllib.request.urlopen is not _ORIG_URLOPEN
+        or httpx is None
+        or not isinstance(req, urllib.request.Request)
+    ):
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    method = req.get_method()
+    url = req.full_url
+    headers = {k: str(v) for k, v in req.header_items()}
+    content = req.data
+    client = _get_httpx_client()
+    cm = client.stream(
+        method,
+        url,
+        headers=headers,
+        content=content,
+        timeout=httpx.Timeout(timeout, connect=min(30.0, timeout)),
+    )
+    resp = cm.__enter__()
+    if resp.status_code >= 400:
+        try:
+            resp.read()
+        finally:
+            try:
+                cm.__exit__(None, None, None)
+            except Exception:  # noqa: BLE001
+                pass
+        resp.raise_for_status()
+    return _HttpxStreamAdapter(cm, resp)
+
+
 def urlopen_with_retry(
     make_req: Callable[[], urllib.request.Request],
     *,
@@ -506,24 +740,13 @@ def urlopen_with_retry(
     sleep_fn: Callable[[float], Any] | None = None,
 ) -> Any:
     """Open an HTTP request with exponential backoff + jitter for retryable errors."""
-    from ..tls import configure_tls
-
-    configure_tls()
     timeout = max(0.01, float(timeout_s))
     retries = max(0, int(max_retries))
     do_sleep = sleep_fn if sleep_fn is not None else time.sleep
     for attempt in range(retries + 1):
         try:
-            # Look up urllib.request.urlopen dynamically so monkeypatching works in tests.
             req = make_req()
-            if isinstance(req, urllib.request.Request):
-                has_ua = any(
-                    k.lower() == "user-agent"
-                    for k in (*req.headers.keys(), *req.unredirected_hdrs.keys())
-                )
-                if not has_ua:
-                    req.add_header("User-Agent", DEFAULT_USER_AGENT)
-            return urllib.request.urlopen(req, timeout=timeout)
+            return open_http_request(req, timeout_s=timeout)
         except (ProviderError, *_TRANSPORT_EXCEPTIONS) as exc:
             err = classify_http_error(exc)
             if not err.retryable or attempt >= retries:
@@ -685,9 +908,12 @@ __all__ = [
     "ProviderError",
     "classify_http_error",
     "classify_stream_error",
+    "close_httpx_client",
+    "open_http_request",
     "read_json_with_retry",
     "resolve_timeout_s",
     "retry_kwargs_from_config",
+    "set_httpx_transport_for_tests",
     "stream_with_retry",
     "urlopen_with_retry",
 ]

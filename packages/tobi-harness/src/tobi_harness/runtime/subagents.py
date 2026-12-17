@@ -430,6 +430,7 @@ class SubagentManager:
                     [],
                 ),
                 handler=_h_board_read,
+                concurrency_safe=True,
             ),
         ]
 

@@ -19,6 +19,7 @@ import type {
   SubagentThreadMeta,
   Telemetry,
   TurnAttachment,
+  WidgetPayload,
 } from '../../../rpc/protocol';
 import type { StreamRow, StreamStore } from '../../state/stream';
 import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
@@ -116,6 +117,8 @@ export interface ThreadViewProps {
   onViewPlanInSidebar?: () => void;
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;
+  onOpenWidget?: (widget: WidgetPayload) => void;
+  onSendWidgetPrompt?: (text: string) => void;
   showWindowControls?: boolean;
   isSplitPane?: boolean;
   isFocusedPane?: boolean;

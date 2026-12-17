@@ -8,6 +8,7 @@ import type {
   ActivityEvent,
   PluginUiViewDescriptor,
   SlotConflict,
+  WidgetPayload,
 } from '../../../rpc/protocol';
 import { formatAttachmentToken } from '../InlineComposerEditor';
 import type { PlanDocument } from '../inspector/FilesPanes';
@@ -41,6 +42,8 @@ export const StreamBlockItem = memo(function StreamBlockItem({
   onRequestUndo,
   onOpenPlanDoc,
   onOpenFile,
+  onOpenWidget,
+  onSendWidgetPrompt,
   onOpenMenu,
 }: {
   block: DisplayBlock;
@@ -65,6 +68,8 @@ export const StreamBlockItem = memo(function StreamBlockItem({
   onRequestUndo?: (turnId: string) => void;
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;
+  onOpenWidget?: (widget: WidgetPayload) => void;
+  onSendWidgetPrompt?: (text: string) => void;
   onOpenMenu: (e: React.MouseEvent, fullText: string, promptText: string) => void;
 }) {
   const handlePromptMenu = useCallback(
@@ -182,6 +187,8 @@ export const StreamBlockItem = memo(function StreamBlockItem({
           onPin={onPin}
           onDismissCommandOutput={onDismissCommandOutput}
           onRunCommand={onRunCommand}
+          onOpenWidget={onOpenWidget}
+          onSendWidgetPrompt={onSendWidgetPrompt}
         />
       );
       break;

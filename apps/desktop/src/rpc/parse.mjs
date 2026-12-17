@@ -33,6 +33,7 @@ const ITEM_KINDS = new Set([
   'folded_segment',
   'telemetry',
   'plugin_ui',
+  'widget',
   'approval_request',
   'error',
 ]);

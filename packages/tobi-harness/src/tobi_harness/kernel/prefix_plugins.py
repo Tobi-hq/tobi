@@ -233,6 +233,9 @@ class KernelPrefixPluginsMixin:
                                 ),
                                 handler=_plugin_dispatch,
                                 source="plugin",
+                                concurrency_safe=bool(
+                                    entry.get("concurrency_safe") or entry.get("read_only")
+                                ),
                             )
                         )
         return specs
@@ -510,6 +513,7 @@ class KernelPrefixPluginsMixin:
                     input_schema=schema,
                     handler=_make_handler(),
                     source=f"plugin:{pid}",
+                    concurrency_safe=bool(td.get("concurrency_safe") or td.get("read_only")),
                 )
             )
         return specs
@@ -610,6 +614,8 @@ class KernelPrefixPluginsMixin:
                         input_schema=existing.input_schema,
                         handler=handler,
                         source=existing.source,
+                        concurrency_safe=existing.concurrency_safe,
+                        concurrency_check=existing.concurrency_check,
                     )
                 )
 

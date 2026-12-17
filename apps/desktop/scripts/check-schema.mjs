@@ -410,6 +410,38 @@ check('replay event numeric Unix epoch timestamp normalizes to ISO-8601 string',
   assert.equal(pStr.timestamp, iso);
 });
 
+check('widget item.completed parses with WidgetPayload', () => {
+  const widgetEv = {
+    jsonrpc: '2.0',
+    method: 'thread.event',
+    params: {
+      thread_id: 'thr_w1',
+      seq_id: 9,
+      replay: false,
+      timestamp: '2026-12-17T12:00:00Z',
+      event: 'item.completed',
+      payload: {
+        turn_id: 'turn_w1',
+        item_id: 'itm_wgt_01',
+        kind: 'widget',
+        status: 'completed',
+        widget: {
+          widget_id: 'wgt_01',
+          title: 'KV Cache Simulator',
+          html: '<div>Interactive Widget</div>',
+          summary: 'Simulates KV cache hits',
+          height: 360,
+        },
+      },
+    },
+  };
+  const p = parseThreadEventNotification(widgetEv);
+  const item = extractItem(p.payload);
+  assert.equal(item.kind, 'widget');
+  assert.equal(item.widget.widget_id, 'wgt_01');
+  assert.equal(item.widget.title, 'KV Cache Simulator');
+});
+
 console.log('');
 if (process.exitCode === 1) {
   console.error('✗ SCHEMA CHECK FAILED');

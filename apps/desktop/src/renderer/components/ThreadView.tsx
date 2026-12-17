@@ -130,6 +130,8 @@ export const ThreadView = memo(function ThreadView({
   onViewPlanInSidebar,
   onOpenPlanDoc,
   onOpenFile,
+  onOpenWidget,
+  onSendWidgetPrompt,
   showWindowControls = true,
   isSplitPane = false,
   isFocusedPane = true,
@@ -273,6 +275,8 @@ export const ThreadView = memo(function ThreadView({
         onRequestUndo={onRequestUndo}
         onOpenPlanDoc={onOpenPlanDoc}
         onOpenFile={onOpenFile}
+        onOpenWidget={onOpenWidget}
+        onSendWidgetPrompt={onSendWidgetPrompt}
         onViewPlanInSidebar={onViewPlanInSidebar}
       />
 

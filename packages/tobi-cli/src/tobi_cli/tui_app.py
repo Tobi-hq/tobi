@@ -240,8 +240,13 @@ class TobiTuiApp(TuiCompletionsMixin, TuiCommandsMixin, TuiTurnsMixin, App[int])
         bar.styles.display = "block"
 
     def _refresh_chrome(self) -> None:
-        self.query_one("#header-bar", Static).update(self._header_text())
-        self.query_one("#status-footer", Static).update(self._footer_text())
+        if not self.is_mounted:
+            return
+        try:
+            self.query_one("#header-bar", Static).update(self._header_text())
+            self.query_one("#status-footer", Static).update(self._footer_text())
+        except Exception:  # noqa: BLE001
+            return
 
     async def on_mount(self) -> None:
         if not self.is_headless:

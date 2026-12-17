@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CliPathStatus } from '../../../rpc/client';
 import { useI18n } from '../../i18n';
 import type { PlanDocument } from '../inspector/FilesPanes';
+import type { WidgetPayload } from '../../../rpc/protocol';
 import { resolveSlotEntries } from '../plugins/PluginSlotHost';
 import type { SettingValue } from '../settings/model';
 import { useFeedback } from '../ui';
@@ -346,6 +347,14 @@ export function useAppController() {
     [actions, s.setPlanDoc],
   );
 
+  const openWidgetDoc = useCallback(
+    (widget: WidgetPayload) => {
+      s.setWidgetDoc(widget);
+      actions.openInspectorTab('widget');
+    },
+    [actions, s.setWidgetDoc],
+  );
+
   const running =
     s.shell.activeTurn !== null
       ? s.shell.activeTurn.status === 'running'
@@ -495,6 +504,16 @@ export function useAppController() {
     statusText,
     restartBackend,
     openPlanDoc,
+    openWidgetDoc,
+    sendWidgetPrompt: (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      if (running) {
+        queue.enqueueMessage(clean);
+      } else {
+        void actions.sendTurn(clean);
+      }
+    },
     running,
     desktopCommands,
   };

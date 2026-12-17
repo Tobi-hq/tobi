@@ -20,6 +20,7 @@ import type {
   Thread,
   ThreadSummary,
   TurnAttachment,
+  WidgetPayload,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import type { PaletteScope } from '../CommandPalette';
@@ -111,6 +112,7 @@ export interface SplitThreadPaneProps {
   stopSubagentRun: (runId: string) => Promise<void>;
   refreshRunningAgents: () => void;
   onOpenPlanDoc: (doc: PlanDocument) => void;
+  onOpenWidget: (widget: WidgetPayload) => void;
   refreshRecentThreads: () => Promise<void>;
   refreshExtensions: () => Promise<void>;
   onServerReloadNeeded: () => void;
@@ -167,6 +169,7 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
     stopSubagentRun,
     refreshRunningAgents,
     onOpenPlanDoc,
+    onOpenWidget,
     refreshRecentThreads,
     refreshExtensions,
     onServerReloadNeeded,
@@ -296,6 +299,14 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       onOpenFile={(relPath) => {
         onFocus();
         openInspectorTab('file', undefined, relPath);
+      }}
+      onOpenWidget={(w) => {
+        onFocus();
+        onOpenWidget(w);
+      }}
+      onSendWidgetPrompt={(text) => {
+        onFocus();
+        if (text.trim()) void sp.sendTurn(text.trim());
       }}
       telemetry={sp.telemetry}
       onPin={(id, p) => void sp.onPin(id, p)}

@@ -19,6 +19,7 @@ import type {
   Thread,
   ThreadSummary,
   TurnAttachment,
+  WidgetPayload,
 } from '../../../rpc/protocol';
 import type { StreamShellState, StreamStore } from '../../state/stream';
 import type { PaletteScope } from '../CommandPalette';
@@ -77,6 +78,9 @@ export interface AppMainContentProps {
   refreshRunningAgents: () => void;
   planDoc: PlanDocument | null;
   onOpenPlanDoc: (doc: PlanDocument) => void;
+  widgetDoc: WidgetPayload | null;
+  onOpenWidget: (widget: WidgetPayload) => void;
+  onSendWidgetPrompt: (text: string) => void;
   openInspectorTab: (kind: InspectorTabRequest['kind'], prefill?: string, filePath?: string, autoSubmit?: boolean) => void;
   prompt: string;
   setPrompt: Dispatch<SetStateAction<string>>;

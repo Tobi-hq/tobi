@@ -46,6 +46,7 @@ _COLLECT_DATA = (
     "tobi_cli",
     "textual",
     "rich",
+    "certifi",
 )
 
 _COLLECT_SUBMODULES = (
@@ -55,6 +56,8 @@ _COLLECT_SUBMODULES = (
     "tobi_plugin_sdk",
     "tobi_plugin_plan_mode",
     "tobi_plugin_subagent",
+    "httpx",
+    "httpcore",
 )
 
 _METADATA_DISTS = (
@@ -66,7 +69,15 @@ _METADATA_DISTS = (
     "tobi-plugin-subagent",
 )
 
-_HIDDEN_IMPORTS = ("psutil",)
+_HIDDEN_IMPORTS = (
+    "psutil",
+    "h2",
+    "hpack",
+    "hyperframe",
+    "socksio",
+    "certifi",
+    "truststore",
+)
 
 _REQUIRED_BUNDLED_FILES = (
     "tobi_harness/prompts/base.md",

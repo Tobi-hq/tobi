@@ -12,6 +12,7 @@ import type {
   PendingPlanApproval,
   PluginUiViewDescriptor,
   SlotConflict,
+  WidgetPayload,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import type { StreamRow, StreamStore } from '../../state/stream';
@@ -67,6 +68,8 @@ export interface ThreadStreamPaneProps {
   onRequestUndo?: (turnId: string) => void;
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;
+  onOpenWidget?: (widget: WidgetPayload) => void;
+  onSendWidgetPrompt?: (text: string) => void;
   onViewPlanInSidebar?: () => void;
 }
 
@@ -96,6 +99,8 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
   onRequestUndo,
   onOpenPlanDoc,
   onOpenFile,
+  onOpenWidget,
+  onSendWidgetPrompt,
   onViewPlanInSidebar,
 }: ThreadStreamPaneProps) {
   const { t } = useI18n();
@@ -343,6 +348,8 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
             onRequestUndo={onRequestUndo}
             onOpenPlanDoc={onOpenPlanDoc}
             onOpenFile={onOpenFile}
+            onOpenWidget={onOpenWidget}
+            onSendWidgetPrompt={onSendWidgetPrompt}
             highlightedBlockId={highlightedBlockId}
           />
           {pendingPlanApproval && (

@@ -31,6 +31,10 @@ Tobi's Python packages and packaged Tobi Desktop backend builds bundle or
 directly depend on the following open-source libraries (all compatible with
 Apache License 2.0):
 - Pydantic (https://github.com/pydantic/pydantic), licensed under the MIT License.
+- httpx & httpcore (https://github.com/encode/httpx, https://github.com/encode/httpcore), licensed under the BSD 3-Clause License (HTTP/2 and proxy-aware outbound LLM client).
+- h2 (https://github.com/python-hyper/hyper-h2), licensed under the MIT License (HTTP/2 protocol support for httpx).
+- socksio (https://github.com/sethmlarson/socksio), licensed under the BSD 3-Clause License (SOCKS5 proxy transport for httpx).
+- certifi (https://github.com/certifi/python-certifi), licensed under the Mozilla Public License 2.0 (fallback CA certificate bundle).
 - psutil (https://github.com/giampaolo/psutil), licensed under the BSD 3-Clause License
   (bundled in packaged Tobi Desktop backend builds for process-tree cleanup).
 - Textual (https://github.com/Textualize/textual), licensed under the MIT License

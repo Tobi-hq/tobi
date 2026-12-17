@@ -275,6 +275,11 @@ class KernelThreadsMixin:
             goal_mode = False
         non_interactive = bool(params.get("non_interactive", False))
         toml_cfg = _load_workspace_config(workspace_root)
+        from ..tools.registry import _normalize_intelligent_ui_mode
+
+        intelligent_ui_mode = _normalize_intelligent_ui_mode(
+            params.get("intelligent_ui_mode", toml_cfg.get("ui.intelligent_ui", "auto"))
+        )
         if params.get("llm_auto_approve") is not None:
             llm_auto_approve = bool(params.get("llm_auto_approve"))
         else:
@@ -318,6 +323,7 @@ class KernelThreadsMixin:
             readonly_roots=readonly_roots,
             session_store=self.store,
             marketplace=self.marketplace,
+            intelligent_ui_mode=intelligent_ui_mode,
             **tools_kwargs,
         )
         deferred_catalog = self._populate_registry_with_lazy_tools(
@@ -396,6 +402,7 @@ class KernelThreadsMixin:
             goal_mode=goal_mode,
             llm_auto_approve=llm_auto_approve,
             non_interactive=non_interactive,
+            intelligent_ui_mode=intelligent_ui_mode,
             compaction_overrides=(
                 params.get("compaction") if isinstance(params.get("compaction"), dict) else None
             ),
@@ -526,6 +533,7 @@ class KernelThreadsMixin:
         goal_mode: bool = False,
         llm_auto_approve: bool = False,
         non_interactive: bool = False,
+        intelligent_ui_mode: str | None = None,
         compaction_overrides: dict[str, Any] | None = None,
     ) -> ThreadState:
         """Construct a ThreadState with a fresh (frozen) tool registry and engine.
@@ -538,6 +546,13 @@ class KernelThreadsMixin:
         toml_cfg = _load_workspace_config(workspace_root)
         shell_pref = _resolve_shell_pref(toml_cfg)
         tools_kwargs = _resolve_tools_kwargs(toml_cfg)
+        from ..tools.registry import _normalize_intelligent_ui_mode
+
+        eff_intelligent_ui_mode = _normalize_intelligent_ui_mode(
+            intelligent_ui_mode
+            if intelligent_ui_mode is not None
+            else toml_cfg.get("ui.intelligent_ui", "auto")
+        )
         sandbox = SandboxLauncher(
             workspace_root=workspace_root,
             policy=sandbox_policy,
@@ -569,6 +584,7 @@ class KernelThreadsMixin:
             session_store=self.store,
             marketplace=self.marketplace,
             plan_handler=self,
+            intelligent_ui_mode=eff_intelligent_ui_mode,
             **tools_kwargs,
         )
         # Share the kernel's hook registry so plugin middlewares (registered via

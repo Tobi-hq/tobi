@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
+import os
 import sqlite3
+import sys
 import threading
 import time
 from pathlib import Path
@@ -25,6 +28,40 @@ from .session_schema import (
     _row_to_swarm_message,
     _row_to_thread,
 )
+
+
+def _is_pid_alive(pid: int) -> bool:
+    """Return True if an OS process with ``pid`` is currently running."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        kernel32 = getattr(ctypes, "windll", None)
+        if kernel32 is None:
+            return False
+        k32 = kernel32.kernel32
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        ERROR_ACCESS_DENIED = 5
+        STILL_ACTIVE = 259
+        handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            err = k32.GetLastError()
+            return err == ERROR_ACCESS_DENIED
+        try:
+            exit_code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+    except PermissionError:
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return False
+    return True
 
 
 class SessionStore(AutomationStoreMixin, SessionStoreProto):
@@ -80,6 +117,12 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
         for col_name in ("llm_verdict", "llm_summary", "llm_risk_reason", "llm_model"):
             if col_name not in ap_cols:
                 self._conn.execute(f"ALTER TABLE pending_approvals ADD COLUMN {col_name} TEXT")
+        turn_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(turns)").fetchall()}
+        if "owner_pid" not in turn_cols:
+            self._conn.execute("ALTER TABLE turns ADD COLUMN owner_pid INTEGER")
+        sub_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(subagent_runs)").fetchall()}
+        if "owner_pid" not in sub_cols:
+            self._conn.execute("ALTER TABLE subagent_runs ADD COLUMN owner_pid INTEGER")
         self._conn.commit()
 
     def close(self) -> None:
@@ -321,27 +364,35 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
     # -- turns -------------------------------------------------------------
     def create_turn(self, turn: dict[str, Any]) -> dict[str, Any]:
         now = time.time()
+        status = str(turn.get("status", "running"))
+        owner_pid = (
+            turn.get("owner_pid")
+            if "owner_pid" in turn
+            else (os.getpid() if status in ("running", "in_progress") else None)
+        )
         with self._lock:
             self._conn.execute(
                 """INSERT INTO turns (turn_id, thread_id, status, checkpoint_ref, prompt,
-                    seq_start, seq_end, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                    seq_start, seq_end, owner_pid, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (
                     turn["turn_id"],
                     turn["thread_id"],
-                    turn.get("status", "running"),
+                    status,
                     turn.get("checkpoint_ref"),
                     turn.get("prompt"),
                     turn.get("seq_start", 0),
                     turn.get("seq_end", 0),
+                    owner_pid,
                     now,
                     now,
                 ),
             )
-            self._conn.execute(
-                "UPDATE threads SET active_turn_id=?, updated_at=? WHERE thread_id=?",
-                (turn["turn_id"], now, turn["thread_id"]),
-            )
+            if status in ("running", "in_progress"):
+                self._conn.execute(
+                    "UPDATE threads SET active_turn_id=?, updated_at=? WHERE thread_id=?",
+                    (turn["turn_id"], now, turn["thread_id"]),
+                )
             self._conn.commit()
         return self.get_turn(turn["turn_id"])  # type: ignore[return-value]
 
@@ -620,6 +671,126 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
             "decision": row["decision"],
         }
 
+    def cancel_pending_approvals_for_turn(
+        self, thread_id: str, turn_id: str | None = None, *, client_id: str = "server_cancel"
+    ) -> int:
+        """Resolve any pending approvals belonging to ``turn_id`` (or all in thread)."""
+        now_iso = _iso_now()
+        with self._lock:
+            if turn_id is not None:
+                cur = self._conn.execute(
+                    "UPDATE pending_approvals SET status='resolved', decision='cancelled', "
+                    "resolved_at=?, resolved_by_client_id=? "
+                    "WHERE thread_id=? AND status='pending' AND (turn_id=? OR turn_id IS NULL)",
+                    (now_iso, client_id, thread_id, turn_id),
+                )
+            else:
+                cur = self._conn.execute(
+                    "UPDATE pending_approvals SET status='resolved', decision='cancelled', "
+                    "resolved_at=?, resolved_by_client_id=? "
+                    "WHERE thread_id=? AND status='pending'",
+                    (now_iso, client_id, thread_id),
+                )
+            self._conn.commit()
+            return int(cur.rowcount)
+
+    def reconcile_orphaned_runs(
+        self,
+        *,
+        active_turn_ids: set[str] | None = None,
+        active_subagent_ids: set[str] | None = None,
+        reason: str = "server_restarted",
+    ) -> list[dict[str, Any]]:
+        """Finalize turns and subagent runs whose owning server process is no longer alive.
+
+        Persists a terminal ``turn.cancelled`` event (with ``reason``) when the parent
+        thread still exists so SSE/RPC clients and thread replay immediately reflect the
+        interrupted state rather than spinning forever after a backend restart or crash.
+        """
+        active_turns = active_turn_ids or set()
+        active_subs = active_subagent_ids or set()
+        my_pid = os.getpid()
+        now = time.time()
+
+        def _is_orphaned(owner_pid: Any) -> bool:
+            if owner_pid is None:
+                return True
+            try:
+                pid_val = int(owner_pid)
+            except (TypeError, ValueError):
+                return True
+            if pid_val == my_pid:
+                return True
+            return not _is_pid_alive(pid_val)
+
+        reconciled: list[dict[str, Any]] = []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT turn_id, thread_id, owner_pid FROM turns WHERE status IN ('running', 'in_progress')"
+            ).fetchall()
+            orphaned_turns = [
+                (str(r["turn_id"]), str(r["thread_id"]))
+                for r in rows
+                if str(r["turn_id"]) not in active_turns and _is_orphaned(r["owner_pid"])
+            ]
+            for turn_id, thread_id in orphaned_turns:
+                thread_exists = (
+                    self._conn.execute(
+                        "SELECT 1 FROM threads WHERE thread_id=?", (thread_id,)
+                    ).fetchone()
+                    is not None
+                )
+                seq_end = 0
+                if thread_exists:
+                    seq_end = self.append_event(
+                        thread_id,
+                        "turn.cancelled",
+                        {"turn_id": turn_id, "thread_id": thread_id, "reason": reason},
+                        ts=now,
+                    )
+                self._conn.execute(
+                    "UPDATE turns SET status='cancelled', seq_end=?, updated_at=? WHERE turn_id=?",
+                    (seq_end, now, turn_id),
+                )
+                self._conn.execute(
+                    "UPDATE threads SET active_turn_id=NULL, updated_at=? WHERE thread_id=? AND active_turn_id=?",
+                    (now, thread_id, turn_id),
+                )
+                self.cancel_pending_approvals_for_turn(
+                    thread_id, turn_id, client_id="server_reconcile"
+                )
+                reconciled.append({"thread_id": thread_id, "turn_id": turn_id})
+
+            dangling_rows = self._conn.execute(
+                """
+                SELECT t.thread_id, t.active_turn_id
+                FROM threads t
+                LEFT JOIN turns tr ON t.active_turn_id = tr.turn_id
+                WHERE t.active_turn_id IS NOT NULL
+                  AND (tr.turn_id IS NULL OR tr.status NOT IN ('running', 'in_progress'))
+                """
+            ).fetchall()
+            for dr in dangling_rows:
+                self._conn.execute(
+                    "UPDATE threads SET active_turn_id=NULL, updated_at=? WHERE thread_id=?",
+                    (now, dr["thread_id"]),
+                )
+
+            sub_rows = self._conn.execute(
+                "SELECT run_id, owner_pid FROM subagent_runs WHERE status='running'"
+            ).fetchall()
+            for sr in sub_rows:
+                run_id = str(sr["run_id"])
+                if run_id in active_subs or not _is_orphaned(sr["owner_pid"]):
+                    continue
+                self._conn.execute(
+                    "UPDATE subagent_runs SET status='cancelled', error=?, ended_at=?, updated_at=? "
+                    "WHERE run_id=?",
+                    ("Interrupted because the backend server restarted.", now, now, run_id),
+                )
+            self._conn.commit()
+        return reconciled
+
     # -- subagent runs & swarm message board -------------------------------
     def upsert_subagent_run(self, run: dict[str, Any]) -> None:
         """Persist or update a subagent run record idempotently."""
@@ -639,6 +810,11 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
         turns_count = int(run.get("turns_count") or 1)
         allowed_tools_json = json.dumps(list(run.get("allowed_tools") or []), ensure_ascii=False)
         model = run.get("model")
+        owner_pid = (
+            run.get("owner_pid")
+            if "owner_pid" in run
+            else (os.getpid() if status == "running" else None)
+        )
         started_at = float(run.get("started_at") or now)
         ended_at = run.get("ended_at")
         with self._lock:
@@ -646,9 +822,9 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
                 """INSERT INTO subagent_runs (
                     run_id, parent_thread_id, child_thread_id, name, role, profile, goal,
                     status, workspace_mode, worktree_path, result_text, error,
-                    tool_calls_count, turns_count, allowed_tools_json, model,
+                    tool_calls_count, turns_count, allowed_tools_json, model, owner_pid,
                     started_at, ended_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(run_id) DO UPDATE SET
                     name=excluded.name,
                     role=excluded.role,
@@ -661,6 +837,7 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
                     turns_count=excluded.turns_count,
                     allowed_tools_json=excluded.allowed_tools_json,
                     model=excluded.model,
+                    owner_pid=excluded.owner_pid,
                     ended_at=excluded.ended_at,
                     updated_at=excluded.updated_at""",
                 (
@@ -680,6 +857,7 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
                     turns_count,
                     allowed_tools_json,
                     model,
+                    owner_pid,
                     started_at,
                     ended_at,
                     now,

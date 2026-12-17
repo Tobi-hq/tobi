@@ -23,6 +23,7 @@ export const DEFAULT_VALUES: Record<string, SettingValue> = {
   'ui.font_size': 14,
   'ui.code_font': 'jetbrains-mono',
   'ui.density': 'Standard',
+  'ui.intelligent_ui': 'Auto',
   'app.startup': 'Restore last session',
   'security.default_tier': 'Sandbox Auto',
   'security.confirm_full_access': true,

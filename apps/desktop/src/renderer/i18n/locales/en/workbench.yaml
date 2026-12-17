@@ -1,6 +1,8 @@
 # ---- workbench (54) ----
 workbench.review: Review
 workbench.reviewDesc: Review uncommitted Git diff
+workbench.widget: Interactive UI
+workbench.widgetDesc: Inspect interactive Intelligent UI widgets full-width
 workbench.openFile: Open File
 workbench.openFileDesc: Browse & read workspace files
 workbench.terminal: Terminal

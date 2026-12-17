@@ -194,6 +194,13 @@ def render_item(item: dict[str, Any], out: TextIO, *, already_streamed: bool = F
         if cmd_prev:
             out.write(f"  preview: {cmd_prev}\n")
         out.flush()
+    elif kind == "widget":
+        w = item.get("widget") if isinstance(item.get("widget"), dict) else {}
+        w_title = str(w.get("title") or "Interactive widget")
+        w_summary = str(w.get("summary") or "").strip()
+        suffix = f" — {w_summary}" if w_summary else ""
+        out.write(f"\n[interactive widget] {w_title}{suffix}\n")
+        out.flush()
 
 
 class _SlashCommandCompleter:

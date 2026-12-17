@@ -11,7 +11,12 @@ from typing import Any
 
 from tobi_core.types import ProviderProtocol
 
-from ..tls import configure_tls
+from .retry import open_http_request
+
+try:
+    import httpx
+except ImportError:  # pragma: no cover
+    httpx = None  # type: ignore[assignment]
 
 _MTOK = 1_000_000.0
 _API_KIND_TO_PROTOCOL: dict[str, ProviderProtocol] = {
@@ -464,11 +469,10 @@ def fetch_provider_models(
     api_key: str = "",
     timeout_s: float = 8.0,
 ) -> tuple[list[DiscoveredModel], str | None]:
-    """Fetch available models from a provider endpoint using stdlib ``urllib.request``.
+    """Fetch available models from a provider endpoint via pooled ``httpx`` (or ``urllib`` fallback).
 
     Never raises; returns ``(models, None)`` or ``([], error_message)``.
     """
-    configure_tls()
     urls = _candidate_model_urls(protocol, api_base)
     if not urls:
         return [], "missing api_base"
@@ -489,7 +493,7 @@ def fetch_provider_models(
             req_url = f"{req_url}{sep}key={urllib.parse.quote(api_key)}"
         req = urllib.request.Request(req_url, headers=headers, method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with open_http_request(req, timeout_s=timeout_s) as resp:
                 raw_bytes = resp.read()
             payload = json.loads(raw_bytes.decode("utf-8", errors="replace"))
             models = parse_models_response(protocol, payload)
@@ -498,6 +502,13 @@ def fetch_provider_models(
             last_err = f"HTTP {exc.code}: {exc.reason}"
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last_err = str(exc)
+        except Exception as exc:  # noqa: BLE001
+            if httpx is not None and isinstance(exc, httpx.HTTPStatusError):
+                last_err = f"HTTP {exc.response.status_code}: {exc.response.reason_phrase}"
+            elif httpx is not None and isinstance(exc, httpx.HTTPError):
+                last_err = str(exc)
+            else:
+                raise
     return [], last_err or "unable to fetch models"
 
 

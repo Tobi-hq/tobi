@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import weakref
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -53,6 +54,8 @@ class ServerKernel(
 ):
     """Microkernel coordinating threads, turns, tools, plugins, sandboxes, and RPC dispatch."""
 
+    _live_kernels: weakref.WeakSet[ServerKernel] = weakref.WeakSet()
+
     def __init__(
         self,
         *,
@@ -65,6 +68,27 @@ class ServerKernel(
         workspace_root: str | None = None,
     ) -> None:
         self.store = store or SessionStore()
+        live_turns = {
+            st.active_turn_id
+            for k in list(self._live_kernels)
+            for st in k.threads.values()
+            if st.active_turn_id and st.active_task is not None and not st.active_task.done()
+        }
+        live_subs = {
+            rid
+            for k in list(self._live_kernels)
+            if hasattr(k, "subagent_manager")
+            for rid, rec in getattr(k.subagent_manager, "_runs", {}).items()
+            if getattr(rec, "status", None) == "running"
+            and getattr(rec, "task", None) is not None
+            and not rec.task.done()
+        }
+        if hasattr(self.store, "reconcile_orphaned_runs"):
+            self.store.reconcile_orphaned_runs(
+                active_turn_ids=live_turns,
+                active_subagent_ids=live_subs,
+            )
+        self._live_kernels.add(self)
         self.archive = archive or ArchiveStore()
         self.approval_rules = ApprovalRuleStore()
         self.default_workspace = workspace_root or os.getcwd()
@@ -289,6 +313,33 @@ class ServerKernel(
 
     async def aclose(self) -> None:
         """Gracefully shut down tasks, subagents, schedulers, terminals, sandboxes, and plugins."""
+        for st in list(self.threads.values()):
+            turn_id = st.active_turn_id
+            if st.active_task and not st.active_task.done():
+                st.active_task.cancel()
+                try:
+                    await st.active_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+            if turn_id:
+                tr = self.store.get_turn(turn_id)
+                if tr and tr.get("status") in ("running", "in_progress"):
+                    seq = self._emit(
+                        st.thread_id,
+                        "turn.cancelled",
+                        {
+                            "turn_id": turn_id,
+                            "thread_id": st.thread_id,
+                            "reason": "server_restarted",
+                        },
+                    )
+                    self.store.finish_turn(turn_id, "cancelled", seq)
+                    if hasattr(self.store, "cancel_pending_approvals_for_turn"):
+                        self.store.cancel_pending_approvals_for_turn(
+                            st.thread_id, turn_id, client_id="server_shutdown"
+                        )
+            st.active_turn_id = None
+            st.active_task = None
         for t in list(getattr(self, "_btw_tasks", {}).values()):
             t.cancel()
         if hasattr(self, "task_manager"):

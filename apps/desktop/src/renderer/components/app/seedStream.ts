@@ -71,6 +71,29 @@ export function seedStreamFromAttach(
     (!seeded.activeTurn || seeded.activeTurn.turn_id !== threadSnap.active_turn_id)
   ) {
     seeded.activeTurn = { turn_id: threadSnap.active_turn_id, status: 'running' };
+  } else if (!threadSnap.active_turn_id && seeded.activeTurn?.status === 'running') {
+    const staleTurnId = seeded.activeTurn.turn_id;
+    seeded.activeTurn = { turn_id: staleTurnId, status: 'cancelled' };
+    seeded.turns = seeded.turns.map((t) =>
+      t.turn_id === staleTurnId && t.status === 'running' ? { ...t, status: 'cancelled' } : t,
+    );
+    seeded.rows = seeded.rows.map((r) => {
+      if (r.type === 'assistant' && r.item.status !== 'completed') {
+        return { ...r, item: { ...r.item, status: 'completed' as const } };
+      }
+      if (
+        r.type === 'tool_call' &&
+        r.item.status !== 'completed' &&
+        r.item.status !== 'cancelled' &&
+        r.item.status !== 'failed'
+      ) {
+        return {
+          ...r,
+          item: { ...r.item, status: 'cancelled' as const, ok: r.item.ok ?? false },
+        };
+      }
+      return r;
+    });
   }
   seeded.headSeq = Math.max(seeded.headSeq, headSeq ?? 0);
 

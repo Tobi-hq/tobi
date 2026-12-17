@@ -20,6 +20,7 @@ import type {
   Telemetry,
   Thread,
   ThreadSummary,
+  WidgetPayload,
 } from '../../../rpc/protocol';
 import { createStreamStore, useStreamShell, type StreamState } from '../../state/stream';
 import { loadKeybindings, type KeybindingMap } from '../../state/keybindings';
@@ -103,6 +104,7 @@ export function useAppShellState() {
   const [runningBackgroundCount, setRunningBackgroundCount] = useState(0);
   const [runningSubagents, setRunningSubagents] = useState<SubagentRunRecord[]>([]);
   const [planDoc, setPlanDoc] = useState<PlanDocument | null>(null);
+  const [widgetDoc, setWidgetDoc] = useState<WidgetPayload | null>(null);
   const lastAutoOpenedPlanIdRef = useRef<string | null>(null);
   const [restartingServer, setRestartingServer] = useState(false);
   const [prompt, setPrompt] = useState('');
@@ -230,6 +232,7 @@ export function useAppShellState() {
     runningBackgroundCount, setRunningBackgroundCount,
     runningSubagents, setRunningSubagents,
     planDoc, setPlanDoc, lastAutoOpenedPlanIdRef,
+    widgetDoc, setWidgetDoc,
     restartingServer, setRestartingServer,
     prompt, setPrompt,
     vimMode, setVimMode,

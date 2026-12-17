@@ -5,83 +5,12 @@
  *   - Clicking RESET swaps 'o' and 'i' -> "Tibo" (press again to toggle back)
  *   - Clicking "Tibo" navigates straight to the ChatGPT subscription plugin page
  */
-import { memo, useId, useState } from 'react';
+import { memo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { TobiLogoMark, Tooltip, cx } from './ui';
 
 export interface TobiLogoEasterEggProps {
   onOpenTiboPlugin?: () => void;
-}
-
-function ResetButtonSvg() {
-  const uid = useId().replace(/:/g, '');
-  const chassisGrad = `tobi-reset-chassis-${uid}`;
-  const capGrad = `tobi-reset-cap-${uid}`;
-  return (
-    <svg
-      width={36}
-      height={36}
-      viewBox="0 0 40 40"
-      fill="none"
-      aria-hidden="true"
-      className="block select-none"
-    >
-      <defs>
-        <linearGradient id={chassisGrad} x1="0" y1="0" x2="0" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#4b515e" />
-          <stop offset="100%" stopColor="#262932" />
-        </linearGradient>
-        <linearGradient id={capGrad} x1="20" y1="5" x2="20" y2="33" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ff6b6b" />
-          <stop offset="55%" stopColor="#e03131" />
-          <stop offset="100%" stopColor="#a61e1e" />
-        </linearGradient>
-      </defs>
-      {/* Brushed metallic square housing */}
-      <rect x="2" y="2" width="36" height="36" rx="9" fill={`url(#${chassisGrad})`} />
-      <rect
-        x="2.5"
-        y="2.5"
-        width="35"
-        height="35"
-        rx="8.5"
-        stroke="rgba(255,255,255,0.16)"
-      />
-      {/* Recessed plunger well */}
-      <rect x="5" y="6" width="30" height="29" rx="7" fill="#181a20" />
-      {/* Tactile crimson keycap */}
-      <rect x="6" y="5" width="28" height="27" rx="6" fill={`url(#${capGrad})`} />
-      <rect
-        x="6.75"
-        y="5.75"
-        width="26.5"
-        height="25.5"
-        rx="5.25"
-        stroke="rgba(255,255,255,0.34)"
-        strokeWidth="1"
-      />
-      {/* Specular top rim */}
-      <path
-        d="M10 8.5H30"
-        stroke="rgba(255,255,255,0.48)"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-      />
-      {/* Stamped RESET legend */}
-      <text
-        x="20"
-        y="21.2"
-        textAnchor="middle"
-        fill="#fff5f5"
-        fontSize="7.4"
-        fontWeight="800"
-        letterSpacing="0.55"
-        fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif"
-      >
-        RESET
-      </text>
-    </svg>
-  );
 }
 
 /** Interactive logo mark hiding the Tobi -> RESET -> Tibo discovery sequence. */
@@ -137,20 +66,33 @@ export const TobiLogoEasterEgg = memo(function TobiLogoEasterEgg({
 
   return (
     <div className="inline-flex items-center justify-center">
-      <button
-        type="button"
-        onClick={handleTileClick}
-        aria-label={showReset ? t('newConv.tiboResetButton') : 'Tobi'}
-        className={cx(
-          'flex h-12 w-12 shrink-0 select-none items-center justify-center rounded-lg border shadow-composer transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-          showReset
-            ? 'tobi-egg-reset-flip border-red-900/40 bg-surface-container-highest cursor-pointer hover:brightness-105 active:scale-95'
-            : 'border-hairline bg-surface-container-low text-on-surface cursor-default active:scale-95',
-        )}
-      >
-        {showReset ? (
-          <ResetButtonSvg />
-        ) : (
+      {showReset ? (
+        <div className="tobi-egg-reset-flip tobi-reset-bezel inline-flex shrink-0 items-center rounded-xl border border-hairline p-1">
+          <button
+            type="button"
+            onClick={handleTileClick}
+            aria-label={t('newConv.tiboResetButton')}
+            className="tobi-reset-cap inline-flex h-10 shrink-0 cursor-pointer select-none items-center justify-center gap-2 rounded-lg border border-red-900/40 px-4 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
+          >
+            <span
+              aria-hidden="true"
+              className={cx(
+                'h-2 w-2 rounded-full transition-colors duration-200',
+                isTibo
+                  ? 'bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]'
+                  : 'bg-red-100/85 shadow-[0_0_4px_rgba(255,255,255,0.6)]',
+              )}
+            />
+            <span className="font-code text-label-md font-bold tracking-widest">RESET</span>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={handleTileClick}
+          aria-label="Tobi"
+          className="flex h-12 w-12 shrink-0 select-none items-center justify-center rounded-lg border border-hairline bg-surface-container-low text-on-surface shadow-composer transition-transform duration-100 cursor-default active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        >
           <span
             key={`mark-${clicks}`}
             className={cx(
@@ -160,8 +102,8 @@ export const TobiLogoEasterEgg = memo(function TobiLogoEasterEgg({
           >
             <TobiLogoMark size={28} />
           </span>
-        )}
-      </button>
+        </button>
+      )}
 
       <div
         aria-hidden={!showLetters}

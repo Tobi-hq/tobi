@@ -272,6 +272,28 @@ Emitted after every `llm/after-response` hook (including compaction summarizatio
 - `cost.pricing_source` MUST truthfully report `"user_override" | "gateway_live" | "remote_cache" | "bundled" | "estimated_ratio"`. When `pricing_source == "estimated_ratio"`, `turn_cost_usd`, `session_cost_usd`, and `cache_saved_usd` MUST be `null` (never fabricated dollar amounts).
 - `cost.billing_mode` reports `"pay_as_you_go" | "subscription" | "self_hosted"`, and `cost.long_context_cliff` is omitted or `null` when the model has no tiered long-context threshold.
 
+### 5.3 `WidgetItem` (Intelligent UI)
+
+Emitted by `render_widget(title, html, summary?, height?)` when `ui.intelligent_ui != "off"`:
+
+```json
+{
+  "item_id": "itm_wgt_01",
+  "turn_id": "turn_08",
+  "kind": "widget",
+  "status": "completed",
+  "widget": {
+    "widget_id": "wgt_01",
+    "title": "KV Cache Simulator",
+    "html": "<div>...</div>",
+    "summary": "Interactive simulator for cache hit rate vs context budget.",
+    "height": 360
+  }
+}
+```
+
+- `Tobi Desktop` renders `WidgetItem` inside an offline-only `<iframe sandbox="allow-scripts">` (`default-src 'none'; connect-src 'none'`) with `--tobi-*` Design Tokens and `window.tobi.sendPrompt(text)` bridge support. CLI/TUI fall back cleanly to `[interactive widget] <title> — <summary>`.
+
 ---
 
 ## 6. Workspace, Archive & Checkpoint RPCs

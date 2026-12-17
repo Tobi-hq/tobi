@@ -18,6 +18,7 @@ stream.forkCurrentDesc: Branch this conversation in place
 stream.forkWorktreeDesc: Create isolated worktree directory & branch
 stream.threadReloaded: Thread reloaded with fresh tools and static prefix (history preserved).
 stream.turnCancelled: Turn cancelled.
+stream.turnInterruptedRestart: Turn interrupted because the backend server restarted.
 stream.turnFailed: Turn failed.
 stream.reloadApplyHint: Run {hint} to apply to current thread.
 stream.details: Details
@@ -207,3 +208,14 @@ question.askingStatus: "Asking {count} questions"
 question.waitingForInput: Waiting for your input
 question.answeredStatus: "Answered {count} questions"
 question.skippedStatus: Skipped question prompt
+
+# ---- widget (9) ----
+widget.badge: Interactive
+widget.openInInspector: Open in Inspector
+widget.copyHtml: Copy HTML
+widget.copiedHtml: Copied
+widget.exportHtml: Export .html
+widget.collapse: Collapse widget
+widget.expand: Expand widget
+widget.generatingStatus: Generating interactive widget…
+widget.emptyTitle: No interactive widget selected

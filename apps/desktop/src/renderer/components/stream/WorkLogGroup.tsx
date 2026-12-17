@@ -29,8 +29,9 @@ function summarizeLivePreview(steps: WorkStep[]): string {
   for (let i = steps.length - 1; i >= 0; i -= 1) {
     const s = steps[i];
     if (s.kind === 'tools') {
+      const runningCalls = s.calls.filter((c) => isToolCallRunning(c));
       const active =
-        [...s.calls].reverse().find((c) => isToolCallRunning(c)) ??
+        runningCalls[runningCalls.length - 1] ??
         s.calls[s.calls.length - 1];
       if (!active) continue;
       const args = active.arguments ?? {};
@@ -41,7 +42,8 @@ function summarizeLivePreview(steps: WorkStep[]): string {
         (typeof args.pattern === 'string' && args.pattern) ||
         '';
       const clean = detail.replace(/\s+/g, ' ').trim();
-      return clean ? `${active.tool_name}: ${clean}` : active.tool_name;
+      const base = clean ? `${active.tool_name}: ${clean}` : active.tool_name;
+      return runningCalls.length > 1 ? `[×${runningCalls.length}] ${base}` : base;
     }
     const line = s.text.replace(/\s+/g, ' ').trim();
     if (line) return line;
@@ -183,6 +185,27 @@ export const WorkLogGroup = memo(function WorkLogGroup({
         <span>{skipped ? t('question.skippedStatus') : t('question.answeredStatus', { count: qCount })}</span>
       </div>
     );
+  }
+
+  const isOnlyRenderWidget =
+    narrationCount === 0 &&
+    allCalls.length > 0 &&
+    allCalls.every((c) => c.tool_name === 'render_widget');
+
+  if (isOnlyRenderWidget) {
+    const lastCall = allCalls[allCalls.length - 1];
+    const stillRunning = running || (lastCall ? isToolCallRunning(lastCall) : false);
+    if (stillRunning) {
+      return (
+        <div className="py-1 font-body text-body-sm text-on-surface-variant">
+          <span>{t('widget.generatingStatus')}</span>
+        </div>
+      );
+    }
+    const failed = lastCall ? lastCall.ok === false || isToolCallFailed(lastCall) : false;
+    if (!failed) {
+      return null;
+    }
   }
 
   return (

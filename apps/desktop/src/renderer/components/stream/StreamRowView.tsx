@@ -4,6 +4,7 @@
  */
 import { memo, useEffect, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
+import type { WidgetPayload } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import type { StreamRow } from '../../state/stream';
 import { CommandResultCard } from '../CommandResultCard';
@@ -12,6 +13,7 @@ import { DeclarativeUiRenderer } from '../plugins/DeclarativeUiRenderer';
 import { SandboxedWebview } from '../plugins/SandboxedWebview';
 import { Icon } from '../ui';
 import { AssistantMessage } from './AssistantMessage';
+import { IntelligentWidgetCard } from './IntelligentWidgetCard';
 
 /** Renders a selectable error banner with a one-click copy action. */
 function ErrorRowBanner({
@@ -76,6 +78,8 @@ export const StreamRowView = memo(function StreamRowView({
   onPin,
   onDismissCommandOutput,
   onRunCommand,
+  onOpenWidget,
+  onSendWidgetPrompt,
 }: {
   row: StreamRow;
   client: TobiRpcClient;
@@ -83,6 +87,8 @@ export const StreamRowView = memo(function StreamRowView({
   onPin: (segmentId: string, pinned: boolean) => void;
   onDismissCommandOutput?: (id: string) => void;
   onRunCommand?: (rawCmd: string) => void;
+  onOpenWidget?: (widget: WidgetPayload) => void;
+  onSendWidgetPrompt?: (text: string) => void;
 }) {
   const { t } = useI18n();
   switch (row.type) {
@@ -128,6 +134,15 @@ export const StreamRowView = memo(function StreamRowView({
             />
           )}
         </div>
+      );
+
+    case 'widget':
+      return (
+        <IntelligentWidgetCard
+          widget={row.item.widget}
+          onOpenInInspector={onOpenWidget}
+          onSendWidgetPrompt={onSendWidgetPrompt}
+        />
       );
 
     case 'approval':

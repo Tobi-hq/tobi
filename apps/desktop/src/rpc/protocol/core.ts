@@ -31,6 +31,7 @@ export type ItemKind =
   | 'folded_segment'
   | 'telemetry'
   | 'plugin_ui'
+  | 'widget'
   | 'approval_request'
   | 'error';
 
@@ -206,6 +207,22 @@ export interface PluginUiItem {
   tree?: PluginUiTree;
 }
 
+export interface WidgetPayload {
+  widget_id: string;
+  title: string;
+  html: string;
+  summary?: string;
+  height?: number | null;
+}
+
+export interface WidgetItem {
+  item_id: string;
+  turn_id: string;
+  kind: 'widget';
+  status: ItemStatus;
+  widget: WidgetPayload;
+}
+
 /** Discriminated union of every renderable Item payload. */
 export type Item =
   | AssistantMessageItem
@@ -213,6 +230,7 @@ export type Item =
   | FoldedSegmentItem
   | TelemetryItem
   | PluginUiItem
+  | WidgetItem
   | ApprovalRequestItem
   | ErrorItem;
 

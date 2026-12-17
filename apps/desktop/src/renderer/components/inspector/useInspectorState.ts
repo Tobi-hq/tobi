@@ -181,6 +181,10 @@ export function useInspectorState({
       openFileInExplorer(PLAN_DOC_PATH);
       return;
     }
+    if (tabRequest.kind === 'widget') {
+      openOrFocusTool('widget', { allowMultiple: false });
+      return;
+    }
     if (tabRequest.kind === 'files' || tabRequest.kind === 'file') {
       if (tabRequest.filePath) openFileInExplorer(tabRequest.filePath);
       else openOrFocusTool('files', { allowMultiple: false });

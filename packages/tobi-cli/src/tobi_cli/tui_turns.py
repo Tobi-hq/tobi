@@ -517,6 +517,14 @@ class TuiTurnsMixin:
                 await self._append_widget(chip)
             elif kind == "telemetry":
                 self._last_telemetry = payload
+            elif kind == "widget":
+                w = payload.get("widget") if isinstance(payload.get("widget"), dict) else {}
+                w_title = str(w.get("title") or "Interactive widget")
+                w_summary = str(w.get("summary") or "").strip()
+                suffix = f" — {w_summary}" if w_summary else ""
+                await self._append_widget(
+                    Static(f"[cyan][widget][/cyan] {w_title}{suffix}", classes="cmd-output")
+                )
             elif kind == "error":
                 err = payload.get("error")
                 msg = err.get("message") if isinstance(err, dict) else str(payload)

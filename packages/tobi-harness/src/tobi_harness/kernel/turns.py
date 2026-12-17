@@ -303,6 +303,10 @@ class KernelTurnsMixin:
     async def _rpc_turn_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
         turn_id = params.get("turn_id") or st.active_turn_id
+        if not turn_id:
+            row = self.store.get_thread(st.thread_id)
+            if row:
+                turn_id = row.get("active_turn_id")
         if st.active_task and not st.active_task.done():
             st.active_task.cancel()
             try:
@@ -328,6 +332,10 @@ class KernelTurnsMixin:
         st.plan_goal = ""
         if turn_id:
             self.store.finish_turn(turn_id, "cancelled")
+            if hasattr(self.store, "cancel_pending_approvals_for_turn"):
+                self.store.cancel_pending_approvals_for_turn(
+                    st.thread_id, turn_id, client_id="turn_cancel"
+                )
         st.active_turn_id = None
         st.active_task = None
         seq = self._emit(
@@ -848,7 +856,11 @@ class KernelTurnsMixin:
         self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
 
     async def _execute_tool(
-        self, st: ThreadState, turn_id: str, name: str, args: dict[str, Any]
+        self,
+        st: ThreadState,
+        turn_id: str,
+        name: str,
+        args: dict[str, Any],
     ) -> Any:
         if getattr(st, "plan_mode", False):
             plan_ok, plan_reason = self._plan_mode_allows_tool(name, args)
@@ -1664,6 +1676,81 @@ class KernelTurnsMixin:
                 },
             )
         return {"accepted": accepted, "question_id": question_id, "cancelled": cancelled}
+
+    # =====================================================================
+    # Intelligent UI inline widget emission (render_widget tool)
+    # =====================================================================
+    async def _render_widget(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        title: str,
+        html: str,
+        summary: str = "",
+        height: int | None = None,
+    ) -> dict[str, Any]:
+        st = thread if thread is not None else self._require_thread(thread_id)
+        clean_title = str(title or "").strip()[:120]
+        if not clean_title:
+            return {"ok": False, "error": "widget title is required"}
+        clean_html = str(html or "").strip()
+        if not clean_html:
+            return {"ok": False, "error": "widget html is required"}
+        if len(clean_html.encode("utf-8")) > 256 * 1024:
+            return {"ok": False, "error": "widget html exceeds 256 KiB limit"}
+
+        clean_summary = str(summary or "").strip()[:400]
+        norm_height: int | None = None
+        if height is not None and not isinstance(height, bool):
+            try:
+                norm_height = max(120, min(900, int(height)))
+            except (TypeError, ValueError):
+                norm_height = None
+
+        import re
+
+        has_external = bool(
+            re.search(
+                r"<(?:script|link|img)\b[^>]*\b(?:src|href)\s*=\s*['\"]https?://",
+                clean_html,
+                re.IGNORECASE,
+            )
+        )
+        item_id = _uid("itm_wgt")
+        widget_id = _uid("wgt")
+        widget_payload: dict[str, Any] = {
+            "widget_id": widget_id,
+            "title": clean_title,
+            "html": clean_html,
+            "summary": clean_summary,
+            "height": norm_height,
+        }
+        self._emit(
+            st.thread_id,
+            "item.completed",
+            {
+                "turn_id": turn_id,
+                "item_id": item_id,
+                "kind": "widget",
+                "status": "completed",
+                "widget": widget_payload,
+            },
+        )
+        res: dict[str, Any] = {
+            "ok": True,
+            "rendered": True,
+            "widget_id": widget_id,
+            "item_id": item_id,
+            "title": clean_title,
+        }
+        if has_external:
+            res["warning"] = (
+                "External HTTP(S) script/stylesheet/image URLs are blocked by Tobi's offline "
+                "sandbox CSP (default-src 'none'; connect-src 'none'). Use inline CSS/SVG/JS only."
+            )
+        return res
 
     # =====================================================================
     # Builders

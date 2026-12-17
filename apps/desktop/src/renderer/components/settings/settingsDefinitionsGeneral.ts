@@ -66,6 +66,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     applies: 'immediate',
     control: { type: 'segmented', options: ['Compact', 'Standard', 'Relaxed'] },
   },
+  {
+    key: 'ui.intelligent_ui',
+    category: 'general',
+    section: 'Appearance',
+    label: 'Intelligent UI',
+    hint: 'Allow the model to render offline interactive diagrams, calculators, and visual widgets inline.',
+    applies: 'newThread',
+    control: { type: 'segmented', options: ['Auto', 'On request', 'Off'] },
+    keywords: ['intelligent ui', 'generative ui', 'widget', 'visual', 'interactive'],
+  },
 
   // ---- General › Startup & Security ----------------------------------------
   {

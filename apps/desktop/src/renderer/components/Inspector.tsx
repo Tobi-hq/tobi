@@ -6,16 +6,18 @@
  * Pure JSON-RPC client: never accesses local fs, git, or sockets directly.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProviderSummary } from '../../rpc/protocol';
+import type { ProviderSummary, WidgetPayload } from '../../rpc/protocol';
 import type { TobiRpcClient } from '../../rpc/client';
+import { useI18n } from '../i18n';
 import { DeclarativeUiRenderer } from './plugins/DeclarativeUiRenderer';
 import { entryLayer } from './plugins/PluginSlotHost';
 import { SandboxedWebview } from './plugins/SandboxedWebview';
+import { IntelligentWidgetCard } from './stream/IntelligentWidgetCard';
 import { SideQuestionPane } from './SideQuestionPane';
 import { TasksPane } from './TasksPane';
 import { TerminalPane } from './TerminalPane';
 import { SwarmBoardPane } from './panes/SwarmBoardPane';
-import { ResizeOverlay, ScrollArea, cx, usePanelResize } from './ui';
+import { EmptyState, ResizeOverlay, ScrollArea, cx, usePanelResize } from './ui';
 import {
   FileViewerPane,
   FilesExplorerPane,
@@ -51,6 +53,8 @@ interface Props {
   refreshToken?: number;
   tabRequest?: InspectorTabRequest | null;
   planDoc?: PlanDocument | null;
+  widgetDoc?: WidgetPayload | null;
+  onSendWidgetPrompt?: (text: string) => void;
 }
 
 /** Resizable right-hand Inspector workbench panel. */
@@ -72,7 +76,10 @@ export const Inspector = memo(function Inspector({
   refreshToken,
   tabRequest,
   planDoc = null,
+  widgetDoc = null,
+  onSendWidgetPrompt,
 }: Props) {
+  const { t } = useI18n();
   const shellRef = useRef<HTMLDivElement>(null);
   const {
     width,
@@ -250,6 +257,21 @@ export const Inspector = memo(function Inspector({
               threadId={threadId}
               onOpenFile={state.openFileInExplorer}
             />
+          </div>
+        )}
+
+        {activeTab?.kind === 'widget' && (
+          <div key={activeTab.id} className="tobi-view-in flex min-h-0 flex-1 flex-col">
+            {widgetDoc ? (
+              <IntelligentWidgetCard
+                key={widgetDoc.widget_id}
+                widget={widgetDoc}
+                mode="inspector"
+                onSendWidgetPrompt={onSendWidgetPrompt}
+              />
+            ) : (
+              <EmptyState icon="auto_awesome" title={t('widget.emptyTitle')} />
+            )}
           </div>
         )}
 

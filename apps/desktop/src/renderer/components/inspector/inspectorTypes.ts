@@ -15,6 +15,7 @@ export type TabKind =
   | 'swarm'
   | 'tasks'
   | 'plugins'
+  | 'widget'
   | 'plugin_view';
 
 export interface WorkbenchTab {
@@ -44,6 +45,7 @@ export interface InspectorTabRequest {
     | 'file'
     | 'files'
     | 'plan'
+    | 'widget'
     | 'next_tab'
     | 'prev_tab';
   prefill?: string;
@@ -59,6 +61,7 @@ export const TOOL_CATALOG: {
   icon: string;
 }[] = [
   { kind: 'review', titleKey: 'workbench.review', descKey: 'workbench.reviewDesc', icon: 'difference' },
+  { kind: 'widget', titleKey: 'workbench.widget', descKey: 'workbench.widgetDesc', icon: 'auto_awesome' },
   { kind: 'files', titleKey: 'workbench.openFile', descKey: 'workbench.openFileDesc', icon: 'description' },
   { kind: 'terminal', titleKey: 'workbench.terminal', descKey: 'workbench.terminalDesc', icon: 'terminal' },
   { kind: 'browser', titleKey: 'workbench.browser', descKey: 'workbench.browserDesc', icon: 'language' },

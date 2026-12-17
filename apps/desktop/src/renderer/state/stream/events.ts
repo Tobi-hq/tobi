@@ -241,6 +241,7 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
             ? 'cancelled'
             : 'failed';
       const turnId = String(p.turn_id ?? '');
+      const reason = typeof p.reason === 'string' ? p.reason : '';
       state.activeTurn = { turn_id: turnId, status: outcome };
       state.turns = upsertTurn(state.turns, {
         turn_id: turnId,
@@ -250,10 +251,19 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
       settleInFlightItems(ctx, turnId, outcome);
       if (outcome !== 'completed') {
         ensureRows(ctx);
+        const interruptedByRestart = outcome === 'cancelled' && reason === 'server_restarted';
         state.rows.push({
           type: 'notice',
-          text: outcome === 'cancelled' ? 'Turn cancelled.' : 'Turn failed.',
-          noticeKey: outcome === 'cancelled' ? 'stream.turnCancelled' : 'stream.turnFailed',
+          text: interruptedByRestart
+            ? 'Turn interrupted because the backend server restarted.'
+            : outcome === 'cancelled'
+              ? 'Turn cancelled.'
+              : 'Turn failed.',
+          noticeKey: interruptedByRestart
+            ? 'stream.turnInterruptedRestart'
+            : outcome === 'cancelled'
+              ? 'stream.turnCancelled'
+              : 'stream.turnFailed',
           level: 'warn',
         });
       }

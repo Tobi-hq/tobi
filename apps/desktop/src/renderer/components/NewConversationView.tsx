@@ -2,7 +2,7 @@
  * NewConversationView — centred empty state with project selector (+ Open folder…),
  * environment/sandbox selectors, and floating Composer with model/tier controls.
  */
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type {
   ActivityEvent,
   CommandDescriptor,
@@ -17,6 +17,7 @@ import type {
 import type { TobiRpcClient } from '../../rpc/client';
 import { useI18n } from '../i18n';
 import { Composer, type AgentMode, type ExecEnv, type SecurityTier } from './Composer';
+import { pickNewConvGreetingKey } from './newConvGreeting';
 import { EnvSelectorMenu, SandboxBackendMenu } from './panes/EnvironmentSelectorMenus';
 import { WorkspaceSelectorMenu } from './panes/WorkspaceSelectorMenu';
 import { TobiLogoEasterEgg } from './TobiLogoEasterEgg';
@@ -128,6 +129,7 @@ export const NewConversationView = memo(function NewConversationView({
   onPluginNotify,
 }: Props) {
   const { t } = useI18n();
+  const greetingKey = useMemo(() => pickNewConvGreetingKey(), []);
   const [prompt, setPrompt] = useState('');
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [envMenuOpen, setEnvMenuOpen] = useState(false);
@@ -144,111 +146,113 @@ export const NewConversationView = memo(function NewConversationView({
         <div className="flex flex-col items-center gap-2 text-center">
           <TobiLogoEasterEgg onOpenTiboPlugin={onOpenTiboPlugin} />
           <h2 className="font-headline text-headline-lg text-on-surface">
-            {t('newConv.title')}
+            {t(greetingKey)}
           </h2>
           <p className="font-body text-body-md text-on-surface-variant">
             {t('newConv.subtitle')}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <WorkspaceSelectorMenu
-            activeWorkspaceRoot={activeWorkspaceRoot}
-            workspaces={workspaces}
-            open={projectMenuOpen}
-            onToggle={() => {
-              setEnvMenuOpen(false);
-              setBackendMenuOpen(false);
-              setProjectMenuOpen((v) => !v);
-            }}
-            onClose={() => setProjectMenuOpen(false)}
-            onWorkspaceChange={onWorkspaceChange}
-            onOpenFolder={onOpenFolder}
-          />
+        <div className="flex w-full flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-start gap-2 px-1">
+            <WorkspaceSelectorMenu
+              activeWorkspaceRoot={activeWorkspaceRoot}
+              workspaces={workspaces}
+              open={projectMenuOpen}
+              onToggle={() => {
+                setEnvMenuOpen(false);
+                setBackendMenuOpen(false);
+                setProjectMenuOpen((v) => !v);
+              }}
+              onClose={() => setProjectMenuOpen(false)}
+              onWorkspaceChange={onWorkspaceChange}
+              onOpenFolder={onOpenFolder}
+            />
 
-          <EnvSelectorMenu
-            env={env}
-            remoteEndpoint={remoteEndpoint}
-            sandboxBackends={sandboxBackends}
-            open={envMenuOpen}
-            onToggle={() => {
-              setProjectMenuOpen(false);
-              setBackendMenuOpen(false);
-              setEnvMenuOpen((v) => !v);
-            }}
-            onClose={() => setEnvMenuOpen(false)}
-            onEnvChange={onEnvChange}
-            onSandboxBackendChange={onSandboxBackendChange}
-            onOpenRemoteDialog={onOpenRemoteDialog}
-          />
-
-          {sandboxBackends.length > 0 && onSandboxBackendChange && (
-            <SandboxBackendMenu
+            <EnvSelectorMenu
+              env={env}
+              remoteEndpoint={remoteEndpoint}
               sandboxBackends={sandboxBackends}
-              sandboxBackend={sandboxBackend}
-              tier={tier}
-              open={backendMenuOpen}
+              open={envMenuOpen}
               onToggle={() => {
                 setProjectMenuOpen(false);
-                setEnvMenuOpen(false);
-                setBackendMenuOpen((v) => !v);
+                setBackendMenuOpen(false);
+                setEnvMenuOpen((v) => !v);
               }}
-              onClose={() => setBackendMenuOpen(false)}
+              onClose={() => setEnvMenuOpen(false)}
+              onEnvChange={onEnvChange}
               onSandboxBackendChange={onSandboxBackendChange}
+              onOpenRemoteDialog={onOpenRemoteDialog}
             />
-          )}
-        </div>
 
-        <div className="w-full">
-          <Composer
-            value={prompt}
-            onChange={setPrompt}
-            onSend={(atts, promptText) => {
-              const text = promptText ?? prompt;
-              if (!text.trim() && (!atts || atts.length === 0)) return;
-              setPrompt('');
-              onSend(text, atts);
-            }}
-            rows={3}
-            focusTrigger={focusTrigger}
-            tier={tier}
-            onTierChange={onTierChange}
-            llmAutoApprove={llmAutoApprove}
-            onToggleLlmAutoApprove={onToggleLlmAutoApprove}
-            approverModelLabel={approverModelLabel}
-            env={env}
-            onEnvChange={onEnvChange}
-            onConfigureRemote={onOpenRemoteDialog}
-            model={model}
-            provider={provider}
-            providers={providers}
-            onSelectModel={onSelectModel}
-            reasoningEffort={reasoningEffort}
-            onSelectReasoningEffort={onSelectReasoningEffort}
-            telemetry={telemetry}
-            onAttach={onAttach}
-            onOpenPlugins={onOpenPlugins}
-            onOpenCommands={onOpenCommands}
-            onOpenTelemetry={onOpenTelemetry}
-            telemetryOpen={telemetryOpen}
-            onCloseTelemetry={onCloseTelemetry}
-            disabled={busy}
-            error={error}
-            vimMode={vimMode}
-            sendShortcut={sendShortcut}
-            commands={commands}
-            hasActiveThread={false}
-            onRunSlashCommand={onRunSlashCommand}
-            sandboxBackends={sandboxBackends}
-            agentMode={agentMode}
-            onAgentModeChange={onAgentModeChange}
-            client={client}
-            workspaceRoot={activeWorkspaceRoot}
-            slotEntries={slotEntries}
-            slotConflicts={slotConflicts}
-            activity={activity}
-            onPluginNotify={onPluginNotify}
-          />
+            {sandboxBackends.length > 0 && onSandboxBackendChange && (
+              <SandboxBackendMenu
+                sandboxBackends={sandboxBackends}
+                sandboxBackend={sandboxBackend}
+                tier={tier}
+                open={backendMenuOpen}
+                onToggle={() => {
+                  setProjectMenuOpen(false);
+                  setEnvMenuOpen(false);
+                  setBackendMenuOpen((v) => !v);
+                }}
+                onClose={() => setBackendMenuOpen(false)}
+                onSandboxBackendChange={onSandboxBackendChange}
+              />
+            )}
+          </div>
+
+          <div className="w-full">
+            <Composer
+              value={prompt}
+              onChange={setPrompt}
+              onSend={(atts, promptText) => {
+                const text = promptText ?? prompt;
+                if (!text.trim() && (!atts || atts.length === 0)) return;
+                setPrompt('');
+                onSend(text, atts);
+              }}
+              rows={3}
+              focusTrigger={focusTrigger}
+              tier={tier}
+              onTierChange={onTierChange}
+              llmAutoApprove={llmAutoApprove}
+              onToggleLlmAutoApprove={onToggleLlmAutoApprove}
+              approverModelLabel={approverModelLabel}
+              env={env}
+              onEnvChange={onEnvChange}
+              onConfigureRemote={onOpenRemoteDialog}
+              model={model}
+              provider={provider}
+              providers={providers}
+              onSelectModel={onSelectModel}
+              reasoningEffort={reasoningEffort}
+              onSelectReasoningEffort={onSelectReasoningEffort}
+              telemetry={telemetry}
+              onAttach={onAttach}
+              onOpenPlugins={onOpenPlugins}
+              onOpenCommands={onOpenCommands}
+              onOpenTelemetry={onOpenTelemetry}
+              telemetryOpen={telemetryOpen}
+              onCloseTelemetry={onCloseTelemetry}
+              disabled={busy}
+              error={error}
+              vimMode={vimMode}
+              sendShortcut={sendShortcut}
+              commands={commands}
+              hasActiveThread={false}
+              onRunSlashCommand={onRunSlashCommand}
+              sandboxBackends={sandboxBackends}
+              agentMode={agentMode}
+              onAgentModeChange={onAgentModeChange}
+              client={client}
+              workspaceRoot={activeWorkspaceRoot}
+              slotEntries={slotEntries}
+              slotConflicts={slotConflicts}
+              activity={activity}
+              onPluginNotify={onPluginNotify}
+            />
+          </div>
         </div>
       </div>
     </ScrollArea>

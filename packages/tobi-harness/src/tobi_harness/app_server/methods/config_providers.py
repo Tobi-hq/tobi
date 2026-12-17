@@ -51,6 +51,7 @@ class ConfigProviderMethodsMixin:
             "mcp",
             "plugins",
             "append_system_prompt",
+            "ui.intelligent_ui",
         }
         return {"key": key, "value": value, "requires_new_thread": requires_new_thread}
 

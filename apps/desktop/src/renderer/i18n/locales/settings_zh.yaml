@@ -18,6 +18,10 @@ settings:
   ui.density:
     label: 界面紧凑度
     section: 外观
+  ui.intelligent_ui:
+    label: 智能交互界面
+    hint: 允许模型在对话中按需渲染纯离线交互式图表、计算器与可视化小组件
+    section: 外观
   app.startup:
     label: 启动时行为
     section: 启动与安全
@@ -199,6 +203,7 @@ options:
   30 days: 30 天
   90 days: 90 天
   Auto: 自动
+  On request: 仅在要求时
   Custom: 自定义
   None: 无限制
   Daily: 每日

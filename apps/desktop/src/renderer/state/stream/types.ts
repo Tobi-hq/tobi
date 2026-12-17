@@ -21,6 +21,7 @@ import type {
   Turn,
   TurnAttachment,
   TurnStatus,
+  WidgetItem,
 } from '../../../rpc/protocol';
 
 export type StreamRow =
@@ -40,6 +41,7 @@ export type StreamRow =
   | { type: 'folded'; item: FoldedSegmentItem }
   | { type: 'telemetry'; item: TelemetryItem }
   | { type: 'plugin_ui'; item: PluginUiItem }
+  | { type: 'widget'; item: WidgetItem }
   | { type: 'error'; item: ErrorItem }
   | { type: 'approval'; approval: PendingApproval }
   | { type: 'command_output'; command: string; text: string; data?: CommandExecuteResult; id: string }
@@ -47,7 +49,11 @@ export type StreamRow =
       type: 'notice';
       text: string;
       level: 'info' | 'warn';
-      noticeKey?: 'stream.threadReloaded' | 'stream.turnCancelled' | 'stream.turnFailed';
+      noticeKey?:
+        | 'stream.threadReloaded'
+        | 'stream.turnCancelled'
+        | 'stream.turnFailed'
+        | 'stream.turnInterruptedRestart';
     };
 
 export interface StreamState {

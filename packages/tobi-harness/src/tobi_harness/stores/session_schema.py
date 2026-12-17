@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS turns (
     prompt TEXT,
     seq_start INTEGER DEFAULT 0,
     seq_end INTEGER DEFAULT 0,
+    owner_pid INTEGER,
     created_at REAL,
     updated_at REAL
 );
@@ -166,6 +167,7 @@ CREATE TABLE IF NOT EXISTS subagent_runs (
     turns_count INTEGER NOT NULL DEFAULT 1,
     allowed_tools_json TEXT NOT NULL DEFAULT '[]',
     model TEXT,
+    owner_pid INTEGER,
     started_at REAL NOT NULL,
     ended_at REAL,
     updated_at REAL NOT NULL

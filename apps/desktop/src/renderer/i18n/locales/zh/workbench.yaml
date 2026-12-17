@@ -1,6 +1,8 @@
 # ---- workbench (54) ----
 workbench.review: 审查
 workbench.reviewDesc: 查看未提交的 Git 变更
+workbench.widget: 交互视图
+workbench.widgetDesc: 在右侧宽屏查看与操作交互式组件
 workbench.openFile: 打开文件
 workbench.openFileDesc: 浏览并在标签页中查看代码文件
 workbench.terminal: 终端

@@ -8,6 +8,7 @@ so the KV-prefix invariant survives mid-thread MCP/plugin installs.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import hashlib
 import inspect
@@ -112,6 +113,9 @@ def _load_tools_config(workspace_root: str) -> dict[str, Any]:
 _CURRENT_TOOL_CTX: contextvars.ContextVar[tuple[Any, Any]] = contextvars.ContextVar(
     "_CURRENT_TOOL_CTX", default=(None, None)
 )
+_OFFLOAD_SYNC_TOOLS: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_OFFLOAD_SYNC_TOOLS", default=False
+)
 
 
 @dataclass
@@ -125,6 +129,8 @@ class ToolSpec:
     source: str = "core"
     lazy: bool = False
     eager: bool = False
+    concurrency_safe: bool = False
+    concurrency_check: Callable[[dict[str, Any]], bool] | None = None
 
     def schema(self) -> dict[str, Any]:
         """Return the wire-format tool schema sent to LLM providers."""
@@ -149,6 +155,20 @@ def canonical_json(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
+def _normalize_intelligent_ui_mode(raw: Any) -> str:
+    """Normalize ``ui.intelligent_ui`` into ``auto`` | ``on_request`` | ``off``."""
+    if raw is False:
+        return "off"
+    if raw is None or raw is True:
+        return "auto"
+    val = str(raw).strip().lower().replace("-", "_").replace(" ", "_")
+    if val in ("off", "false", "disabled", "none", "simple"):
+        return "off"
+    if val in ("on_request", "manual", "explicit", "ask"):
+        return "on_request"
+    return "auto"
+
+
 class ToolRegistry(ToolRegistryProto):
     """Per-thread tool registry. Build, then ``freeze()`` before Turn 1."""
 
@@ -170,6 +190,7 @@ class ToolRegistry(ToolRegistryProto):
         read_max_lines: int | None = None,
         max_read_bytes: int | None = None,
         shell_timeout_s: float | None = None,
+        intelligent_ui_mode: str = "auto",
     ) -> None:
         self.workspace_root = str(workspace_root)
         self.archive_store = archive_store
@@ -200,6 +221,7 @@ class ToolRegistry(ToolRegistryProto):
         self.subagent_manager = subagent_manager
         self.thread_id = thread_id or ""
         self.allow_subagent_tool = allow_subagent_tool
+        self.intelligent_ui_mode = _normalize_intelligent_ui_mode(intelligent_ui_mode)
         self.additional_roots = [str(r) for r in (additional_roots or ()) if str(r or "").strip()]
         self.readonly_roots = [str(r) for r in (readonly_roots or ()) if str(r or "").strip()]
         from ..runtime.lazy_context import curated_readonly_context_roots
@@ -235,6 +257,7 @@ class ToolRegistry(ToolRegistryProto):
                     ["path"],
                 ),
                 handler=self._h_read_file,
+                concurrency_safe=True,
             )
         )
         self.register(
@@ -268,6 +291,7 @@ class ToolRegistry(ToolRegistryProto):
                     ["pattern"],
                 ),
                 handler=self._h_grep,
+                concurrency_safe=True,
             )
         )
         self.register(
@@ -279,6 +303,7 @@ class ToolRegistry(ToolRegistryProto):
                     ["pattern"],
                 ),
                 handler=self._h_glob,
+                concurrency_safe=True,
             )
         )
         self.register(
@@ -295,6 +320,7 @@ class ToolRegistry(ToolRegistryProto):
                     ["step_ids"],
                 ),
                 handler=self._h_archive,
+                concurrency_safe=True,
             )
         )
         self.register(
@@ -320,6 +346,7 @@ class ToolRegistry(ToolRegistryProto):
                     ["thread_id"],
                 ),
                 handler=self._h_read_conversation,
+                concurrency_safe=True,
             )
         )
         from ..prompts import load_prompt
@@ -339,6 +366,9 @@ class ToolRegistry(ToolRegistryProto):
                     ["action"],
                 ),
                 handler=self._h_memory,
+                concurrency_check=lambda a: (
+                    str((a or {}).get("action") or "").strip().lower() in ("list", "read")
+                ),
             )
         )
         self.register(
@@ -384,6 +414,9 @@ class ToolRegistry(ToolRegistryProto):
                     ["action"],
                 ),
                 handler=self._h_task,
+                concurrency_check=lambda a: (
+                    str((a or {}).get("action") or "").strip().lower() in ("list", "status", "logs")
+                ),
             )
         )
         if self.allow_subagent_tool:
@@ -440,6 +473,10 @@ class ToolRegistry(ToolRegistryProto):
                         ["action"],
                     ),
                     handler=self._h_subagent,
+                    concurrency_check=lambda a: (
+                        str((a or {}).get("action") or "").strip().lower()
+                        in ("spawn", "models", "list", "status", "board_read")
+                    ),
                 )
             )
         if self.marketplace is not None:
@@ -462,6 +499,7 @@ class ToolRegistry(ToolRegistryProto):
                         ["queries"],
                     ),
                     handler=self._h_search_marketplace,
+                    concurrency_safe=True,
                 )
             )
         self.register(
@@ -604,6 +642,51 @@ class ToolRegistry(ToolRegistryProto):
                 handler=self._h_ask_user_question,
             )
         )
+        if self.intelligent_ui_mode != "off":
+            widget_desc = (
+                "Render an offline, self-contained interactive HTML/SVG/JS widget inline in the "
+                "conversation ONLY when the user explicitly requests an interactive visual, "
+                "diagram, chart, or widget. Read the intelligent-ui skill's SKILL.md first for "
+                "Tobi theme CSS variables and layout rules."
+                if self.intelligent_ui_mode == "on_request"
+                else (
+                    "Render an offline, self-contained interactive HTML/SVG/JS widget inline in "
+                    "the conversation (diagrams, charts, calculators, simulators, visual "
+                    "explainers). Always read the intelligent-ui skill's SKILL.md first for "
+                    "Tobi theme CSS variables and layout rules."
+                )
+            )
+            self.register(
+                ToolSpec(
+                    name="render_widget",
+                    description=widget_desc,
+                    input_schema=_obj_schema(
+                        {
+                            "title": {
+                                "type": "string",
+                                "description": "Short descriptive title for the interactive widget card.",
+                            },
+                            "html": {
+                                "type": "string",
+                                "description": (
+                                    "Self-contained offline HTML/SVG/CSS/JS snippet using "
+                                    "var(--tobi-*) theme CSS variables and optional window.tobi.sendPrompt(text)."
+                                ),
+                            },
+                            "summary": {
+                                "type": "string",
+                                "description": "Concise plain-text summary shown in CLI/TUI fallbacks.",
+                            },
+                            "height": {
+                                "type": "integer",
+                                "description": "Optional initial height hint in pixels (120-900).",
+                            },
+                        },
+                        ["title", "html"],
+                    ),
+                    handler=self._h_render_widget,
+                )
+            )
 
     def register(self, spec: ToolSpec) -> None:
         """Register a tool before the registry is frozen; raises ``TOOLSET_FROZEN`` after."""
@@ -636,8 +719,19 @@ class ToolRegistry(ToolRegistryProto):
                         ["tool_name"],
                     ),
                     handler=self._h_call_deferred_tool,
+                    concurrency_check=self._is_deferred_tool_concurrency_safe,
                 )
             )
+
+    def _is_deferred_tool_concurrency_safe(self, args: dict[str, Any] | None) -> bool:
+        tname = str((args or {}).get("tool_name") or "").strip()
+        spec = self._deferred_tools.get(tname)
+        if spec is None:
+            return False
+        if spec.concurrency_check is not None:
+            sub_args = (args or {}).get("arguments")
+            return bool(spec.concurrency_check(sub_args if isinstance(sub_args, dict) else {}))
+        return bool(spec.concurrency_safe)
 
     # -- freeze / digest ---------------------------------------------------
     def freeze(self) -> str:
@@ -669,6 +763,15 @@ class ToolRegistry(ToolRegistryProto):
         """Return the sorted names of all directly registered tools."""
         return sorted(self._tools)
 
+    def is_concurrency_safe(self, name: str, args: dict[str, Any] | None = None) -> bool:
+        """Return True if invoking ``name`` with ``args`` is safe to overlap in parallel."""
+        spec = self._tools.get(name)
+        if spec is None:
+            return False
+        if spec.concurrency_check is not None:
+            return bool(spec.concurrency_check(args if isinstance(args, dict) else {}))
+        return bool(spec.concurrency_safe)
+
     # -- dispatch ----------------------------------------------------------
     async def dispatch(
         self,
@@ -678,6 +781,7 @@ class ToolRegistry(ToolRegistryProto):
         thread: Any = None,
         turn: Any = None,
         run_hooks: bool = True,
+        offload_sync: bool | None = None,
     ) -> core.ToolResult:
         """Execute a registered tool by name through pre-execute hooks and error normalization."""
         if name not in self._tools:
@@ -700,9 +804,19 @@ class ToolRegistry(ToolRegistryProto):
                     tool_name=name,
                 )
         spec = self._tools[name]
+        should_offload = _OFFLOAD_SYNC_TOOLS.get() if offload_sync is None else bool(offload_sync)
         token = _CURRENT_TOOL_CTX.set((thread, turn))
         try:
-            res = spec.handler(**(args or {}))
+            call_args = args or {}
+            is_async_handler = inspect.iscoroutinefunction(spec.handler) or (
+                not inspect.isfunction(spec.handler)
+                and not inspect.ismethod(spec.handler)
+                and inspect.iscoroutinefunction(type(spec.handler).__call__)
+            )
+            if should_offload and not is_async_handler:
+                res = await asyncio.to_thread(spec.handler, **call_args)
+            else:
+                res = spec.handler(**call_args)
             if inspect.isawaitable(res):
                 res = await res
         except TypeError as exc:
@@ -1518,6 +1632,38 @@ class ToolRegistry(ToolRegistryProto):
                 ensure_ascii=False,
             ),
             tool_name="ask_user_question",
+        )
+
+    async def _h_render_widget(
+        self,
+        title: str,
+        html: str,
+        summary: str = "",
+        height: int | None = None,
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_render_widget"):
+            out = await self.plan_handler._render_widget(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                title=str(title or ""),
+                html=str(html or ""),
+                summary=str(summary or ""),
+                height=height,
+            )
+            ok = bool(out.get("ok", False))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                error=out.get("error"),
+                tool_name="render_widget",
+            )
+        return core.ToolResult(
+            ok=False,
+            error="widget renderer unavailable in this runtime",
+            exit_code=1,
+            tool_name="render_widget",
         )
 
 

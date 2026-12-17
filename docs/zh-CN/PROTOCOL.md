@@ -272,6 +272,28 @@
 - `cost.pricing_source` 必须如实报告 `"user_override" | "gateway_live" | "remote_cache" | "bundled" | "estimated_ratio"`。当 `pricing_source == "estimated_ratio"` 时，`turn_cost_usd`、`session_cost_usd` 和 `cache_saved_usd` 必须为 `null`（绝不伪造美元金额）。
 - `cost.billing_mode` 报告 `"pay_as_you_go" | "subscription" | "self_hosted"`；当模型没有阶梯长上下文阈值时，省略 `cost.long_context_cliff` 或将其设为 `null`。
 
+### 5.3 `WidgetItem`（智能交互界面）
+
+当 `ui.intelligent_ui != "off"` 且模型调用 `render_widget(title, html, summary?, height?)` 时发出：
+
+```json
+{
+  "item_id": "itm_wgt_01",
+  "turn_id": "turn_08",
+  "kind": "widget",
+  "status": "completed",
+  "widget": {
+    "widget_id": "wgt_01",
+    "title": "KV Cache 命中率模拟器",
+    "html": "<div>...</div>",
+    "summary": "交互式演示不同上下文预算下的缓存命中变化。",
+    "height": 360
+  }
+}
+```
+
+- `Tobi Desktop` 在严格离线的 `<iframe sandbox="allow-scripts">`（`default-src 'none'; connect-src 'none'`）中渲染 `WidgetItem`，自动注入 `--tobi-*` 设计令牌并支持 `window.tobi.sendPrompt(text)` 回传消息；CLI/TUI 则平滑降级打印 `[interactive widget] <title> — <summary>`。
+
 ---
 
 ## 6. 工作区、归档与检查点 RPC
