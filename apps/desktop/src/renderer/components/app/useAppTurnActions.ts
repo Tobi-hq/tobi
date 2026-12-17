@@ -40,7 +40,7 @@ export interface UseAppTurnActionsParams {
   setThread: Dispatch<SetStateAction<Thread | null>>;
   view: NavView;
   setView: Dispatch<SetStateAction<NavView>>;
-  prompt: string;
+  getPrompt: () => string;
   setPrompt: Dispatch<SetStateAction<string>>;
   tier: SecurityTier;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
@@ -95,7 +95,7 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
     client,
     thread,
     setThread,
-    prompt,
+    getPrompt,
     setPrompt,
     tier,
     setTier,
@@ -119,7 +119,7 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
 
   const sendTurn = useCallback(
     async (raw?: string, attachments?: TurnAttachment[]) => {
-      const text = (raw ?? prompt).trim();
+      const text = (raw ?? getPrompt()).trim();
       const hasAtts = Boolean(attachments && attachments.length > 0);
       if (!thread || (!text && !hasAtts)) return;
       if (text.startsWith('/')) {
@@ -152,7 +152,7 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
         setComposerError(`turn.start failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     },
-    [client, prompt, runSlashCommand, setComposerError, setPrompt, setStream, thread],
+    [client, getPrompt, runSlashCommand, setComposerError, setPrompt, setStream, thread],
   );
 
   const cancelTurn = useCallback(async () => {

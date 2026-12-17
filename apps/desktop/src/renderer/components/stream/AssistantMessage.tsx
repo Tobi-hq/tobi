@@ -342,7 +342,12 @@ export const AssistantMessage = memo(function AssistantMessage({
       )}
 
       {showActions && !isActivelyRevealing && (bodyText.trim() || parsed.marker) && (
-        <div className="tobi-actions-fade relative flex items-center gap-gutter-xs pt-gutter-2xs transition-opacity group-hover:opacity-100">
+        <div
+          className={cx(
+            'tobi-actions-fade relative flex items-center gap-gutter-xs pt-gutter-2xs transition-opacity group-hover:opacity-100',
+            forkOpen && 'z-20',
+          )}
+        >
           <Tooltip label={t('stream.copyResponse')}>
             <button
               type="button"

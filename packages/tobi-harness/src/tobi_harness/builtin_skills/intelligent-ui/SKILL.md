@@ -61,3 +61,4 @@ Inside scripts, Tobi exposes `window.tobi`:
 - **No duplicate title header**: Tobi already renders the widget `title` above the frame. Start directly with the interactive diagram/controls.
 - **Responsive width**: Fit smoothly inside `100%` width without horizontal scrollbars (`box-sizing: border-box`, flexible CSS grid, `max-width: 100%` on `<svg>`/`<canvas>`).
 - **Compact & crisp**: Prefer `padding: 12px`–`16px`, clean 8px/12px radii, tabular numerals (`font-variant-numeric: tabular-nums`) on live numbers, and short `summary` text so CLI/TUI fallbacks stay readable.
+- **Keep markup concise**: Keep the self-contained HTML/CSS/JS compact (typically under ~250–350 lines) so it renders quickly and avoids hitting output token limits.

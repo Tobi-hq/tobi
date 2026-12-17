@@ -108,4 +108,39 @@ describe('WorkLogGroup', () => {
     );
     expect(screen.getByRole('button', { name: /Execution process/i })).toBeInTheDocument();
   });
+
+  it('deduplicates identical stdout and stderr error text on failed tool cards', async () => {
+    const user = userEvent.setup();
+    const { client } = createMockClient();
+    const dupErr =
+      "Error: Tool call 'render_widget' was NOT executed because the model response was truncated at max_tokens.";
+    renderWithI18n(
+      <WorkLogGroup
+        running={false}
+        client={client}
+        threadId="thr_1"
+        steps={[
+          {
+            kind: 'tools',
+            id: 's1',
+            calls: [
+              {
+                ...tc('w_err', 'render_widget', 'failed', { title: 'Interactive UI' }, false),
+                stdout: dupErr,
+                stderr: dupErr,
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    const groupToggle = screen.getByRole('button', { name: /Execution process/i });
+    await user.click(groupToggle);
+
+    const rowToggle = screen.getByRole('button', { name: /render_widget/i });
+    await user.click(rowToggle);
+
+    expect(screen.getAllByText(/was NOT executed because the model response was truncated/)).toHaveLength(1);
+  });
 });

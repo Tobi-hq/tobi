@@ -884,6 +884,55 @@ async def test_agent_loop_respects_model_max_output_tokens_when_unset(kernel, wo
     assert reqs[0].max_tokens == 2048
 
 
+def test_resolve_agent_settings_max_output_tokens_policy(monkeypatch):
+    from tobi_harness import providers as prov_mod
+    from tobi_harness.runtime.agent_loop_helpers import resolve_agent_settings
+
+    # 1. Explicit user override (65536) is honored directly.
+    monkeypatch.setattr(
+        prov_mod,
+        "resolve_model_limits",
+        lambda *a, **kw: {
+            "max_output_tokens": 65536,
+            "user_override_limits": {"max_output_tokens": 65536},
+        },
+    )
+    assert resolve_agent_settings(None, model="custom-model")["max_tokens"] == 65536
+
+    # 2. Provider-synced large limit (384000) is reused directly without hidden capping.
+    monkeypatch.setattr(
+        prov_mod,
+        "resolve_model_limits",
+        lambda *a, **kw: {
+            "max_output_tokens": 384000,
+            "user_override_limits": None,
+        },
+    )
+    assert resolve_agent_settings(None, model="large-synced-model")["max_tokens"] == 384000
+
+    # 3. Synced smaller limit (4096) passes through untouched.
+    monkeypatch.setattr(
+        prov_mod,
+        "resolve_model_limits",
+        lambda *a, **kw: {
+            "max_output_tokens": 4096,
+            "user_override_limits": None,
+        },
+    )
+    assert resolve_agent_settings(None, model="small-synced-model")["max_tokens"] == 4096
+
+    # 4. Unknown model (None) falls back to DEFAULT_MAX_TOKENS (16384).
+    monkeypatch.setattr(
+        prov_mod,
+        "resolve_model_limits",
+        lambda *a, **kw: {
+            "max_output_tokens": None,
+            "user_override_limits": None,
+        },
+    )
+    assert resolve_agent_settings(None, model="unknown-model")["max_tokens"] == 16384
+
+
 async def test_subagent_loads_config_toml_agent_subagents_overrides(kernel, workspace, monkeypatch):
     from tobi_harness import providers as prov_mod
     from tobi_harness.providers import ProviderConfig

@@ -26,6 +26,7 @@ import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
 import type { QueuedMessage } from '../composer/QueuedMessagesBar';
 import type { PlanDocument } from '../inspector/FilesPanes';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
+import type { PromptStore } from './promptStore';
 
 export interface ThreadViewProps {
   project: string;
@@ -50,8 +51,9 @@ export interface ThreadViewProps {
   onStopSubagent?: (runId: string) => Promise<void> | void;
   onRefreshRunningAgents?: () => void;
   onOpenTasks?: () => void;
-  prompt: string;
-  onPromptChange: (next: string) => void;
+  prompt?: string;
+  onPromptChange?: (next: string) => void;
+  promptStore?: PromptStore;
   queuedMessages?: QueuedMessage[];
   pendingDraft?: { nonce: number; text: string; attachments?: TurnAttachment[] } | null;
   onQueueMessage?: (text: string, attachments?: TurnAttachment[]) => void;

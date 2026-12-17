@@ -32,6 +32,7 @@ import type { PluginsInitialFocus } from '../plugins/usePluginsState';
 import type { WorkspaceOption } from '../NewConversationView';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
 import type { useSplitPanes } from './useSplitPanes';
+import type { PromptStore } from './promptStore';
 
 export interface AppMainContentProps {
   view: NavView;
@@ -82,7 +83,7 @@ export interface AppMainContentProps {
   onOpenWidget: (widget: WidgetPayload) => void;
   onSendWidgetPrompt: (text: string) => void;
   openInspectorTab: (kind: InspectorTabRequest['kind'], prefill?: string, filePath?: string, autoSubmit?: boolean) => void;
-  prompt: string;
+  promptStore: PromptStore;
   setPrompt: Dispatch<SetStateAction<string>>;
   queuedMessages: QueuedMessage[];
   pendingDraft: { nonce: number; text: string; attachments?: TurnAttachment[] } | null;

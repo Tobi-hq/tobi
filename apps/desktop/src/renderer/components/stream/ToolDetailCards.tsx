@@ -68,6 +68,13 @@ function LiveToolText({ text, className }: { text: string; className?: string })
 // Tool Detail Cards
 // ---------------------------------------------------------------------------
 
+/** Drop duplicate `stdout` when a failed tool echoes the identical message to both `stdout` and `stderr`. */
+function dedupeStdout(stdout?: string, stderr?: string): string | undefined {
+  if (!stdout) return undefined;
+  if (stderr && stdout.trim() === stderr.trim()) return undefined;
+  return stdout;
+}
+
 /**
  * Renders shell/command invocation header, status badges, and auto-scrolling
  * ANSI/live output stream.
@@ -105,7 +112,8 @@ export const RunToolCard = memo(function RunToolCard({
         ? `${timeoutRaw}s`
         : `${Math.round(timeoutRaw / 1000)}s`
       : null;
-  const hasOutput = Boolean(stdout || stderr);
+  const effectiveStdout = dedupeStdout(stdout, stderr);
+  const hasOutput = Boolean(effectiveStdout || stderr);
   const isStreaming = !completed && !cancelled && !failed;
 
   // Smoothly auto-scroll shell output as incremental stdout/stderr chunks arrive.
@@ -113,7 +121,7 @@ export const RunToolCard = memo(function RunToolCard({
     const el = outputRef.current;
     if (!el || !isStreaming) return;
     el.scrollTop = el.scrollHeight;
-  }, [isStreaming, stdout, stderr]);
+  }, [isStreaming, effectiveStdout, stderr]);
 
   return (
     <div className="overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest">
@@ -186,8 +194,8 @@ export const RunToolCard = memo(function RunToolCard({
           viewportClassName="max-h-64 p-3"
         >
           <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
-            {stdout && (isStreaming && !/\x1b\[/.test(stdout) ? <LiveToolText text={stdout} /> : <AnsiText text={stdout} />)}
-            {stdout && stderr ? '\n' : null}
+            {effectiveStdout && (isStreaming && !/\x1b\[/.test(effectiveStdout) ? <LiveToolText text={effectiveStdout} /> : <AnsiText text={effectiveStdout} />)}
+            {effectiveStdout && stderr ? '\n' : null}
             {stderr && (isStreaming && !/\x1b\[/.test(stderr) ? <LiveToolText text={stderr} className="text-diff-del" /> : <AnsiText text={stderr} className="text-diff-del" />)}
           </pre>
         </ScrollArea>
@@ -237,11 +245,13 @@ export const EditToolCard = memo(function EditToolCard({
         ? args.new_str
         : null;
 
+  const effectiveStdout = dedupeStdout(stdout, stderr);
+
   return (
     <div className="flex flex-col gap-1">
-      {stdout && isUnifiedDiff(stdout) ? (
+      {effectiveStdout && isUnifiedDiff(effectiveStdout) ? (
         <InlineUnifiedDiff
-          diff={stdout}
+          diff={effectiveStdout}
           filePath={filePath}
           client={client}
           threadId={threadId}
@@ -259,7 +269,7 @@ export const EditToolCard = memo(function EditToolCard({
         <SearchReplaceDiff patch={patchText} />
       ) : contentText !== null ? (
         <LineNumberedCode text={contentText} startLine={1} />
-      ) : stdout ? (
+      ) : effectiveStdout ? (
         <ScrollArea
           axis="both"
           variant="compact"
@@ -268,7 +278,7 @@ export const EditToolCard = memo(function EditToolCard({
           viewportClassName="max-h-64 p-3"
         >
           <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
-            <AnsiText text={stdout} />
+            <AnsiText text={effectiveStdout} />
           </pre>
         </ScrollArea>
       ) : null}
@@ -302,6 +312,7 @@ export const ReadOrSearchToolCard = memo(function ReadOrSearchToolCard({
   stdout?: string;
   stderr?: string;
 }) {
+  const effectiveStdout = dedupeStdout(stdout, stderr);
   const startLine = numOr(args.start_line) ?? 1;
   const filterPills: string[] = [];
   if (!isCodeRead) {
@@ -325,9 +336,9 @@ export const ReadOrSearchToolCard = memo(function ReadOrSearchToolCard({
         </div>
       )}
 
-      {stdout &&
+      {effectiveStdout &&
         (isCodeRead ? (
-          <LineNumberedCode text={stdout} startLine={startLine} />
+          <LineNumberedCode text={effectiveStdout} startLine={startLine} />
         ) : (
           <ScrollArea
             axis="both"
@@ -337,7 +348,7 @@ export const ReadOrSearchToolCard = memo(function ReadOrSearchToolCard({
             viewportClassName="max-h-64 p-3"
           >
             <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
-              <AnsiText text={stdout} />
+              <AnsiText text={effectiveStdout} />
             </pre>
           </ScrollArea>
         ))}
@@ -369,9 +380,10 @@ export const GenericToolCard = memo(function GenericToolCard({
   stdout?: string;
   stderr?: string;
 }) {
+  const effectiveStdout = dedupeStdout(stdout, stderr);
   const formattedStdout = useMemo(
-    () => (stdout ? formatJsonIfValid(stdout) : undefined),
-    [stdout],
+    () => (effectiveStdout ? formatJsonIfValid(effectiveStdout) : undefined),
+    [effectiveStdout],
   );
   return (
     <div className="overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest">

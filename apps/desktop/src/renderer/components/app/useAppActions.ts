@@ -32,7 +32,7 @@ export interface UseAppActionsParams {
   setThread: Dispatch<SetStateAction<Thread | null>>;
   view: NavView;
   setView: Dispatch<SetStateAction<NavView>>;
-  prompt: string;
+  getPrompt: () => string;
   setPrompt: Dispatch<SetStateAction<string>>;
   tier: SecurityTier;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
@@ -97,7 +97,7 @@ export function useAppActions(params: UseAppActionsParams) {
     setThread,
     view,
     setView,
-    prompt,
+    getPrompt,
     setPrompt,
     tier,
     setTier,
@@ -215,7 +215,7 @@ export function useAppActions(params: UseAppActionsParams) {
     setThread,
     view,
     setView,
-    prompt,
+    getPrompt,
     setPrompt,
     tier,
     setTier,

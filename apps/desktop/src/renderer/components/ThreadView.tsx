@@ -6,10 +6,10 @@
  * high-frequency `rows` updates: only `ThreadStreamPane` (and `LiveTpsBadge`
  * inside `Composer`) re-render during token streaming.
  */
-import { memo, useCallback, useMemo, type ComponentProps } from 'react';
+import { memo, useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react';
 import type { Telemetry } from '../../rpc/protocol';
 import { useI18n } from '../i18n';
-import type { StreamRow } from '../state/stream';
+import type { StreamRow, StreamStore } from '../state/stream';
 import { Composer } from './Composer';
 import { QueuedMessagesBar } from './composer/QueuedMessagesBar';
 import { useLiveTps } from './composer/useLiveTps';
@@ -17,6 +17,7 @@ import { PluginSlotHost, entryLayer, resolveSlotEntries } from './plugins/Plugin
 import { PlanChecklistBar } from './stream/PlanReviewCard';
 import { QuestionCard } from './stream/QuestionCard';
 import { Icon, IconButton } from './ui';
+import type { PromptStore } from './app/promptStore';
 import { ThreadHeader } from './app/ThreadHeader';
 import { ThreadStreamPane } from './app/ThreadStreamPane';
 import type { ThreadViewProps } from './app/threadViewTypes';
@@ -37,6 +38,68 @@ function LegacyComposerWithTps({
 } & ComponentProps<typeof Composer>) {
   const tpsInfo = useLiveTps(streamRows, running, telemetry, threadId);
   return <Composer {...composerProps} running={running} telemetry={telemetry} threadId={threadId} tpsInfo={tpsInfo} />;
+}
+
+const NOOP_SUBSCRIBE = () => () => {};
+const EMPTY_STRING = () => '';
+
+function IsolatedThreadComposer({
+  promptStore,
+  prompt,
+  onPromptChange,
+  streamStore,
+  streamRows,
+  running,
+  telemetry,
+  threadId,
+  ...rest
+}: {
+  promptStore?: PromptStore;
+  prompt?: string;
+  onPromptChange?: (next: string) => void;
+  streamStore?: StreamStore;
+  streamRows?: StreamRow[];
+  running: boolean;
+  telemetry?: Telemetry | null;
+  threadId: string;
+} & Omit<ComponentProps<typeof Composer>, 'value' | 'onChange' | 'streamStore' | 'running' | 'telemetry' | 'threadId'>) {
+  const subscribedValue = useSyncExternalStore(
+    promptStore ? promptStore.subscribe : NOOP_SUBSCRIBE,
+    promptStore ? promptStore.get : EMPTY_STRING,
+    promptStore ? promptStore.get : EMPTY_STRING,
+  );
+  const value = promptStore ? subscribedValue : (prompt ?? '');
+  const onChange = useCallback(
+    (next: string) => {
+      if (promptStore) promptStore.set(next);
+      onPromptChange?.(next);
+    },
+    [promptStore, onPromptChange],
+  );
+  if (streamStore) {
+    return (
+      <Composer
+        {...rest}
+        value={value}
+        onChange={onChange}
+        streamStore={streamStore}
+        running={running}
+        telemetry={telemetry}
+        threadId={threadId}
+      />
+    );
+  }
+  return (
+    <LegacyComposerWithTps
+      {...rest}
+      value={value}
+      onChange={onChange}
+      streamRows={streamRows ?? EMPTY_ROWS}
+      running={running}
+      telemetry={telemetry}
+      threadId={threadId}
+    />
+  );
 }
 
 /** Primary conversation view hosting `ThreadHeader`, `ThreadStreamPane`, and `Composer`. */
@@ -65,6 +128,7 @@ export const ThreadView = memo(function ThreadView({
   onOpenTasks,
   prompt,
   onPromptChange,
+  promptStore,
   queuedMessages = [],
   pendingDraft,
   onQueueMessage,
@@ -158,8 +222,6 @@ export const ThreadView = memo(function ThreadView({
   const handleRetry = useCallback((p: string) => onSend(undefined, p), [onSend]);
 
   const sharedComposerProps = {
-    value: prompt,
-    onChange: onPromptChange,
     onSend,
     onQueueMessage,
     pendingDraft,
@@ -314,11 +376,14 @@ export const ThreadView = memo(function ThreadView({
             )}
           </div>
         )}
-        {streamStore ? (
-          <Composer {...sharedComposerProps} streamStore={streamStore} />
-        ) : (
-          <LegacyComposerWithTps {...sharedComposerProps} streamRows={rows ?? EMPTY_ROWS} />
-        )}
+        <IsolatedThreadComposer
+          {...sharedComposerProps}
+          promptStore={promptStore}
+          prompt={prompt}
+          onPromptChange={onPromptChange}
+          streamStore={streamStore}
+          streamRows={rows}
+        />
       </div>
 
       {(statusBarLeft.length > 0 || statusHudViews.length > 0) && (

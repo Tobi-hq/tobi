@@ -74,8 +74,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     onOpenWidget,
     onSendWidgetPrompt,
     openInspectorTab,
-    prompt,
-    setPrompt,
+    promptStore,
     queuedMessages,
     pendingDraft,
     onQueueMessage,
@@ -232,6 +231,59 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     [notify, toast],
   );
 
+  // Stabilize callbacks handed to memoized `ThreadView` so `React.memo` holds across shell updates.
+  const threadId = thread?.thread_id;
+  const workspaceHint = resolvedWorkspaceRoot || activeWorkspaceRoot || undefined;
+  const handleBackToParent = useCallback((pid: string) => void resumeThread(pid), [resumeThread]);
+  const handleSelectRunningThread = useCallback((tid: string) => void resumeThread(tid), [resumeThread]);
+  const handleOpenSubagent = useCallback((tid: string) => void openSubagentThread(tid), [openSubagentThread]);
+  const handleOpenTasks = useCallback(() => {
+    if (!threadId) return;
+    const rootTid = thread?.parent_thread_id || threadId;
+    const hasSubagents = runningSubagents.some(
+      (r) => r.thread_id === rootTid || r.child_thread_id === threadId,
+    );
+    openInspectorTab(hasSubagents ? 'swarm' : 'tasks');
+  }, [openInspectorTab, runningSubagents, thread?.parent_thread_id, threadId]);
+  const handleSend = useCallback((atts?: Parameters<typeof sendTurn>[1], text?: string) => void sendTurn(text, atts), [sendTurn]);
+  const handleCancel = useCallback(() => void cancelTurn(), [cancelTurn]);
+  const handleTierChange = useCallback((next: typeof tier) => void changeTier(next), [changeTier]);
+  const handleToggleLlmAutoApprove = useCallback((next: boolean) => void toggleLlmAutoApprove(next), [toggleLlmAutoApprove]);
+  const handleConfigureRemote = useCallback(() => setRemoteModalOpen(true), [setRemoteModalOpen]);
+  const handleSelectModel = useCallback((prov: string | undefined, mod: string) => void selectModel(prov, mod), [selectModel]);
+  const handleSelectReasoningEffort = useCallback((eff: typeof reasoningEffort) => void selectReasoningEffort(eff), [selectReasoningEffort]);
+  const handleAgentModeChange = useCallback((next: typeof agentMode) => void selectAgentMode(next), [selectAgentMode]);
+  const handleViewPlanInSidebar = useCallback(() => openInspectorTab('plan'), [openInspectorTab]);
+  const handleOpenFile = useCallback((relPath: string) => openInspectorTab('file', undefined, relPath), [openInspectorTab]);
+  const handlePin = useCallback((id: string, p: boolean) => void onPin(id, p), [onPin]);
+  const handleOpenTelemetry = useCallback(() => setTelemetryOpen((v) => !v), [setTelemetryOpen]);
+  const handleCloseTelemetry = useCallback(() => setTelemetryOpen(false), [setTelemetryOpen]);
+  const handleFork = useCallback(
+    (m: 'current' | 'worktree', fromTurnId?: string) => {
+      if (threadId) void forkThreadById(threadId, m, fromTurnId);
+    },
+    [forkThreadById, threadId],
+  );
+  const handleRenameTitle = useCallback(
+    (nextTitle: string) => {
+      if (threadId) void renameThreadById(threadId, nextTitle);
+    },
+    [renameThreadById, threadId],
+  );
+  const handleCompact = useCallback(() => void sendTurn('/compact'), [sendTurn]);
+  const handleOpenCommands = useCallback(() => openPalette('commands'), [openPalette]);
+  const handleToggleInspector = useCallback(() => setInspectorOpen((v) => !v), [setInspectorOpen]);
+  const handleAttach = useCallback(() => void addProjectFolder(), [addProjectFolder]);
+  const handleOpenBrowser = useCallback(() => openInspectorTab('browser'), [openInspectorTab]);
+  const handleOpenPlugins = useCallback(() => setView('plugins'), [setView]);
+  const handleViewChanges = useCallback(() => openInspectorTab('review'), [openInspectorTab]);
+  const handleRunCommand = useCallback((cmd: string) => void runSlashCommand(cmd), [runSlashCommand]);
+  const handleDismissBanner = useCallback(() => setBanner(null), [setBanner]);
+  const handleRunSlashCommand = useCallback((raw: string) => void runSlashCommand(raw), [runSlashCommand]);
+  const handleSplitRight = useCallback(() => split.splitRight(workspaceHint), [split, workspaceHint]);
+  const handleSplitDown = useCallback(() => split.splitDown(workspaceHint), [split, workspaceHint]);
+  const handleReplaceWithNew = useCallback(() => goNewConversation(false), [goNewConversation]);
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {connectionError && (
@@ -345,27 +397,20 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                         : undefined
                     }
                     subagentMeta={thread.subagent_meta ?? null}
-                    onBackToParent={(pid) => void resumeThread(pid)}
+                    onBackToParent={handleBackToParent}
                     workspaceRoot={thread.workspace_root}
                     running={running}
                     runningBackgroundCount={runningBackgroundCount}
                     runningThreads={runningAgentThreads}
                     runningSubagents={runningSubagents}
                     threadTitlesById={threadTitlesById}
-                    onSelectRunningThread={(tid) => void resumeThread(tid)}
+                    onSelectRunningThread={handleSelectRunningThread}
                     onStopRunningThread={stopAgentThread}
-                    onOpenSubagent={(tid) => void openSubagentThread(tid)}
+                    onOpenSubagent={handleOpenSubagent}
                     onStopSubagent={stopSubagentRun}
                     onRefreshRunningAgents={refreshRunningAgents}
-                    onOpenTasks={() => {
-                      const rootTid = thread.parent_thread_id || thread.thread_id;
-                      const hasSubagents = runningSubagents.some(
-                        (r) => r.thread_id === rootTid || r.child_thread_id === thread.thread_id,
-                      );
-                      openInspectorTab(hasSubagents ? 'swarm' : 'tasks');
-                    }}
-                    prompt={prompt}
-                    onPromptChange={setPrompt}
+                    onOpenTasks={handleOpenTasks}
+                    promptStore={promptStore}
                     queuedMessages={queuedMessages}
                     pendingDraft={pendingDraft}
                     onQueueMessage={onQueueMessage}
@@ -373,76 +418,72 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onEditQueued={onEditQueued}
                     onRemoveQueued={onRemoveQueued}
                     onRecallLastQueued={onRecallLastQueued}
-                    onSend={(atts, promptText) => void sendTurn(promptText, atts)}
-                    onCancel={() => void cancelTurn()}
+                    onSend={handleSend}
+                    onCancel={handleCancel}
                     tier={tier}
-                    onTierChange={(nextTier) => void changeTier(nextTier)}
+                    onTierChange={handleTierChange}
                     llmAutoApprove={llmAutoApprove}
-                    onToggleLlmAutoApprove={(next) => void toggleLlmAutoApprove(next)}
+                    onToggleLlmAutoApprove={handleToggleLlmAutoApprove}
                     approverModelLabel={approverModelLabel}
                     env={env}
                     onEnvChange={setEnv}
-                    onConfigureRemote={() => setRemoteModalOpen(true)}
+                    onConfigureRemote={handleConfigureRemote}
                     model={thread.model ?? selectedModel}
                     provider={thread.provider ?? selectedProvider}
                     providers={providers}
-                    onSelectModel={(prov, mod) => void selectModel(prov, mod)}
+                    onSelectModel={handleSelectModel}
                     reasoningEffort={reasoningEffort}
-                    onSelectReasoningEffort={(eff) => void selectReasoningEffort(eff)}
+                    onSelectReasoningEffort={handleSelectReasoningEffort}
                     sandboxBackends={sandboxBackends}
                     sandboxEnforcement={sandboxEnforcement}
                     agentMode={agentMode}
-                    onAgentModeChange={(next) => void selectAgentMode(next)}
+                    onAgentModeChange={handleAgentModeChange}
                     planGoal={shell.planGoal}
                     planSteps={shell.planSteps}
                     pendingPlanApproval={shell.pendingPlanApproval}
                     pendingQuestion={shell.pendingQuestion}
-                    onViewPlanInSidebar={() => openInspectorTab('plan')}
+                    onViewPlanInSidebar={handleViewPlanInSidebar}
                     onOpenPlanDoc={onOpenPlanDoc}
-                    onOpenFile={(relPath) => openInspectorTab('file', undefined, relPath)}
+                    onOpenFile={handleOpenFile}
                     onOpenWidget={onOpenWidget}
                     onSendWidgetPrompt={onSendWidgetPrompt}
                     onRequestUndo={onRequestUndo}
                     telemetry={telemetry}
-                    onPin={(id, p) => void onPin(id, p)}
-                    onOpenTelemetry={() => setTelemetryOpen((v) => !v)}
+                    onPin={handlePin}
+                    onOpenTelemetry={handleOpenTelemetry}
                     telemetryOpen={telemetryOpen}
-                    onCloseTelemetry={() => setTelemetryOpen(false)}
-                    onFork={(m, fromTurnId) => void forkThreadById(thread.thread_id, m, fromTurnId)}
-                    onRenameTitle={(nextTitle) => void renameThreadById(thread.thread_id, nextTitle)}
-                    onCompact={() => void sendTurn('/compact')}
-                    onOpenCommands={() => openPalette('commands')}
+                    onCloseTelemetry={handleCloseTelemetry}
+                    onFork={handleFork}
+                    onRenameTitle={handleRenameTitle}
+                    onCompact={handleCompact}
+                    onOpenCommands={handleOpenCommands}
                     railControls={railControls}
                     inspectorOpen={inspectorOpen}
-                    onToggleInspector={() => setInspectorOpen((v) => !v)}
-                    onAttach={() => void addProjectFolder()}
-                    onOpenBrowser={() => openInspectorTab('browser')}
-                    onOpenPlugins={() => setView('plugins')}
+                    onToggleInspector={handleToggleInspector}
+                    onAttach={handleAttach}
+                    onOpenBrowser={handleOpenBrowser}
+                    onOpenPlugins={handleOpenPlugins}
                     onQuoteText={quoteIntoPrompt}
                     onSideQuestion={askSideQuestion}
-                    onViewChanges={() => openInspectorTab('review')}
+                    onViewChanges={handleViewChanges}
                     onDismissCommandOutput={dismissCommandOutput}
-                    onRunCommand={(cmd) => void runSlashCommand(cmd)}
+                    onRunCommand={handleRunCommand}
                     composerFocusTrigger={threadComposerFocusSeq}
                     pendingQuote={pendingQuote}
                     error={composerError}
                     onDismissError={onDismissComposerError}
                     banner={banner}
-                    onDismissBanner={() => setBanner(null)}
+                    onDismissBanner={handleDismissBanner}
                     vimMode={vimMode}
                     sendShortcut={sendShortcut}
                     commands={allCommands}
-                    onRunSlashCommand={(raw) => void runSlashCommand(raw)}
+                    onRunSlashCommand={handleRunSlashCommand}
                     showWindowControls={!inspectorOpen && (!hasSplit || split.direction === 'vertical')}
                     isSplitPane={hasSplit}
                     isFocusedPane={split.focusedPane === 'primary'}
-                    onSplitRight={() =>
-                      split.splitRight(resolvedWorkspaceRoot || activeWorkspaceRoot || undefined)
-                    }
-                    onSplitDown={() =>
-                      split.splitDown(resolvedWorkspaceRoot || activeWorkspaceRoot || undefined)
-                    }
-                    onReplaceWithNew={() => goNewConversation(false)}
+                    onSplitRight={handleSplitRight}
+                    onSplitDown={handleSplitDown}
+                    onReplaceWithNew={handleReplaceWithNew}
                     onClosePane={hasSplit ? split.closePrimaryPane : undefined}
                     slotEntries={slotEntries}
                     slotConflicts={slotConflicts}

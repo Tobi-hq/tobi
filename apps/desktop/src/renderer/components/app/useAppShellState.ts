@@ -46,6 +46,7 @@ import {
   tierFromSetting,
   type Theme,
 } from './storage';
+import { createPromptStore } from './promptStore';
 
 /** Initialize and manage root shell state and the isolated `StreamStore`. */
 export function useAppShellState() {
@@ -107,7 +108,8 @@ export function useAppShellState() {
   const [widgetDoc, setWidgetDoc] = useState<WidgetPayload | null>(null);
   const lastAutoOpenedPlanIdRef = useRef<string | null>(null);
   const [restartingServer, setRestartingServer] = useState(false);
-  const [prompt, setPrompt] = useState('');
+  const promptStore = useMemo(() => createPromptStore(''), []);
+  const setPrompt = promptStore.set;
   const [vimMode, setVimMode] = useState<boolean>(() => Boolean(initialSettings['keyboard.vim']));
   const [sendShortcut, setSendShortcut] = useState<'enter' | 'ctrl-enter'>(() =>
     initialSettings['keyboard.send_shortcut'] === 'Ctrl + Enter' ? 'ctrl-enter' : 'enter',
@@ -234,7 +236,7 @@ export function useAppShellState() {
     planDoc, setPlanDoc, lastAutoOpenedPlanIdRef,
     widgetDoc, setWidgetDoc,
     restartingServer, setRestartingServer,
-    prompt, setPrompt,
+    promptStore, setPrompt,
     vimMode, setVimMode,
     sendShortcut, setSendShortcut,
     theme, setTheme,

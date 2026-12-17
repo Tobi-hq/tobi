@@ -25,7 +25,7 @@ import { setVirtualScrollSnapshot, type DisplayBlock } from './shareImage';
 const VIRTUAL_THRESHOLD = 28;
 const PRE_LAYOUT_CAP = 6;
 const DEFAULT_VIEWPORT_CAP = 10;
-const OVERSCAN_PX = 80;
+const OVERSCAN_PX = 240;
 const BLOCK_GAP_PX = 16; // Tailwind `gap-4`
 
 // ---------------------------------------------------------------------------
@@ -73,6 +73,51 @@ function lowerBound(arr: number[], target: number): number {
     else hi = mid;
   }
   return lo;
+}
+
+function computeVisibleRange(
+  viewport: ViewportSnapshot | null,
+  total: number,
+  offsets: number[],
+  highlightIdx: number,
+  running: boolean,
+  totalHeight: number,
+): { startIdx: number; endIdx: number } {
+  if (!viewport || viewport.height <= 0 || (viewport.atBottom && highlightIdx < 0)) {
+    if (highlightIdx >= 0) {
+      const s = Math.max(0, highlightIdx - Math.floor(DEFAULT_VIEWPORT_CAP / 2));
+      const e = Math.min(total, s + DEFAULT_VIEWPORT_CAP);
+      return { startIdx: s, endIdx: e };
+    }
+    // Bounded bottom-anchored window: tight pre-layout mount before ResizeObserver/layout syncs.
+    const cap = viewport?.atBottom ? DEFAULT_VIEWPORT_CAP : PRE_LAYOUT_CAP;
+    const s = Math.max(0, total - cap);
+    return { startIdx: s, endIdx: total };
+  }
+
+  const viewTop = Math.max(0, viewport.scrollTop - OVERSCAN_PX);
+  const viewBottom = viewport.scrollTop + viewport.height + OVERSCAN_PX;
+
+  let s = Math.max(0, lowerBound(offsets, viewTop) - 1);
+  let e = Math.min(total, lowerBound(offsets, viewBottom) + 1);
+
+  // Guarantee bounded mount even if a burst of tiny items appears.
+  if (e - s > 48) {
+    e = s + 48;
+  }
+
+  if (highlightIdx >= 0 && (highlightIdx < s || highlightIdx >= e)) {
+    s = Math.max(0, highlightIdx - 6);
+    e = Math.min(total, highlightIdx + 12);
+  }
+
+  // Always include active tail block while running so streaming keeps smoothly mounted.
+  if (running && viewport.scrollTop + viewport.height >= totalHeight - OVERSCAN_PX * 2) {
+    e = total;
+    s = Math.max(s, total - 40);
+  }
+
+  return { startIdx: s, endIdx: e };
 }
 
 function findScrollAncestor(el: HTMLElement | null): HTMLElement | null {
@@ -177,6 +222,22 @@ export function useStreamVirtualization({
     }
   }, [virtualized, offsets, blockIds, scrollerRef, containerRef]);
 
+  // Highlighted anchor index + range computation (shared with scroll rAF no-op check below).
+  const highlightIdx = useMemo(() => {
+    if (!highlightedBlockId || !virtualized) return -1;
+    return displayBlocks.findIndex((b) => b.id === highlightedBlockId);
+  }, [highlightedBlockId, displayBlocks, virtualized]);
+
+  const { startIdx, endIdx } = useMemo(() => {
+    if (!virtualized) return { startIdx: 0, endIdx: total };
+    return computeVisibleRange(viewport, total, offsets, highlightIdx, running, totalHeight);
+  }, [virtualized, total, viewport, offsets, highlightIdx, running, totalHeight]);
+
+  const rangeParamsRef = useRef({ total, offsets, highlightIdx, running, totalHeight });
+  rangeParamsRef.current = { total, offsets, highlightIdx, running, totalHeight };
+  const visibleRangeRef = useRef({ startIdx, endIdx });
+  visibleRangeRef.current = { startIdx, endIdx };
+
   // Observe scroller scroll position and viewport height (sync before paint to avoid double-window mount).
   useLayoutEffect(() => {
     if (!virtualized) return undefined;
@@ -189,13 +250,33 @@ export function useStreamVirtualization({
       rafId = null;
       const next = readViewport(scroller);
       setViewport((prev) => {
+        if (!prev) return next;
         if (
-          prev &&
           prev.scrollTop === next.scrollTop &&
           prev.height === next.height &&
           prev.atBottom === next.atBottom
         ) {
           return prev;
+        }
+        const rp = rangeParamsRef.current;
+        if (rp.offsets.length === rp.total) {
+          const curRange = visibleRangeRef.current;
+          const nextRange = computeVisibleRange(
+            next,
+            rp.total,
+            rp.offsets,
+            rp.highlightIdx,
+            rp.running,
+            rp.totalHeight,
+          );
+          if (
+            prev.height === next.height &&
+            prev.atBottom === next.atBottom &&
+            nextRange.startIdx === curRange.startIdx &&
+            nextRange.endIdx === curRange.endIdx
+          ) {
+            return prev;
+          }
         }
         return next;
       });
@@ -271,12 +352,6 @@ export function useStreamVirtualization({
     }
   }, []);
 
-  // Scroll to highlightedBlockId when jumping to an off-screen anchor.
-  const highlightIdx = useMemo(() => {
-    if (!highlightedBlockId || !virtualized) return -1;
-    return displayBlocks.findIndex((b) => b.id === highlightedBlockId);
-  }, [highlightedBlockId, displayBlocks, virtualized]);
-
   useLayoutEffect(() => {
     if (!virtualized || highlightIdx < 0) return;
     const scroller = activeScrollerRef.current ?? scrollerRef?.current ?? findScrollAncestor(containerRef.current);
@@ -285,47 +360,6 @@ export function useStreamVirtualization({
     scroller.scrollTop = targetTop;
     setViewport({ scrollTop: targetTop, height: scroller.clientHeight || 800, atBottom: false });
   }, [virtualized, highlightIdx, offsets, scrollerRef, containerRef]);
-
-  // Compute visible [startIdx, endIdx] range.
-  const { startIdx, endIdx } = useMemo(() => {
-    if (!virtualized) return { startIdx: 0, endIdx: total };
-
-    if (!viewport || viewport.height <= 0 || (viewport.atBottom && highlightIdx < 0)) {
-      if (highlightIdx >= 0) {
-        const s = Math.max(0, highlightIdx - Math.floor(DEFAULT_VIEWPORT_CAP / 2));
-        const e = Math.min(total, s + DEFAULT_VIEWPORT_CAP);
-        return { startIdx: s, endIdx: e };
-      }
-      // Bounded bottom-anchored window: tight pre-layout mount before ResizeObserver/layout syncs.
-      const cap = viewport?.atBottom ? DEFAULT_VIEWPORT_CAP : PRE_LAYOUT_CAP;
-      const s = Math.max(0, total - cap);
-      return { startIdx: s, endIdx: total };
-    }
-
-    const viewTop = Math.max(0, viewport.scrollTop - OVERSCAN_PX);
-    const viewBottom = viewport.scrollTop + viewport.height + OVERSCAN_PX;
-
-    let s = Math.max(0, lowerBound(offsets, viewTop) - 1);
-    let e = Math.min(total, lowerBound(offsets, viewBottom) + 1);
-
-    // Guarantee bounded mount even if a burst of tiny items appears.
-    if (e - s > 48) {
-      e = s + 48;
-    }
-
-    if (highlightIdx >= 0 && (highlightIdx < s || highlightIdx >= e)) {
-      s = Math.max(0, highlightIdx - 6);
-      e = Math.min(total, highlightIdx + 12);
-    }
-
-    // Always include active tail block while running so streaming keeps smoothly mounted.
-    if (running && viewport.scrollTop + viewport.height >= totalHeight - OVERSCAN_PX * 2) {
-      e = total;
-      s = Math.max(s, total - 40);
-    }
-
-    return { startIdx: s, endIdx: e };
-  }, [virtualized, total, viewport, offsets, highlightIdx, running, totalHeight]);
 
   const paddingTop = virtualized && startIdx > 0 ? offsets[startIdx] ?? 0 : 0;
   let paddingBottom = 0;

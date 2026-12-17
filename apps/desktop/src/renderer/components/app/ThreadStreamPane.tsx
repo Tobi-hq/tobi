@@ -141,16 +141,35 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     onEnsureRowVisible: history.ensureRowVisible,
   });
 
-  const landmarks = useMemo(
-    () =>
-      buildChatLandmarks(history.visibleRows, scroller.current, {
-        formatTableRows: (count) => t('scroll.tagTableRows', { count }),
-        codeBlockTag: t('scroll.tagCodeBlock'),
-        diffTag: t('scroll.tagDiff'),
-        attachmentOnlyLabel: t('timeline.attachmentOnly'),
-      }),
-    [history.visibleRows, t],
-  );
+  const promptCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < history.visibleRows.length; i += 1) {
+      if (history.visibleRows[i].type === 'prompt') count += 1;
+    }
+    return count;
+  }, [history.visibleRows]);
+
+  const lastLandmarksRef = useRef<ReturnType<typeof buildChatLandmarks>>([]);
+  const lastLandmarksKeyRef = useRef('');
+  const lastLandmarksTRef = useRef(t);
+
+  // Skip costly O(N) excerpt/regex rebuilding on every token delta while streaming.
+  const landmarks = useMemo(() => {
+    const key = `${threadId}:${promptCount}`;
+    if (running && lastLandmarksKeyRef.current === key && lastLandmarksTRef.current === t) {
+      return lastLandmarksRef.current;
+    }
+    const built = buildChatLandmarks(history.visibleRows, scroller.current, {
+      formatTableRows: (count) => t('scroll.tagTableRows', { count }),
+      codeBlockTag: t('scroll.tagCodeBlock'),
+      diffTag: t('scroll.tagDiff'),
+      attachmentOnlyLabel: t('timeline.attachmentOnly'),
+    });
+    lastLandmarksRef.current = built;
+    lastLandmarksKeyRef.current = key;
+    lastLandmarksTRef.current = t;
+    return built;
+  }, [history.visibleRows, promptCount, running, t, threadId]);
 
   useEffect(() => {
     setActiveLandmarkId((prev) => {
@@ -220,16 +239,48 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     return () => ro.disconnect();
   }, [threadId]);
 
+  const landmarksRef = useRef(landmarks);
+  landmarksRef.current = landmarks;
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
   const handleScroll = useCallback(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
-    nearBottomRef.current = nearBottom;
-    setIsScrolledUp(!nearBottom && el.scrollHeight > el.clientHeight + 48);
-    const nextLm = resolveActiveLandmarkId(landmarks, el);
-    setActiveLandmarkId((prev) => (prev === nextLm ? prev : nextLm));
-    history.maybeAutoLoadOnScroll(el);
-  }, [landmarks, history]);
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = scroller.current;
+      if (!el) return;
+      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+      nearBottomRef.current = nearBottom;
+      const nextScrolledUp = !nearBottom && el.scrollHeight > el.clientHeight + 48;
+      setIsScrolledUp((prev) => (prev === nextScrolledUp ? prev : nextScrolledUp));
+      const nextLm = resolveActiveLandmarkId(landmarksRef.current, el);
+      setActiveLandmarkId((prev) => (prev === nextLm ? prev : nextLm));
+      historyRef.current.maybeAutoLoadOnScroll(el);
+    });
+  }, []);
+
+  const handleSelectLandmark = useCallback((blockId: string) => {
+    nearBottomRef.current = false;
+    setHighlightedBlockId(blockId);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedBlockId(null);
+    }, 1400);
+  }, []);
 
   useEffect(() => {
     setHighlightedBlockId(null);
@@ -287,17 +338,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
         onSelectMatch={(idx) => findSearch.setActiveIndex(idx)}
         landmarks={landmarks}
         activeLandmarkId={activeLandmarkId}
-        onSelectLandmark={(blockId) => {
-          nearBottomRef.current = false;
-          setHighlightedBlockId(blockId);
-          if (highlightTimerRef.current !== null) {
-            window.clearTimeout(highlightTimerRef.current);
-          }
-          highlightTimerRef.current = window.setTimeout(() => {
-            highlightTimerRef.current = null;
-            setHighlightedBlockId(null);
-          }, 1400);
-        }}
+        onSelectLandmark={handleSelectLandmark}
         className="flex min-h-0 flex-1 flex-col"
         viewportClassName="min-h-0 flex-1"
       >

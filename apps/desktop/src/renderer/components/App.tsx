@@ -5,7 +5,7 @@
  * active shell surface (`LeftRail`, `AppMainContent`, `AppOverlays`, and
  * lazy `UndoTurnModal`). Zero re-renders per streaming token.
  */
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useCallback, useMemo } from 'react';
 import { isLocalRestartableTransport } from '../../rpc/client';
 import { APP_VERSION } from '../appVersion';
 import { CollapsedRailBar, LeftRail } from './LeftRail';
@@ -41,6 +41,38 @@ export function App() {
   } = useAppController();
 
   const showBootLoading = useDelayedFlag(s.onboarded === null, 300, 500);
+  const openThreadIds = useMemo(
+    () => [s.thread?.thread_id, split.secondaryPane?.threadId].filter((id): id is string => Boolean(id)),
+    [s.thread?.thread_id, split.secondaryPane?.threadId],
+  );
+  const handleDismissComposerError = useCallback(() => s.setComposerError(null), [s.setComposerError]);
+  const handleRequestUndo = useCallback((turnId: string) => void actions.requestUndo(turnId), [actions.requestUndo]);
+  const handleOpenProviderSettings = useCallback(
+    (providerId?: string) => {
+      s.setSettingsScope('user');
+      s.setSettingsProjectKey(null);
+      s.setSettingsInitialCategory('models');
+      s.setSettingsInitialProviderName(providerId ?? null);
+      s.setView('settings');
+    },
+    [s.setSettingsScope, s.setSettingsProjectKey, s.setSettingsInitialCategory, s.setSettingsInitialProviderName, s.setView],
+  );
+  const handleOpenAutomationSettings = useCallback(() => {
+    s.setSettingsScope('user');
+    s.setSettingsProjectKey(null);
+    s.setSettingsInitialCategory('automations');
+    s.setView('settings');
+  }, [s.setSettingsScope, s.setSettingsProjectKey, s.setSettingsInitialCategory, s.setView]);
+  const handleOpenTiboPlugin = useCallback(() => {
+    s.setPluginsFocus({
+      tab: 'marketplace',
+      capabilityFilter: 'providers',
+      query: 'chatgpt',
+      autoSelectQuery: true,
+      nonce: Date.now(),
+    });
+    s.setView('plugins');
+  }, [s.setPluginsFocus, s.setView]);
 
   if (typeof window === 'undefined' || !window.tobi) return <BridgeMissingView />;
 
@@ -133,10 +165,6 @@ export function App() {
 
   const canGoBack = s.navHistory.index > 0;
   const canGoForward = s.navHistory.index < s.navHistory.items.length - 1;
-  const openThreadIds = [
-    s.thread?.thread_id,
-    split.secondaryPane?.threadId,
-  ].filter((id): id is string => Boolean(id));
   const effectivePending = s.pending ?? split.secondaryPendingApproval;
   const primaryActiveThreadId =
     (!(
@@ -276,13 +304,7 @@ export function App() {
         setServerReloadSeq={s.setServerReloadSeq}
         refreshExtensions={bootstrap.refreshExtensions}
         refreshProviders={bootstrap.refreshProviders}
-        onOpenProviderSettings={(providerId) => {
-          s.setSettingsScope('user');
-          s.setSettingsProjectKey(null);
-          s.setSettingsInitialCategory('models');
-          s.setSettingsInitialProviderName(providerId);
-          s.setView('settings');
-        }}
+        onOpenProviderSettings={handleOpenProviderSettings}
         handleSwitchThread={actions.handleSwitchThread}
         archivedThreadIds={s.archivedThreads}
         activePluginView={s.activePluginView}
@@ -290,7 +312,7 @@ export function App() {
         banner={s.banner}
         connectionError={s.connectionError}
         composerError={s.composerError}
-        onDismissComposerError={() => s.setComposerError(null)}
+        onDismissComposerError={handleDismissComposerError}
         resumeThread={workspace.resumeThread}
         running={running}
         runningBackgroundCount={s.runningBackgroundCount}
@@ -307,7 +329,7 @@ export function App() {
         onOpenWidget={openWidgetDoc}
         onSendWidgetPrompt={sendWidgetPrompt}
         openInspectorTab={actions.openInspectorTab}
-        prompt={s.prompt}
+        promptStore={s.promptStore}
         setPrompt={s.setPrompt}
         queuedMessages={queue.activeQueuedMessages}
         pendingDraft={queue.pendingComposerDraft}
@@ -336,7 +358,7 @@ export function App() {
         selectReasoningEffort={actions.selectReasoningEffort}
         agentMode={s.agentMode}
         selectAgentMode={actions.selectAgentMode}
-        onRequestUndo={(turnId) => void actions.requestUndo(turnId)}
+        onRequestUndo={handleRequestUndo}
         onPin={actions.onPin}
         forkThreadById={actions.forkThreadById}
         renameThreadById={actions.renameThreadById}
@@ -380,22 +402,8 @@ export function App() {
         managedProjects={s.managedProjects}
         goNewConversation={workspace.goNewConversation}
         split={split}
-        onOpenAutomationSettings={() => {
-          s.setSettingsScope('user');
-          s.setSettingsProjectKey(null);
-          s.setSettingsInitialCategory('automations');
-          s.setView('settings');
-        }}
-        onOpenTiboPlugin={() => {
-          s.setPluginsFocus({
-            tab: 'marketplace',
-            capabilityFilter: 'providers',
-            query: 'chatgpt',
-            autoSelectQuery: true,
-            nonce: Date.now(),
-          });
-          s.setView('plugins');
-        }}
+        onOpenAutomationSettings={handleOpenAutomationSettings}
+        onOpenTiboPlugin={handleOpenTiboPlugin}
       />
 
       <AppOverlays

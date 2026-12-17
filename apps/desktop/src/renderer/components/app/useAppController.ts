@@ -248,7 +248,7 @@ export function useAppController() {
     setThread: s.setThread,
     view: s.view,
     setView: s.setView,
-    prompt: s.prompt,
+    getPrompt: s.promptStore.get,
     setPrompt: s.setPrompt,
     tier: s.tier,
     setTier: s.setTier,
@@ -491,6 +491,19 @@ export function useAppController() {
     onSplitDown: () => split.splitDown(derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined),
   });
 
+  const sendWidgetPrompt = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      if (running) {
+        queue.enqueueMessage(clean);
+      } else {
+        void actions.sendTurn(clean);
+      }
+    },
+    [actions, queue, running],
+  );
+
   return {
     s,
     bootstrap,
@@ -505,15 +518,7 @@ export function useAppController() {
     restartBackend,
     openPlanDoc,
     openWidgetDoc,
-    sendWidgetPrompt: (text: string) => {
-      const clean = text.trim();
-      if (!clean) return;
-      if (running) {
-        queue.enqueueMessage(clean);
-      } else {
-        void actions.sendTurn(clean);
-      }
-    },
+    sendWidgetPrompt,
     running,
     desktopCommands,
   };

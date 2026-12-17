@@ -13,7 +13,7 @@ from ..providers import ProviderRequest, ProviderTransport
 
 DEFAULT_MAX_STEPS = 30
 DEFAULT_GOAL_MAX_STEPS = 120
-DEFAULT_MAX_TOKENS = 8192
+DEFAULT_MAX_TOKENS = 16384
 DEFAULT_WRAP_UP_MAX_TOKENS = 2048
 DEFAULT_TEMPERATURE = 0.2
 DEFAULT_MAX_TRUNCATION_CONTINUATIONS = 2
@@ -111,9 +111,7 @@ def resolve_agent_settings(
             model_out = _resolve_model_max_output(
                 eff_model, provider=eff_provider, workspace_root=ws_root
             )
-            max_tokens = (
-                min(DEFAULT_MAX_TOKENS, model_out) if model_out is not None else DEFAULT_MAX_TOKENS
-            )
+            max_tokens = model_out if model_out is not None else DEFAULT_MAX_TOKENS
 
     if explicit_wrap_up_max_tokens is not None:
         wrap_up_max_tokens = max(1, int(explicit_wrap_up_max_tokens))

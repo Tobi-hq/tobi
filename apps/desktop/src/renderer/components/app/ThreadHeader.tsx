@@ -167,7 +167,7 @@ export const ThreadHeader = memo(function ThreadHeader({
 
   return (
     <header className="app-drag flex h-12 shrink-0 items-center justify-between gap-gutter-md border-b border-hairline px-4">
-      <div className="flex min-w-0 items-center gap-gutter-xs">
+      <div className="flex min-w-0 flex-1 items-center gap-gutter-xs">
         {railControls}
         {parentThreadId && onBackToParent ? (
           <>
@@ -201,26 +201,34 @@ export const ThreadHeader = memo(function ThreadHeader({
           </>
         ) : (
           <>
-            <span className="truncate font-body text-body-md text-on-surface-variant">{project}</span>
+            <span className="shrink-0 max-w-[180px] truncate font-body text-body-md text-on-surface-variant">{project}</span>
             <span className="font-body text-body-md text-on-surface-variant" aria-hidden="true">
               /
             </span>
             {editingTitle ? (
-              <input
-                autoFocus
-                value={draftTitle}
-                onChange={(e) => setDraftTitle(e.target.value)}
-                onBlur={commitRename}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitRename();
-                  if (e.key === 'Escape') {
-                    setDraftTitle(title);
-                    setEditingTitle(false);
-                  }
-                }}
-                aria-label="Session title"
-                className="app-no-drag min-w-[160px] max-w-[320px] rounded border border-primary bg-surface-container-low px-gutter-xs py-0 font-title text-title-sm text-on-surface focus:outline-none"
-              />
+              <span className="app-no-drag inline-grid min-w-[160px] max-w-full items-center">
+                <span
+                  aria-hidden="true"
+                  className="invisible col-start-1 row-start-1 whitespace-pre px-gutter-xs font-title text-title-sm"
+                >
+                  {`${draftTitle || ' '} `}
+                </span>
+                <input
+                  autoFocus
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitRename();
+                    if (e.key === 'Escape') {
+                      setDraftTitle(title);
+                      setEditingTitle(false);
+                    }
+                  }}
+                  aria-label="Session title"
+                  className="col-start-1 row-start-1 w-full min-w-0 rounded border border-primary bg-surface-container-low px-gutter-xs py-0 font-title text-title-sm text-on-surface focus:outline-none"
+                />
+              </span>
             ) : (
               <button
                 type="button"

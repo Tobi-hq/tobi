@@ -98,7 +98,7 @@ export const ProviderRail = memo(function ProviderRail({
               <button
                 type="button"
                 onClick={() => onSelectProvider(p.name)}
-                className="flex min-w-0 flex-1 items-center justify-between gap-gutter-xs px-gutter-xs py-gutter-xs text-left font-label text-label-md"
+                className="flex min-w-0 flex-1 items-center justify-between gap-gutter-xs px-gutter-xs py-gutter-xs group-hover:pr-8 text-left font-label text-label-md"
               >
                 <span className="flex min-w-0 items-center gap-gutter-xs">
                   {p.pluginIcon ? (
@@ -121,7 +121,7 @@ export const ProviderRail = memo(function ProviderRail({
                     {resolveProviderDisplayName(p.name, p.label, providerProfiles)}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-1 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 tobi-touch-hide">
+                <span className="flex shrink-0 items-center gap-1 transition-opacity group-hover:opacity-0 tobi-touch-hide">
                   {p.source === 'plugin' ? (
                     <span className="font-label text-label-sm text-on-surface-variant">
                       {t('providers.pluginSourceBadge')}
@@ -154,7 +154,7 @@ export const ProviderRail = memo(function ProviderRail({
                         e.stopPropagation();
                         onOpenPluginDetail(p.pluginId!);
                       }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded bg-surface-container text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container-high group-hover:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
                     >
                       <Icon name="extension" size={14} />
                     </button>
@@ -168,7 +168,7 @@ export const ProviderRail = memo(function ProviderRail({
                         e.stopPropagation();
                         onRequestRemove(p);
                       }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-error opacity-0 transition-opacity hover:bg-error-container/40 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded bg-surface-container text-error opacity-0 transition-opacity hover:bg-error-container/40 group-hover:opacity-100 focus-visible:opacity-100 tobi-touch-visible"
                     >
                       <Icon name="delete" size={14} />
                     </button>
