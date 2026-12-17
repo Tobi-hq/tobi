@@ -89,6 +89,7 @@ class SandboxBackendRegistry:
                 supports_ro_git=caps.supports_ro_git,
                 supports_native_checkpoint=caps.supports_native_checkpoint,
                 supports_suspend_resume=caps.supports_suspend_resume,
+                supports_port_forward=caps.supports_port_forward,
                 configured=is_configured,
                 capabilities=caps,
             )

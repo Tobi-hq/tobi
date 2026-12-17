@@ -76,6 +76,8 @@ export function useAppShellState() {
     section?: 'mcp';
     capabilityFilter?: 'all' | 'backend' | 'sandbox' | 'frontend' | 'skills' | 'themes' | 'providers';
     pluginId?: string;
+    query?: string;
+    autoSelectQuery?: boolean;
     nonce: number;
   } | null>(null);
   const [commandOutputModal, setCommandOutputModal] = useState<{

@@ -443,6 +443,19 @@ export interface SandboxEnforcementInfo {
   [key: string]: unknown;
 }
 
+export interface SandboxPortForwardInfo {
+  forward_id: string;
+  remote_port: number;
+  local_host: string;
+  local_port?: number | null;
+  protocol: 'http' | 'https' | 'tcp' | string;
+  local_url?: string | null;
+  preview_url?: string | null;
+  label?: string;
+  state: 'active' | 'starting' | 'stopped' | 'error' | string;
+  error?: string | null;
+}
+
 export interface SandboxBackendInfo {
   backend_id: string;
   plugin_id?: string | null;
@@ -455,6 +468,7 @@ export interface SandboxBackendInfo {
   supports_network_isolation: boolean;
   supports_native_checkpoint: boolean;
   supports_suspend_resume: boolean;
+  supports_port_forward?: boolean;
   configured: boolean;
   missing_secrets?: string[];
   sandbox_enforcement?: SandboxEnforcementInfo;
@@ -466,6 +480,7 @@ export interface SandboxSessionStatus {
   session_id: string;
   state: 'ready' | 'starting' | 'suspended' | 'error' | string;
   fs_mode: SandboxFsMode;
+  supports_port_forward?: boolean;
   health?: Record<string, unknown>;
   sandbox_enforcement?: SandboxEnforcementInfo;
 }

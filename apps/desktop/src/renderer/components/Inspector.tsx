@@ -383,9 +383,12 @@ export const Inspector = memo(function Inspector({
             plugins={state.threadPlugins}
             mcpServers={state.threadMcp}
             sandboxStatus={state.sandboxStatus}
+            sandboxPorts={state.sandboxPorts}
             sandboxBusy={state.sandboxBusy}
             onSetSandboxBusy={state.setSandboxBusy}
             onSetSandboxStatus={state.setSandboxStatus}
+            onReloadSandboxPorts={state.loadSandboxPorts}
+            onOpenUrlInBrowser={state.openUrlInBrowser}
             onOpenPlugins={onOpenPlugins}
           />
         )}

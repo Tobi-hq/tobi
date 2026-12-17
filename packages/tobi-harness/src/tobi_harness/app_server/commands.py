@@ -70,6 +70,11 @@ def core_commands() -> list[dict[str, Any]]:
         _cmd("permissions", "Inspect/adjust ApprovalPolicy.", category="model"),
         _cmd("sandbox", "Inspect SandboxPolicy.", category="model"),
         _cmd(
+            "ports",
+            "List, forward, or stop sandbox forwarded ports.",
+            category="inspection",
+        ),
+        _cmd(
             "connect",
             "Configure or switch LLM providers.",
             aliases=["provider"],

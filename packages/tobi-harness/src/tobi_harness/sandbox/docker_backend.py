@@ -671,6 +671,33 @@ class DockerSandboxSession(SandboxSessionProto):
     async def checkpoint_restore(self, checkpoint_id: str) -> bool:
         return await self._fs_helper.checkpoint_restore(checkpoint_id)
 
+    async def port_list(self) -> list[dict[str, Any]]:
+        return []
+
+    async def port_forward(
+        self,
+        *,
+        remote_port: int,
+        local_port: int | None = None,
+        protocol: str = "http",
+        label: str = "",
+        public_preview: bool = False,
+    ) -> dict[str, Any]:
+        del remote_port, local_port, protocol, label, public_preview
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Sandbox backend {self.backend_id!r} does not support port forwarding",
+            {"backend_id": self.backend_id},
+        )
+
+    async def port_unforward(self, forward_id: str) -> bool:
+        del forward_id
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Sandbox backend {self.backend_id!r} does not support port forwarding",
+            {"backend_id": self.backend_id},
+        )
+
 
 class DockerSandboxBackend(SandboxBackendProto):
     """Built-in ``local_container`` (Docker) sandbox backend."""
@@ -725,6 +752,7 @@ class DockerSandboxBackend(SandboxBackendProto):
             supports_ro_git=True,
             supports_native_checkpoint=False,
             supports_suspend_resume=False,
+            supports_port_forward=False,
             supports_apply_patch=True,
             supports_grep=True,
             supports_glob=True,
@@ -742,6 +770,7 @@ class DockerSandboxBackend(SandboxBackendProto):
             supports_ro_git=True,
             supports_native_checkpoint=False,
             supports_suspend_resume=False,
+            supports_port_forward=False,
             configured=True,
             capabilities=caps,
         )

@@ -366,6 +366,9 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             "sandbox.git.diff": self._sandbox_git_diff,
             "sandbox.checkpoint.create": self._sandbox_checkpoint_create,
             "sandbox.checkpoint.restore": self._sandbox_checkpoint_restore,
+            "sandbox.port.forward": self._sandbox_port_forward,
+            "sandbox.port.unforward": self._sandbox_port_unforward,
+            "sandbox.port.list": self._sandbox_port_list,
             "ui.render": self._ui_render,
             "ui.action": self._ui_action,
             "sink.deliver": self._sink_deliver,
@@ -660,7 +663,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             act = self._sessions.pop(sid, None)
             if act is not None:
                 try:
-                    await act.session.destroy()
+                    await self._destroy_active_session(act.session)
                 except Exception:  # noqa: BLE001
                     pass
         for bid in list(loaded.sandbox_backends.keys()):

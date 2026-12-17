@@ -727,3 +727,98 @@ class CommandOpsMethodsMixin:
         raise invalid_params(
             "Usage: /worktree <list|create [name] [branch]|apply <id>|remove <id> [--force]>"
         )
+
+    async def _cmd_ports(self, params: dict[str, Any]) -> dict[str, Any]:
+        tid = params.get("thread_id")
+        if not tid:
+            raise invalid_params("thread_id is required for /ports")
+        raw = str(params.get("args") or "").strip()
+        parts = raw.split() if raw else ["list"]
+        sub = parts[0].lower()
+
+        if sub in ("list", "ls"):
+            res = await self._rpc_sandbox_port_list({"thread_id": str(tid)})
+            ports = res.get("ports") or []
+            if not res.get("supports_port_forward") and not ports:
+                return {
+                    "kind": "message",
+                    "output": (
+                        f"Sandbox backend {res.get('backend_id')!r} does not support port forwarding."
+                    ),
+                    **res,
+                }
+            if not ports:
+                return {
+                    "kind": "message",
+                    "output": (
+                        "No active forwarded ports. Use `/ports forward <remote_port> [local_port]` "
+                        "to map a sandbox port to 127.0.0.1."
+                    ),
+                    **res,
+                }
+            lines = [f"Forwarded ports ({len(ports)}):"]
+            for p in ports:
+                target = (
+                    p.get("local_url")
+                    or p.get("preview_url")
+                    or (
+                        f"{p.get('local_host', '127.0.0.1')}:{p.get('local_port') or p.get('remote_port')}"
+                    )
+                )
+                label_sfx = f" ({p['label']})" if p.get("label") else ""
+                lines.append(
+                    f" - [{p.get('forward_id')}] :{p.get('remote_port')} -> {target}{label_sfx}"
+                )
+            return {"kind": "message", "output": "\n".join(lines), **res}
+
+        if sub in ("stop", "rm", "remove", "unforward", "close"):
+            if len(parts) < 2:
+                raise invalid_params("Usage: /ports stop <forward_id|remote_port>")
+            target = parts[1].strip()
+            req: dict[str, Any] = {"thread_id": str(tid)}
+            if target.isdigit():
+                req["remote_port"] = int(target)
+            else:
+                req["forward_id"] = target
+            res = await self._rpc_sandbox_port_unforward(req)
+            return {
+                "kind": "message",
+                "output": (
+                    f"Stopped port forward {res['forward_id']}."
+                    if res.get("unforwarded")
+                    else f"Port forward {res['forward_id']} was not active."
+                ),
+                **res,
+            }
+
+        if sub in ("forward", "add", "open") or sub.isdigit():
+            args = parts[1:] if not sub.isdigit() else parts
+            if not args or not args[0].isdigit():
+                raise invalid_params(
+                    "Usage: /ports forward <remote_port> [local_port] [http|https|tcp]"
+                )
+            req = {"thread_id": str(tid), "remote_port": int(args[0])}
+            rest = args[1:]
+            if rest and rest[0].isdigit():
+                req["local_port"] = int(rest[0])
+                rest = rest[1:]
+            if rest and rest[0].lower() in ("http", "https", "tcp"):
+                req["protocol"] = rest[0].lower()
+                rest = rest[1:]
+            if rest:
+                req["label"] = " ".join(rest)
+            res = await self._rpc_sandbox_port_forward(req)
+            url = (
+                res.get("local_url")
+                or res.get("preview_url")
+                or f"127.0.0.1:{res.get('local_port')}"
+            )
+            return {
+                "kind": "message",
+                "output": f"Forwarded :{res['remote_port']} -> {url} (id: {res['forward_id']})",
+                **res,
+            }
+
+        raise invalid_params(
+            "Usage: /ports [list | forward <remote_port> [local_port] | stop <forward_id|remote_port>]"
+        )

@@ -9,6 +9,7 @@ import type {
   GitDiffResult,
   InstalledPluginInfo,
   PluginUiViewDescriptor,
+  SandboxPortForwardInfo,
   SandboxSessionStatus,
   SubagentRunRecord,
 } from '../../../rpc/protocol';
@@ -49,6 +50,7 @@ export function useInspectorLoaders({
   const [threadMcp, setThreadMcp] = useState<Record<string, unknown>[]>([]);
   const [inspectorPluginViews, setInspectorPluginViews] = useState<PluginUiViewDescriptor[]>([]);
   const [sandboxStatus, setSandboxStatus] = useState<SandboxSessionStatus | null>(null);
+  const [sandboxPorts, setSandboxPorts] = useState<SandboxPortForwardInfo[]>([]);
   const [sandboxBusy, setSandboxBusy] = useState(false);
   const [launcherTasks, setLauncherTasks] = useState<BackgroundTaskRecord[]>([]);
   const [launcherRuns, setLauncherRuns] = useState<SubagentRunRecord[]>([]);
@@ -113,23 +115,36 @@ export function useInspectorLoaders({
     [client, threadId],
   );
 
+  const loadSandboxPorts = useCallback(async () => {
+    if (!threadId) return;
+    try {
+      const res = await client.call('sandbox.port.list', { thread_id: threadId });
+      setSandboxPorts(Array.isArray(res.ports) ? res.ports : []);
+    } catch {
+      setSandboxPorts([]);
+    }
+  }, [client, threadId]);
+
   const loadPlugins = useCallback(async () => {
     setPluginsLoading(true);
     try {
-      const [p, m, sb] = await Promise.all([
+      const [p, m, sb, portsRes] = await Promise.all([
         client.call('plugin.list', { thread_id: threadId }),
         client.call('mcp.list', { thread_id: threadId }),
         client.call('sandbox.session.status', { thread_id: threadId }).catch(() => null),
+        client.call('sandbox.port.list', { thread_id: threadId }).catch(() => null),
       ]);
       const pList = Array.isArray(p) ? p : (p.plugins ?? []);
       const mList = Array.isArray(m) ? m : (m.servers ?? []);
       setThreadPlugins(pList);
       setThreadMcp(mList as Record<string, unknown>[]);
       setSandboxStatus(sb);
+      setSandboxPorts(portsRes && Array.isArray(portsRes.ports) ? portsRes.ports : []);
     } catch {
       setThreadPlugins([]);
       setThreadMcp([]);
       setSandboxStatus(null);
+      setSandboxPorts([]);
     } finally {
       setPluginsLoading(false);
     }
@@ -216,6 +231,9 @@ export function useInspectorLoaders({
     inspectorPluginViews,
     sandboxStatus,
     setSandboxStatus,
+    sandboxPorts,
+    setSandboxPorts,
+    loadSandboxPorts,
     sandboxBusy,
     setSandboxBusy,
     launcherTasks,

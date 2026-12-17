@@ -137,6 +137,7 @@
 | `/fast [on\|off]` | `thread.configure` | 切换快速档/低延迟 `ModelCapabilityProfile` 设置（`midtier-fast` 对比 `frontier-cloud`）。 |
 | `/permissions` | `thread.configure` | 在轮次之间检查或调整 `ApprovalPolicy`（`ask` / `auto` / `full`）与 `execpolicy` 放行规则。 |
 | `/sandbox` | `thread.configure` / `sandbox.session.status` | 检查绑定的 `SandboxBackend`、`SandboxSession` 健康状态以及 `SandboxPolicy`（`read-only`、`workspace-write`、`danger-full-access`）。策略/容器切换在 Thread 启动时绑定，绝不在任务中途应用。 |
+| `/ports [list \| forward <remote> [local] \| stop <id\|remote>]` | `sandbox.port.list` / `sandbox.port.forward` / `sandbox.port.unforward` | 列出、创建或停止当前线程 `SandboxSession` 上的本地回环端口映射（`127.0.0.1`）。 |
 | `/connect [provider\|list]` | `command.execute` (`connect`，别名 `/provider`) | 打开交互式提供商配置向导（在 TTY 中）或将当前 `Thread` 切换到已配置的提供商。 |
 | `/config [key=val]` | `config.get` / `config.set` | 读取或更新持久化的 Tobi 配置（`~/.tobi/config.toml`）。 |
 | `/init` | `command.execute` (`init`) | 为工作区生成或更新初始 `AGENTS.md` 与 `.tobi/rules/` 模板。 |

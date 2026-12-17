@@ -281,3 +281,108 @@
     opacity: 0.45;
   }
 }
+
+@keyframes tobi-egg-nudge {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  35% {
+    transform: scale(1.12) rotate(-6deg);
+  }
+  70% {
+    transform: scale(0.95) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes tobi-egg-letter-pop {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px) scale(0.45);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(4px) scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes tobi-egg-reset-flip {
+  0% {
+    opacity: 0;
+    transform: scale(0.7) rotateX(65deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06) rotateX(-8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotateX(0deg);
+  }
+}
+
+@keyframes tobi-egg-swap-up {
+  0% {
+    opacity: 0.35;
+    transform: translate(14px, -10px) scale(0.82);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-2px, -3px) scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes tobi-egg-swap-down {
+  0% {
+    opacity: 0.35;
+    transform: translate(-14px, 10px) scale(0.82);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(2px, 3px) scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+.tobi-egg-nudge {
+  animation: tobi-egg-nudge 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tobi-egg-letter-pop {
+  animation: tobi-egg-letter-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tobi-egg-reset-flip {
+  animation: tobi-egg-reset-flip 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tobi-egg-swap-up {
+  animation: tobi-egg-swap-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tobi-egg-swap-down {
+  animation: tobi-egg-swap-down 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tobi-egg-nudge,
+  .tobi-egg-letter-pop,
+  .tobi-egg-reset-flip,
+  .tobi-egg-swap-up,
+  .tobi-egg-swap-down {
+    animation: none !important;
+  }
+}

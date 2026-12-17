@@ -17,9 +17,11 @@ from .protocol import (
     SandboxExecStartParams,
     SandboxFsParams,
     SandboxGitDiffParams,
+    SandboxPortForwardParams,
+    SandboxPortUnforwardParams,
     SandboxSessionIdParams,
 )
-from .sandbox import ExecRequest, SandboxSession, SessionCreateRequest
+from .sandbox import ExecRequest, PortForwardRequest, SandboxSession, SessionCreateRequest
 
 
 @dataclass
@@ -86,11 +88,25 @@ class SandboxWorkerMixin:
         act = self._resolve_session(req.session_id)
         return (await act.session.resume()).model_dump()
 
+    async def _destroy_active_session(self, session: SandboxSession) -> None:
+        """Best-effort close active port forwards before destroying a sandbox session."""
+        if type(session).port_unforward is not SandboxSession.port_unforward:
+            try:
+                active_ports = await session.port_list()
+            except Exception:  # noqa: BLE001
+                active_ports = []
+            for p in active_ports:
+                try:
+                    await session.port_unforward(p.forward_id)
+                except Exception:  # noqa: BLE001
+                    pass
+        await session.destroy()
+
     async def _sandbox_session_destroy(self, params: dict[str, Any]) -> dict[str, Any]:
         req = SandboxSessionIdParams.model_validate(params)
         act = self._sessions.pop(req.session_id, None)
         if act is not None:
-            await act.session.destroy()
+            await self._destroy_active_session(act.session)
         return {"session_id": req.session_id, "destroyed": True}
 
     async def _sandbox_exec_start(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -213,3 +229,40 @@ class SandboxWorkerMixin:
         act = self._resolve_session(req.session_id)
         restored = await act.session.checkpoint_restore(req.checkpoint_id)
         return {"checkpoint_id": req.checkpoint_id, "restored": bool(restored)}
+
+    async def _sandbox_port_forward(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPortForwardParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).port_forward is SandboxSession.port_forward:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "port_forward not implemented by sandbox",
+                {"capability": "port_forward"},
+            )
+        fwd_req = PortForwardRequest(
+            remote_port=req.remote_port,
+            local_port=req.local_port,
+            protocol=req.protocol,  # type: ignore[arg-type]
+            label=req.label,
+            public_preview=req.public_preview,
+        )
+        info = await act.session.port_forward(fwd_req)
+        return info.model_dump()
+
+    async def _sandbox_port_unforward(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPortUnforwardParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).port_unforward is SandboxSession.port_unforward:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "port_unforward not implemented by sandbox",
+                {"capability": "port_forward"},
+            )
+        ok = await act.session.port_unforward(req.forward_id)
+        return {"forward_id": req.forward_id, "unforwarded": bool(ok)}
+
+    async def _sandbox_port_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        ports = await act.session.port_list()
+        return {"ports": [p.model_dump() for p in ports]}

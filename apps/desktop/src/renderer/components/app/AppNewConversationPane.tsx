@@ -103,6 +103,7 @@ export interface AppNewConversationPaneProps {
   selectAgentMode: (next: AgentMode) => Promise<void>;
   activity: ActivityEvent;
   onPluginNotify: (msg: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
+  onOpenTiboPlugin?: () => void;
   isSplitPane?: boolean;
   isFocusedPane?: boolean;
   onClosePane?: () => void;
@@ -174,6 +175,7 @@ export function AppNewConversationPane({
   selectAgentMode,
   activity,
   onPluginNotify,
+  onOpenTiboPlugin,
   isSplitPane = false,
   isFocusedPane = true,
   onClosePane,
@@ -304,6 +306,7 @@ export function AppNewConversationPane({
           }}
           onAttach={() => void addProjectFolder()}
           onOpenPlugins={() => setView('plugins')}
+          onOpenTiboPlugin={onOpenTiboPlugin}
           onOpenCommands={() => openPalette('commands')}
           onOpenTelemetry={() => setTelemetryOpen((v) => !v)}
           telemetryOpen={telemetryOpen}

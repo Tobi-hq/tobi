@@ -178,6 +178,25 @@ class TokenUsage(BaseModel):
 SandboxKind = Literal["local_os", "local_container", "remote_cloud"]
 SandboxFsMode = Literal["host_shared", "proxied"]
 SandboxSessionState = Literal["ready", "starting", "suspended", "error", "destroyed"]
+PortProtocol = Literal["http", "https", "tcp"]
+PortForwardState = Literal["active", "starting", "stopped", "error"]
+
+
+class PortForwardInfo(BaseModel):
+    """Forwarded or published port descriptor for a ``SandboxSession``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    forward_id: str
+    remote_port: int
+    local_host: str = "127.0.0.1"
+    local_port: int | None = None
+    protocol: PortProtocol = "http"
+    local_url: str | None = None
+    preview_url: str | None = None
+    label: str = ""
+    state: PortForwardState = "active"
+    error: str | None = None
 
 
 class SandboxCapabilities(BaseModel):
@@ -190,6 +209,7 @@ class SandboxCapabilities(BaseModel):
     supports_ro_git: bool = False
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
+    supports_port_forward: bool = False
     supports_apply_patch: bool = False
     supports_grep: bool = False
     supports_glob: bool = False
@@ -212,6 +232,7 @@ class SandboxBackendInfo(BaseModel):
     supports_ro_git: bool = False
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
+    supports_port_forward: bool = False
     configured: bool = True
     capabilities: SandboxCapabilities = Field(default_factory=SandboxCapabilities)
 
@@ -230,6 +251,7 @@ class SandboxSessionStatus(BaseModel):
     workspace_root: str = ""
     workspace_handle: str | None = None
     policy: SandboxPolicy = "workspace-write"
+    supports_port_forward: bool = False
     health: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
 

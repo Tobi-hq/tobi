@@ -19,7 +19,8 @@ import { useI18n } from '../i18n';
 import { Composer, type AgentMode, type ExecEnv, type SecurityTier } from './Composer';
 import { EnvSelectorMenu, SandboxBackendMenu } from './panes/EnvironmentSelectorMenus';
 import { WorkspaceSelectorMenu } from './panes/WorkspaceSelectorMenu';
-import { ScrollArea, TobiLogoMark } from './ui';
+import { TobiLogoEasterEgg } from './TobiLogoEasterEgg';
+import { ScrollArea } from './ui';
 
 /** Project/workspace item displayed in the `NewConversationView` picker and `CommandPalette`. */
 export interface WorkspaceOption {
@@ -54,6 +55,7 @@ interface Props {
   onSend: (prompt: string, attachments?: TurnAttachment[]) => void;
   onAttach?: () => void;
   onOpenPlugins?: () => void;
+  onOpenTiboPlugin?: () => void;
   onOpenCommands?: () => void;
   onOpenTelemetry?: () => void;
   telemetryOpen?: boolean;
@@ -102,6 +104,7 @@ export const NewConversationView = memo(function NewConversationView({
   onSend,
   onAttach,
   onOpenPlugins,
+  onOpenTiboPlugin,
   onOpenCommands,
   onOpenTelemetry,
   telemetryOpen,
@@ -139,9 +142,7 @@ export const NewConversationView = memo(function NewConversationView({
     >
       <div className="flex w-full max-w-[960px] flex-col items-center gap-7">
         <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-hairline bg-surface-container-low text-on-surface shadow-composer">
-            <TobiLogoMark size={28} />
-          </div>
+          <TobiLogoEasterEgg onOpenTiboPlugin={onOpenTiboPlugin} />
           <h2 className="font-headline text-headline-lg text-on-surface">
             {t('newConv.title')}
           </h2>

@@ -159,6 +159,18 @@ export function useInspectorState({
     [loaders, openOrFocusTool],
   );
 
+  const openUrlInBrowser = useCallback(
+    (url: string) => {
+      const trimmed = url.trim();
+      if (!trimmed) return;
+      setBrowserDraft(trimmed);
+      setBrowserUrl(trimmed);
+      setBrowserNonce((n) => n + 1);
+      openOrFocusTool('browser', { allowMultiple: false });
+    },
+    [openOrFocusTool],
+  );
+
   useEffect(() => {
     if (!tabRequest || !tabRequest.nonce) return;
     if (tabRequest.kind === 'launcher') {
@@ -273,6 +285,7 @@ export function useInspectorState({
     openPluginViewTab,
     selectExplorerFile,
     openFileInExplorer,
+    openUrlInBrowser,
     closeTab,
     refreshActiveTab,
   };

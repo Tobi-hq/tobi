@@ -99,6 +99,7 @@ supports_network_isolation = true
 supports_ro_git = true
 supports_native_checkpoint = true
 supports_suspend_resume = true
+supports_port_forward = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -326,6 +327,7 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `sandbox.fs.apply_patch` / `grep` / `glob` | Server -> Host | High-level single-RTT batch workspace operations inside the sandbox. |
 | | `sandbox.git.status` / `git.diff` | Server -> Host | Workspace VCS inspection inside the sandbox. |
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | Pre-turn checkpoint capture and deterministic `turn.rollback` restore. |
+| | `sandbox.port.forward` / `port.unforward` / `port.list` | Server -> Host | Map sandbox ports cleanly to loopback `127.0.0.1:<local_port>` (or managed HTTPS preview URLs) and tear down tunnels on `destroy`. |
 | **Frontend UI** | `ui.render` | Server -> Host | Render initial/refreshed `PluginUiTree` for a Declarative UI slot. |
 | | `ui.action` | Server -> Host | Dispatch user button/form/tab interaction and receive updated UI tree/effects. |
 | **Reverse Streams** | `stream.chunk` | Host -> Server | Stream `stdout`/`stderr`/progress chunks for active `exec` or `tool.invoke`, plus `stream_kind = "provider_llm"` (`text` / `reasoning` deltas) for Tier B `custom_transport`. |
@@ -343,7 +345,7 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
 
 1. **`SandboxBackend` (Global Descriptor & Factory)**:
    - Registered by built-in OS backends or by `[capabilities.sandbox]` plugins.
-   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, and optional config/secret requirements.
+   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, and optional config/secret requirements.
 2. **`SandboxSession` (Bound to `ThreadState`)**:
    - Created once during `thread.create` using the chosen `sandbox_backend` (defaulting to the local OS backend) and `sandbox_policy`.
    - Frozen for the lifetime of the `Thread`. Any attempt to change `sandbox_policy` or `sandbox_backend` mid-task fails with `-32006 SANDBOX_SWITCH_FORBIDDEN`.
@@ -369,6 +371,10 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
    - `checkpoint_create(turn_id)` and `checkpoint_restore(checkpoint_id)` power pre-turn snapshots and `turn.rollback`:
      - Default strategy: lightweight Git tree/ref snapshots (`git write-tree` + `refs/tobi/checkpoints/<thread_id>/<turn_id>`) executed inside the sandbox.
      - Native strategy (when `supports_native_checkpoint = true`): container/disk/microVM snapshots that capture uncommitted files **and** environment/dependency changes together.
+5. **Port Forwarding (`port_forward`, `port_unforward`, `port_list`)**:
+   - When `supports_port_forward = true` (or `SandboxSession.port_forward` is overridden), cloud/container sandboxes map remote listening ports cleanly back to local loopback (`127.0.0.1` / `localhost` / `::1`) via `PortForwardRequest` -> `PortForwardInfo` (`forward_id`, `remote_port`, `local_host`, `local_port`, `protocol`, `local_url`, `preview_url`, `label`, `state`).
+   - **Loopback-Only Security Invariant**: `tobi-harness` rejects any non-loopback `local_host` (such as `"0.0.0.0"`) or non-`http(s)` `preview_url` with `-32012 PLUGIN_PERMISSION_DENIED`.
+   - **Leak-Free Lifecycle Cleanup**: `tobi-plugin-host` automatically calls `port_unforward` on active tunnels before `sandbox.session.destroy` and plugin unload.
 
 ### 5.3 Honest 3-Tier Security Enforcement
 
@@ -669,6 +675,9 @@ Full wire envelope semantics (`seq_id`, `thread.event`, Bearer pairing auth) fol
 | `sandbox.session.status` | `{ thread_id }` | Returns bound `SandboxSession` state (`backend_id`, `session_id`, `state`, `fs_mode`, health metrics). |
 | `sandbox.session.suspend` | `{ thread_id }` | Requests clean suspension of a `supports_suspend_resume` sandbox session (rejected if a Turn is actively running). |
 | `sandbox.session.resume` | `{ thread_id }` | Resumes a suspended `SandboxSession` before inspection or the next Turn. |
+| `sandbox.port.list` | `{ thread_id }` | Lists active forwarded ports (`PortForwardInfo[]`) and `supports_port_forward` for the thread's bound `SandboxSession`. |
+| `sandbox.port.forward` | `{ thread_id, remote_port, local_port?, protocol?, label?, public_preview? }` | Forwards a sandbox port to local loopback (`127.0.0.1` / `localhost` / `::1`) and returns `{ thread_id, port, ...PortForwardInfo }`. |
+| `sandbox.port.unforward` | `{ thread_id, forward_id? \| remote_port? }` | Stops an active sandbox port forward and cleans up its tunnel. |
 
 ### 8.5 Extension Error Codes (`-32009` .. `-32014`)
 

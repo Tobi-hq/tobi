@@ -47,6 +47,13 @@ workbench.noPluginsTitle: No active plugins or MCP servers
 workbench.noPluginsDesc: Enabled plugins and MCP servers will appear here on new threads.
 workbench.pluginViews: Plugin Views
 workbench.sandboxSession: Sandbox Session
+workbench.forwardedPorts: Forwarded Ports
+workbench.remotePortPlaceholder: Remote port
+workbench.localPortPlaceholder: Local port (auto)
+workbench.forwardPort: Forward
+workbench.stopForward: Stop port forward
+workbench.noForwardedPorts: No active forwarded ports.
+workbench.portForwardFailed: "Failed to forward port: {error}"
 workbench.suspend: Suspend
 workbench.resume: Resume
 workbench.loadingPlugins: Loading thread plugins…

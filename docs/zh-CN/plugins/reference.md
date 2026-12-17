@@ -27,7 +27,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 | `[plugin].python_requires` | `str` | `">=3.11"` | 最低 Python 版本要求 |
 | `[plugin].dependencies` | `list[str]` | `[]` | PEP 508 依赖列表（解析进共享的 `~/.tobi/plugin-env/`） |
 | `[capabilities.backend]` | object | 可选 | `entry`（`"mod:app"`）、`tools`、`commands`、`rpc_namespace` |
-| `[capabilities.sandbox]` | object | 可选 | `entry`、`backend_id`、`kind`（`local_os` \| `local_container` \| `remote_cloud`）、`fs_mode`（`host_shared` \| `proxied`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume` |
+| `[capabilities.sandbox]` | object | 可选 | `entry`、`backend_id`、`kind`（`local_os` \| `local_container` \| `remote_cloud`）、`fs_mode`（`host_shared` \| `proxied`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward` |
 | `[capabilities.frontend]` | object | 可选 | `declarative_views[]`（`id`, `slot`, `slot_mode`, `slot_key`, `order`, `title`, `icon`, `default_pinned`, `settings_group`）、`webview_slots[]`（同上并含 `assets_dir`, `entry_html`）与 `tui_frontends[]`（`id`, `runtime`: `"python" \| "native"`, `modes`, `entry`/`command`） |
 | `[[capabilities.themes]]` | list | 可选 | 纯数据主题数组（`id`, `name`, `appearance`: `"light" \| "dark"`, `file`, `description`） |
 | `[[capabilities.triggers]]` | list | 可选 | 自动化事件触发器声明（`event_type`, `title`, `description`, `payload_schema`） |
@@ -81,9 +81,9 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 
 ### 沙箱基类与 DTO
 
-- **`SandboxBackend`：** 属性 `backend_id`、`kind`、`fs_mode`、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_grep`、`supports_glob`、`supports_apply_patch`；方法 `capabilities() -> SandboxCapabilities`、`async create_session(req: SessionCreateRequest) -> SandboxSession`
-- **`SandboxSession`：** `status()`、`suspend()`、`resume()`、`destroy()`、`exec(ExecRequest) -> ExecResult`、`cancel(exec_id)`、`fs_list()`、`fs_stat()`、`fs_read()`、`fs_write()`、`fs_delete()`、可选单 RTT 批量方法 `fs_apply_patch()` / `fs_grep()` / `fs_glob()`、`git_status()`、`git_diff()`、`checkpoint_create()`、`checkpoint_restore()`
-- **沙箱 DTO：** `SandboxCapabilities`、`SessionCreateRequest`、`SandboxSessionInfo`、`ExecRequest`、`ExecResult`、`FsEntry`、`FsStat`、`GrepMatch`、`PatchResult`、`GitStatus`、`GitDiff`、`CheckpointRef`
+- **`SandboxBackend`：** 属性 `backend_id`、`kind`、`fs_mode`、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward`、`supports_grep`、`supports_glob`、`supports_apply_patch`；方法 `capabilities() -> SandboxCapabilities`、`async create_session(req: SessionCreateRequest) -> SandboxSession`
+- **`SandboxSession`：** `status()`、`suspend()`、`resume()`、`destroy()`、`exec(ExecRequest) -> ExecResult`、`cancel(exec_id)`、`fs_list()`、`fs_stat()`、`fs_read()`、`fs_write()`、`fs_delete()`、可选单 RTT 批量方法 `fs_apply_patch()` / `fs_grep()` / `fs_glob()`、`git_status()`、`git_diff()`、`checkpoint_create()`、`checkpoint_restore()`、可选端口映射方法 `port_forward(PortForwardRequest) -> PortForwardInfo` / `port_unforward(forward_id) -> bool` / `port_list() -> list[PortForwardInfo]`
+- **沙箱 DTO：** `SandboxCapabilities`、`SessionCreateRequest`、`SandboxSessionInfo`、`ExecRequest`、`ExecResult`、`FsEntry`、`FsStat`、`GrepMatch`、`PatchResult`、`GitStatus`、`GitDiff`、`CheckpointRef`、`PortForwardRequest`、`PortForwardInfo`
 
 ### 模型供应商基类与 DTO（`tobi_plugin_sdk.provider`）
 
@@ -188,7 +188,7 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 - **市场：** `marketplace.source.list`、`marketplace.source.add`、`marketplace.source.remove`、`marketplace.sync`、`marketplace.search`、`marketplace.detail`
 - **生命周期与配置：** `plugin.list`、`plugin.install`、`plugin.uninstall`、`plugin.enable`、`plugin.disable`、`plugin.configure`、`plugin.reload`、`plugin.secrets.set`、`plugin.secrets.delete`、`plugin.secrets.status`、`thread.reload`
 - **UI 与主题：** `plugin.ui.list`、`plugin.ui.render`、`plugin.ui.action`、`plugin.ui.token`、`theme.list`、`theme.get`、`theme.override`、`theme.clear_override`、`ext.<publisher>.<name>.*`
-- **沙箱、供应商与自动化：** `sandbox.backend.list`、`sandbox.session.status`、`sandbox.session.suspend`、`sandbox.session.resume`、`provider.list`、`provider.quota`、`provider.auth.{start,poll,complete,cancel,logout,status}`、`automation.*`、`daemon.*`
+- **沙箱、供应商与自动化：** `sandbox.backend.list`、`sandbox.session.status`、`sandbox.session.suspend`、`sandbox.session.resume`、`sandbox.port.list`、`sandbox.port.forward`、`sandbox.port.unforward`、`provider.list`、`provider.quota`、`provider.auth.{start,poll,complete,cancel,logout,status}`、`automation.*`、`daemon.*`
 - **统一 `@` 提及与附件：** `mention.search`（`scope`: `"all"|"files"|"rules"|"conversations"|"skills"|"archive"|"plugins"|"plugin_provider"`）、`mention.resolve`（`kind`: `"file"|"rule"|"conversation"|"skill"|"archive_step"|"plugin"|"plugin_item"`，默认 `max_bytes=32768`、上限 `65536`）、`turn.start` `attachments`（不改写静态前缀与 Frozen Toolset）
 
 ### 扩展错误码

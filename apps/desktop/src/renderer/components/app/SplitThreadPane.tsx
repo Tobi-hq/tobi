@@ -117,6 +117,7 @@ export interface SplitThreadPaneProps {
   onDiffRefreshNeeded: () => void;
   onTasksRefreshNeeded: () => void;
   archivedThreadIds?: string[];
+  onOpenTiboPlugin?: () => void;
   showWindowControls: boolean;
 }
 
@@ -593,6 +594,7 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
           }}
           onAttach={() => void addProjectFolder()}
           onOpenPlugins={() => setView('plugins')}
+          onOpenTiboPlugin={props.onOpenTiboPlugin}
           onOpenCommands={() => openPalette('commands')}
           onOpenTelemetry={() => setTelemetryOpen((v) => !v)}
           telemetryOpen={telemetryOpen}

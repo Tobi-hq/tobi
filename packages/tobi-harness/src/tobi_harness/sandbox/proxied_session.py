@@ -10,10 +10,12 @@ import inspect
 import re
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import urlparse
 
 from tobi_core.seams import SandboxBackend as SandboxBackendProto
 from tobi_core.seams import SandboxSession as SandboxSessionProto
 from tobi_core.types import (
+    PortForwardInfo,
     SandboxBackendInfo,
     SandboxFsMode,
     SandboxPolicy,
@@ -45,6 +47,90 @@ def _is_method_unsupported(exc: Exception) -> bool:
     return "method not found" in msg or "not implemented" in msg or "unsupported" in msg
 
 
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+_PORT_PROTOCOLS: frozenset[str] = frozenset({"http", "https", "tcp"})
+
+
+def _validate_port_number(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not (1 <= value <= 65535):
+        raise RpcError(INVALID_PARAMS, f"{field} must be an integer between 1 and 65535")
+    return int(value)
+
+
+def _normalize_port_forward_info(raw: dict[str, Any]) -> dict[str, Any]:
+    data = dict(raw or {})
+    remote_port = _validate_port_number(data.get("remote_port"), "remote_port")
+    local_port_raw = data.get("local_port")
+    local_port = (
+        _validate_port_number(local_port_raw, "local_port") if local_port_raw is not None else None
+    )
+
+    local_host = str(data.get("local_host") or "127.0.0.1").strip() or "127.0.0.1"
+    host_key = local_host.strip("[]").lower()
+    if host_key not in _LOOPBACK_HOSTS:
+        raise RpcError(
+            PLUGIN_PERMISSION_DENIED,
+            "Sandbox port forwarding must bind to a loopback host (127.0.0.1/localhost/::1)",
+            {"local_host": local_host},
+        )
+
+    protocol = str(data.get("protocol") or "http").strip().lower() or "http"
+    if protocol not in _PORT_PROTOCOLS:
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Unsupported port protocol {protocol!r}; expected http, https, or tcp",
+        )
+
+    preview_url_raw = data.get("preview_url")
+    preview_url: str | None = None
+    if preview_url_raw is not None and str(preview_url_raw).strip():
+        preview_url = str(preview_url_raw).strip()
+        parsed_preview = urlparse(preview_url)
+        if parsed_preview.scheme.lower() not in ("http", "https") or not parsed_preview.netloc:
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                "Sandbox preview_url must use an http:// or https:// origin",
+                {"preview_url": preview_url},
+            )
+
+    local_url_raw = data.get("local_url")
+    local_url: str | None = None
+    if local_url_raw is not None and str(local_url_raw).strip():
+        local_url = str(local_url_raw).strip()
+        parsed_local = urlparse(local_url)
+        local_hostname = (parsed_local.hostname or "").lower()
+        if (
+            parsed_local.scheme.lower() not in _PORT_PROTOCOLS
+            or not parsed_local.netloc
+            or local_hostname not in _LOOPBACK_HOSTS
+        ):
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                "Sandbox local_url must target a loopback host (127.0.0.1/localhost/::1)",
+                {"local_url": local_url},
+            )
+    elif local_port is not None:
+        host_fmt = f"[{host_key}]" if ":" in host_key else local_host
+        local_url = f"{protocol}://{host_fmt}:{local_port}"
+
+    forward_id = str(data.get("forward_id") or "").strip() or f"fwd_{remote_port}"
+    normalized = PortForwardInfo.model_validate(
+        {
+            "forward_id": forward_id,
+            "remote_port": remote_port,
+            "local_host": local_host,
+            "local_port": local_port,
+            "protocol": protocol,
+            "local_url": local_url,
+            "preview_url": preview_url,
+            "label": str(data.get("label") or ""),
+            "state": str(data.get("state") or "active"),
+            "error": data.get("error"),
+        }
+    )
+    return normalized.model_dump()
+
+
 class ProxiedSandboxSession(SandboxSessionProto):
     """Bridges a ``proxied`` Sandbox Plugin inside ``PluginHostSupervisor``."""
 
@@ -62,6 +148,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         supports_apply_patch: bool | None = None,
         supports_grep: bool | None = None,
         supports_glob: bool | None = None,
+        supports_port_forward: bool | None = None,
     ) -> None:
         self._supervisor = supervisor
         self.info = info
@@ -82,6 +169,11 @@ class ProxiedSandboxSession(SandboxSessionProto):
         )
         self._supports_grep = caps.supports_grep if supports_grep is None else supports_grep
         self._supports_glob = caps.supports_glob if supports_glob is None else supports_glob
+        self._supports_port_forward = (
+            bool(caps.supports_port_forward or info.supports_port_forward)
+            if supports_port_forward is None
+            else bool(supports_port_forward)
+        )
         self._supports_native_checkpoint = info.supports_native_checkpoint
 
     async def _call(self, method: str, params: dict[str, Any]) -> Any:
@@ -135,6 +227,10 @@ class ProxiedSandboxSession(SandboxSessionProto):
         data.setdefault("workspace_root", self.workspace_root)
         data.setdefault("workspace_handle", self.workspace_handle)
         data.setdefault("policy", self.policy)
+        if "supports_port_forward" in data:
+            self._supports_port_forward = bool(data["supports_port_forward"])
+        else:
+            data["supports_port_forward"] = self._supports_port_forward
         st = SandboxSessionStatus.model_validate(data)
         self._state = st.state
         return st
@@ -841,6 +937,91 @@ class ProxiedSandboxSession(SandboxSessionProto):
             )
         return True
 
+    # -- port forwarding --------------------------------------------------
+    async def port_forward(
+        self,
+        *,
+        remote_port: int,
+        local_port: int | None = None,
+        protocol: str = "http",
+        label: str = "",
+        public_preview: bool = False,
+    ) -> dict[str, Any]:
+        r_port = _validate_port_number(remote_port, "remote_port")
+        l_port = _validate_port_number(local_port, "local_port") if local_port is not None else None
+        proto = str(protocol or "http").strip().lower() or "http"
+        if proto not in _PORT_PROTOCOLS:
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Unsupported port protocol {proto!r}; expected http, https, or tcp",
+            )
+        try:
+            if hasattr(self._supervisor, "sandbox_port_forward"):
+                raw = await self._supervisor.sandbox_port_forward(
+                    self.session_id,
+                    remote_port=r_port,
+                    local_port=l_port,
+                    protocol=proto,
+                    label=str(label or ""),
+                    public_preview=bool(public_preview),
+                )
+            else:
+                raw = await self._call(
+                    "sandbox.port.forward",
+                    {
+                        "remote_port": r_port,
+                        "local_port": l_port,
+                        "protocol": proto,
+                        "label": str(label or ""),
+                        "public_preview": bool(public_preview),
+                    },
+                )
+        except Exception as exc:
+            if _is_method_unsupported(exc):
+                self._supports_port_forward = False
+                raise RpcError(
+                    INVALID_PARAMS,
+                    f"Sandbox backend {self.backend_id!r} does not support port forwarding",
+                    {"backend_id": self.backend_id},
+                ) from None
+            raise
+        self._supports_port_forward = True
+        return _normalize_port_forward_info(dict(raw or {}))
+
+    async def port_unforward(self, forward_id: str) -> bool:
+        fid = str(forward_id or "").strip()
+        if not fid:
+            raise RpcError(INVALID_PARAMS, "forward_id is required")
+        try:
+            if hasattr(self._supervisor, "sandbox_port_unforward"):
+                res = await self._supervisor.sandbox_port_unforward(self.session_id, fid)
+                return bool(res)
+            res = await self._call("sandbox.port.unforward", {"forward_id": fid})
+            if isinstance(res, dict):
+                return bool(res.get("unforwarded", False))
+            return bool(res)
+        except Exception as exc:
+            if _is_method_unsupported(exc):
+                raise RpcError(
+                    INVALID_PARAMS,
+                    f"Sandbox backend {self.backend_id!r} does not support port forwarding",
+                    {"backend_id": self.backend_id},
+                ) from None
+            raise
+
+    async def port_list(self) -> list[dict[str, Any]]:
+        try:
+            if hasattr(self._supervisor, "sandbox_port_list"):
+                raw_ports = await self._supervisor.sandbox_port_list(self.session_id)
+            else:
+                res = await self._call("sandbox.port.list", {})
+                raw_ports = (res or {}).get("ports") or []
+        except Exception as exc:
+            if _is_method_unsupported(exc):
+                return []
+            raise
+        return [_normalize_port_forward_info(dict(p or {})) for p in (raw_ports or [])]
+
 
 class ProxiedSandboxBackend(SandboxBackendProto):
     """``SandboxBackend`` bridging a Stable Tier sandbox plugin in ``PluginHostSupervisor``."""
@@ -903,4 +1084,5 @@ class ProxiedSandboxBackend(SandboxBackendProto):
             supports_apply_patch=data.get("supports_apply_patch"),
             supports_grep=data.get("supports_grep"),
             supports_glob=data.get("supports_glob"),
+            supports_port_forward=data.get("supports_port_forward"),
         )

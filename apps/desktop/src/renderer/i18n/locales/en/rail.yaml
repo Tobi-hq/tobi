@@ -104,3 +104,5 @@ newConv.sandboxUnconfigured: unconfigured
 newConv.sandboxNoPolicy: no {policy}
 newConv.sandboxSuspendResume: suspend/resume
 newConv.sandboxNativeSnapshot: native snapshot
+newConv.tiboResetButton: RESET
+newConv.tiboClickHint: "Quota reset? Open ChatGPT subscription plugin"

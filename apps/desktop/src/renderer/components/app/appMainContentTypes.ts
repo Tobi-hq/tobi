@@ -158,4 +158,5 @@ export interface AppMainContentProps {
   goNewConversation: (recordHistory?: boolean, targetWorkspaceRoot?: string, projectId?: string) => void;
   split: ReturnType<typeof useSplitPanes>;
   onOpenAutomationSettings?: () => void;
+  onOpenTiboPlugin?: () => void;
 }

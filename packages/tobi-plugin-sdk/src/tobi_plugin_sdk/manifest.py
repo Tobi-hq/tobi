@@ -77,6 +77,7 @@ class SandboxCapability(SdkModel):
     supports_ro_git: bool = False
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
+    supports_port_forward: bool = False
 
 
 class DeclarativeViewDecl(SdkModel):

@@ -305,6 +305,39 @@ class HostSandboxProxyMixin:
         )
         return bool(res.get("restored", False))
 
+    async def sandbox_port_forward(
+        self,
+        session_id: str,
+        *,
+        remote_port: int,
+        local_port: int | None = None,
+        protocol: str = "http",
+        label: str = "",
+        public_preview: bool = False,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.port.forward",
+            {
+                "session_id": session_id,
+                "remote_port": remote_port,
+                "local_port": local_port,
+                "protocol": protocol,
+                "label": label,
+                "public_preview": public_preview,
+            },
+        )
+
+    async def sandbox_port_unforward(self, session_id: str, forward_id: str) -> bool:
+        res = await self.call(
+            "sandbox.port.unforward",
+            {"session_id": session_id, "forward_id": forward_id},
+        )
+        return bool(res.get("unforwarded", False))
+
+    async def sandbox_port_list(self, session_id: str) -> list[dict[str, Any]]:
+        res = await self.call("sandbox.port.list", {"session_id": session_id})
+        return list(res.get("ports", []))
+
     # -- Provider Plugin v1 proxies -----------------------------------------
 
     async def provider_auth_start(

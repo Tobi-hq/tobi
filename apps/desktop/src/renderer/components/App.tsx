@@ -381,6 +381,16 @@ export function App() {
           s.setSettingsInitialCategory('automations');
           s.setView('settings');
         }}
+        onOpenTiboPlugin={() => {
+          s.setPluginsFocus({
+            tab: 'marketplace',
+            capabilityFilter: 'providers',
+            query: 'chatgpt',
+            autoSelectQuery: true,
+            nonce: Date.now(),
+          });
+          s.setView('plugins');
+        }}
       />
 
       <AppOverlays

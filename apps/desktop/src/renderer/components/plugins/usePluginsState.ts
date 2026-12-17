@@ -32,6 +32,8 @@ export interface PluginsInitialFocus {
   section?: 'mcp';
   capabilityFilter?: CapabilityFilter;
   pluginId?: string;
+  query?: string;
+  autoSelectQuery?: boolean;
   nonce: number;
 }
 
@@ -63,10 +65,16 @@ export function usePluginsState({
   const [view, setView] = useState<View>(() =>
     initialFocus?.section === 'mcp' ? 'installed' : initialFocus?.tab ?? 'marketplace',
   );
-  const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>('all');
-  const [query, setQuery] = useState('');
+  const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>(
+    () => initialFocus?.capabilityFilter ?? 'all',
+  );
+  const [query, setQuery] = useState(() => initialFocus?.query ?? '');
   const mcpSectionRef = useRef<HTMLDivElement>(null);
   const lastFocusNonceRef = useRef(0);
+  const pendingAutoSelectQueryRef = useRef<string | null>(
+    initialFocus?.autoSelectQuery && initialFocus.query ? initialFocus.query : null,
+  );
+  const [installedLoaded, setInstalledLoaded] = useState(false);
 
   const [sources, setSources] = useState<MarketplaceSource[]>([]);
   const [marketPlugins, setMarketPlugins] = useState<MarketplacePluginSummary[]>([]);
@@ -138,6 +146,7 @@ export function usePluginsState({
     } catch (e) {
       setBannerNotice(e instanceof Error ? e.message : String(e));
     } finally {
+      setInstalledLoaded(true);
       setInstalledLoading(false);
     }
   }, [client, threadId, workspaceRoot]);
@@ -189,7 +198,59 @@ export function usePluginsState({
     if (initialFocus.capabilityFilter) {
       setCapabilityFilter(initialFocus.capabilityFilter);
     }
+    if (initialFocus.query !== undefined) {
+      setQuery(initialFocus.query);
+    }
+    pendingAutoSelectQueryRef.current =
+      initialFocus.autoSelectQuery && initialFocus.query ? initialFocus.query : null;
   }, [initialFocus]);
+
+  useEffect(() => {
+    const q = (pendingAutoSelectQueryRef.current || '').trim().toLowerCase();
+    if (!q || !installedLoaded || installedLoading) return;
+    pendingAutoSelectQueryRef.current = null;
+    const match = installedPlugins.find((p) => {
+      const id = pluginDisplayId(p).toLowerCase();
+      if (id.includes(q)) return true;
+      if ((p.name ?? '').toLowerCase().includes(q)) return true;
+      if ((p.summary ?? p.description ?? '').toLowerCase().includes(q)) return true;
+      return (p.providers ?? []).some(
+        (pr) =>
+          (pr.provider_id ?? '').toLowerCase().includes(q) ||
+          (pr.label ?? '').toLowerCase().includes(q),
+      );
+    });
+    if (match) {
+      setView('installed');
+      setDetailInstalled(match);
+      setDetailPlugin({
+        id: pluginDisplayId(match),
+        name: match.name ?? pluginDisplayId(match),
+        publisher:
+          match.publisher ??
+          (pluginDisplayId(match).includes('/') ? pluginDisplayId(match).split('/')[0] : 'local'),
+        summary: match.summary ?? match.description ?? '',
+        description: match.description ?? match.summary,
+        license: match.license,
+        trust_tier: match.trust_tier ?? 'local',
+        tier: match.tier,
+        plugin_api: match.plugin_api,
+        capabilities: match.capabilities ?? [],
+        homepage: match.homepage,
+        icon: match.icon,
+        latest: match.version,
+        version: match.version,
+        permissions: match.permissions ?? {},
+        providers: match.providers,
+        settings: match.settings_schema,
+        secrets: match.secrets_schema,
+        installed: true,
+        installed_version: match.version,
+        enabled: match.enabled,
+      });
+      setDetailTab('overview');
+    }
+  }, [initialFocus?.nonce, installedLoaded, installedLoading, installedPlugins]);
 
   useEffect(() => {
     if (!initialFocus?.pluginId || installedPlugins.length === 0) return;

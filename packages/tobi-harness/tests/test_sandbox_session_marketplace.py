@@ -902,5 +902,336 @@ maximum = 5
             self.assertTrue((broken_dest / "index.json").is_file())
 
 
+class _PortMockSupervisor(_MockProxiedSupervisor):
+    def __init__(self) -> None:
+        super().__init__()
+        self.ports: dict[str, dict[str, Any]] = {}
+        self.override_host: str | None = None
+        self.override_preview: str | None = None
+
+    def list_sandbox_backends(self) -> list[dict[str, Any]]:
+        descs = super().list_sandbox_backends()
+        descs[0]["supports_port_forward"] = True
+        return descs
+
+    async def sandbox_session_create(
+        self,
+        backend_id: str,
+        *,
+        thread_id: str,
+        workspace_root: str = "",
+        policy: str = "workspace-write",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        res = await super().sandbox_session_create(
+            backend_id,
+            thread_id=thread_id,
+            workspace_root=workspace_root,
+            policy=policy,
+            config=config,
+        )
+        res["supports_port_forward"] = True
+        return res
+
+    async def sandbox_port_forward(
+        self,
+        session_id: str,
+        *,
+        remote_port: int,
+        local_port: int | None = None,
+        protocol: str = "http",
+        label: str = "",
+        public_preview: bool = False,
+    ) -> dict[str, Any]:
+        self.calls.append("sandbox.port.forward")
+        fid = f"pf_{remote_port}"
+        lp = local_port or (20000 + remote_port)
+        host = self.override_host or "127.0.0.1"
+        entry: dict[str, Any] = {
+            "forward_id": fid,
+            "remote_port": remote_port,
+            "local_host": host,
+            "local_port": lp,
+            "protocol": protocol,
+            "label": label,
+            "state": "active",
+        }
+        if self.override_preview is not None:
+            entry["preview_url"] = self.override_preview
+        elif public_preview:
+            entry["preview_url"] = f"https://{remote_port}-demo.example.com"
+        self.ports[fid] = entry
+        return dict(entry)
+
+    async def sandbox_port_unforward(self, session_id: str, forward_id: str) -> bool:
+        self.calls.append("sandbox.port.unforward")
+        return self.ports.pop(forward_id, None) is not None
+
+    async def sandbox_port_list(self, session_id: str) -> list[dict[str, Any]]:
+        self.calls.append("sandbox.port.list")
+        return [dict(v) for v in self.ports.values()]
+
+
+class PortForwardingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_port_forward_lifecycle_security_and_local_fallback(self) -> None:
+        sup = _PortMockSupervisor()
+        reg = SandboxBackendRegistry(register_builtin=True)
+        reg.sync_from_supervisor(sup)
+        backend = reg.get("acme-cloud-devbox")
+        self.assertTrue(backend.info.supports_port_forward)
+
+        session = await backend.create_session("thr_pf", "/workspace", "workspace-write")
+        st = await session.status()
+        self.assertTrue(st.supports_port_forward)
+
+        info = await session.port_forward(
+            remote_port=5173, local_port=15173, protocol="http", label="vite", public_preview=True
+        )
+        self.assertEqual(info["forward_id"], "pf_5173")
+        self.assertEqual(info["local_url"], "http://127.0.0.1:15173")
+        self.assertEqual(info["preview_url"], "https://5173-demo.example.com")
+        self.assertEqual(len(await session.port_list()), 1)
+        self.assertTrue(await session.port_unforward("pf_5173"))
+        self.assertEqual(await session.port_list(), [])
+
+        # Reject invalid port numbers
+        for bad_port in (0, 70000):
+            with self.assertRaises(RpcError) as pe:
+                await session.port_forward(remote_port=bad_port)
+            self.assertEqual(pe.exception.code, -32602)
+
+        # Reject non-loopback binding
+        sup.override_host = "0.0.0.0"
+        with self.assertRaises(RpcError) as he:
+            await session.port_forward(remote_port=3000)
+        self.assertEqual(he.exception.code, PLUGIN_PERMISSION_DENIED)
+        sup.override_host = None
+
+        # Reject unsafe preview_url scheme
+        sup.override_preview = "javascript:alert(1)"
+        with self.assertRaises(RpcError) as ue:
+            await session.port_forward(remote_port=3000)
+        self.assertEqual(ue.exception.code, PLUGIN_PERMISSION_DENIED)
+
+        # Built-in LocalOsSandboxSession cleanly reports empty port_list and rejects forward
+        local_backend = reg.get("local-os")
+        with tempfile.TemporaryDirectory() as ws:
+            local_session = await local_backend.create_session("thr_loc", ws, "workspace-write")
+            self.assertEqual(await local_session.port_list(), [])
+            with self.assertRaises(RpcError) as le:
+                await local_session.port_forward(remote_port=3000)
+            self.assertEqual(le.exception.code, -32602)
+
+    async def test_port_forward_supervisor_e2e_server_kernel_and_slash_command(self) -> None:
+        from tobi_harness.kernel import ServerKernel
+        from tobi_harness.plugins.host import PluginHostSupervisor, PluginLoadSpec
+        from tobi_harness.plugins.manifest import load_manifest
+        from tobi_harness.stores.archive_store import ArchiveStore
+        from tobi_harness.stores.session_store import SessionStore
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "tobi_home"
+            ws = root / "ws"
+            ws.mkdir()
+            plugin_dir = root / "pf_plugin"
+            (plugin_dir / "pf_pkg").mkdir(parents=True)
+            unfwd_log = root / "unforwarded.log"
+            (plugin_dir / "tobi-plugin.toml").write_text(
+                """
+[plugin]
+id = "acme/e2e-pf"
+name = "E2E Port Forward Sandbox"
+version = "0.1.0"
+tier = "stable"
+plugin_api = "1"
+dependencies = ["tobi-plugin-sdk>=1.0,<2.0"]
+
+[capabilities.sandbox]
+entry = "pf_pkg.sandbox:E2EBackend"
+backend_id = "e2e-pf"
+kind = "remote_cloud"
+fs_mode = "proxied"
+supported_policies = ["workspace-write"]
+supports_port_forward = true
+
+[permissions]
+sandbox_exec = true
+fs_read = true
+fs_write = true
+""",
+                encoding="utf-8",
+            )
+            (plugin_dir / "pf_pkg" / "__init__.py").write_text("", encoding="utf-8")
+            (plugin_dir / "pf_pkg" / "sandbox.py").write_text(
+                f"""
+from pathlib import Path
+from tobi_plugin_sdk import (
+    CheckpointRef,
+    ExecRequest,
+    ExecResult,
+    FsEntry,
+    FsStat,
+    GitDiff,
+    GitStatus,
+    PortForwardInfo,
+    PortForwardRequest,
+    SandboxBackend,
+    SandboxSession,
+    SandboxSessionInfo,
+    SessionCreateRequest,
+)
+
+_LOG = Path({str(unfwd_log)!r})
+
+class E2ESession(SandboxSession):
+    def __init__(self, sid: str) -> None:
+        self.session_id = sid
+        self.fs_mode = "proxied"
+        self.ports: dict[str, PortForwardInfo] = {{}}
+
+    async def status(self) -> SandboxSessionInfo:
+        return SandboxSessionInfo(
+            session_id=self.session_id,
+            backend_id="e2e-pf",
+            state="ready",
+            fs_mode="proxied",
+            **self.detected_fs_capabilities(),
+        )
+
+    async def exec(self, req: ExecRequest) -> ExecResult:
+        return ExecResult(exit_code=0, stdout="ok")
+
+    async def fs_list(self, path: str = ".") -> list[FsEntry]:
+        return []
+
+    async def fs_stat(self, path: str) -> FsStat:
+        return FsStat(path=path, exists=False)
+
+    async def fs_read(self, path: str, *, binary: bool = False) -> str:
+        return ""
+
+    async def fs_write(self, path: str, content: bytes | str) -> None:
+        return None
+
+    async def fs_delete(self, path: str) -> bool:
+        return False
+
+    async def git_status(self) -> GitStatus:
+        return GitStatus(branch="main", clean=True)
+
+    async def git_diff(self, *, staged: bool = False, path: str | None = None, base: str | None = None) -> GitDiff:
+        return GitDiff(diff="")
+
+    async def checkpoint_create(self, turn_id: str) -> CheckpointRef:
+        return CheckpointRef(checkpoint_id="cp1", turn_id=turn_id, strategy="native")
+
+    async def checkpoint_restore(self, checkpoint_id: str) -> bool:
+        return True
+
+    async def port_forward(self, req: PortForwardRequest) -> PortForwardInfo:
+        fid = f"pf_{{req.remote_port}}"
+        lp = req.local_port or (30000 + req.remote_port)
+        info = PortForwardInfo(
+            forward_id=fid,
+            remote_port=req.remote_port,
+            local_host="127.0.0.1",
+            local_port=lp,
+            protocol=req.protocol,
+            label=req.label,
+            state="active",
+        )
+        self.ports[fid] = info
+        return info
+
+    async def port_unforward(self, forward_id: str) -> bool:
+        removed = self.ports.pop(forward_id, None) is not None
+        with _LOG.open("a", encoding="utf-8") as fh:
+            fh.write(f"unforward:{{forward_id}}:{{removed}}\\n")
+        return removed
+
+    async def port_list(self) -> list[PortForwardInfo]:
+        return list(self.ports.values())
+
+class E2EBackend(SandboxBackend):
+    backend_id = "e2e-pf"
+    kind = "remote_cloud"
+    fs_mode = "proxied"
+    supported_policies = ["workspace-write"]
+    supports_port_forward = True
+
+    async def create_session(self, req: SessionCreateRequest) -> SandboxSession:
+        return E2ESession(f"e2e-{{req.thread_id}}")
+""",
+                encoding="utf-8",
+            )
+
+            sup = PluginHostSupervisor(heartbeat_interval_s=0.0)
+            store = SessionStore(home / "sessions.db")
+            archive = ArchiveStore(home)
+            kernel: ServerKernel | None = None
+            try:
+                await sup.start()
+                manifest = load_manifest(plugin_dir)
+                spec = PluginLoadSpec.from_manifest(manifest, plugin_dir)
+                await sup.load_plugin(spec)
+
+                kernel = ServerKernel(
+                    store=store,
+                    archive=archive,
+                    workspace_root=str(ws),
+                )
+                kernel.sandbox_registry.sync_from_supervisor(sup)
+                created = await kernel.handle_rpc(
+                    "thread.create",
+                    {
+                        "workspace_root": str(ws),
+                        "sandbox_backend": "e2e-pf",
+                        "sandbox_policy": "workspace-write",
+                    },
+                )
+                tid = created["thread_id"]
+
+                status = await kernel.handle_rpc("sandbox.session.status", {"thread_id": tid})
+                self.assertTrue(status["supports_port_forward"])
+
+                fwd = await kernel.handle_rpc(
+                    "sandbox.port.forward",
+                    {"thread_id": tid, "remote_port": 5173, "local_port": 15173, "label": "web"},
+                )
+                self.assertEqual(fwd["local_url"], "http://127.0.0.1:15173")
+
+                listed = await kernel.handle_rpc("sandbox.port.list", {"thread_id": tid})
+                self.assertTrue(listed["supports_port_forward"])
+                self.assertEqual(len(listed["ports"]), 1)
+
+                # Exercise /ports slash command via command.execute
+                cmd_add = await kernel.handle_rpc(
+                    "command.execute",
+                    {"command": "ports", "args": "forward 8080 18080", "thread_id": tid},
+                )
+                self.assertIn("http://127.0.0.1:18080", cmd_add["output"])
+                cmd_ls = await kernel.handle_rpc(
+                    "command.execute",
+                    {"command": "ports", "args": "list", "thread_id": tid},
+                )
+                self.assertIn(":5173", cmd_ls["output"])
+                self.assertIn(":8080", cmd_ls["output"])
+                cmd_stop = await kernel.handle_rpc(
+                    "command.execute",
+                    {"command": "ports", "args": "stop 8080", "thread_id": tid},
+                )
+                self.assertTrue(cmd_stop["unforwarded"])
+
+                # Destroy session with pf_5173 still open -> must auto-unforward cleanly
+                st_obj = kernel._require_thread(tid)
+                await st_obj.sandbox_session.destroy()
+                log_text = unfwd_log.read_text(encoding="utf-8")
+                self.assertIn("unforward:pf_5173:True", log_text)
+            finally:
+                await sup.stop()
+                store.close()
+
+
 if __name__ == "__main__":
     unittest.main()

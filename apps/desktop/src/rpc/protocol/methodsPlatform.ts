@@ -329,6 +329,33 @@ export interface PlatformRpcMethodMap {
     params: { thread_id: string };
     result: SandboxSessionStatus & { resumed?: boolean };
   };
+  'sandbox.port.list': {
+    params: { thread_id: string };
+    result: {
+      thread_id: string;
+      backend_id: string;
+      supports_port_forward: boolean;
+      ports: import('./plugins').SandboxPortForwardInfo[];
+    };
+  };
+  'sandbox.port.forward': {
+    params: {
+      thread_id: string;
+      remote_port: number;
+      local_port?: number;
+      protocol?: 'http' | 'https' | 'tcp';
+      label?: string;
+      public_preview?: boolean;
+    };
+    result: import('./plugins').SandboxPortForwardInfo & {
+      thread_id: string;
+      port: import('./plugins').SandboxPortForwardInfo;
+    };
+  };
+  'sandbox.port.unforward': {
+    params: { thread_id: string; forward_id?: string; remote_port?: number };
+    result: { thread_id: string; forward_id: string; unforwarded: boolean };
+  };
   'remote.info': { params: { thread_id?: string }; result: Record<string, unknown> };
   'worktree.list': { params: { workspace_root?: string }; result: unknown[] | { worktrees: unknown[] } };
   'worktree.create': {

@@ -137,6 +137,7 @@ Example ADE configuration snippet for `tobi acp` (e.g., Zed `agent_servers` or g
 | `/fast [on\|off]` | `thread.configure` | Toggles fast-tier/low-latency `ModelCapabilityProfile` settings (`midtier-fast` vs `frontier-cloud`). |
 | `/permissions` | `thread.configure` | Inspects or adjusts `ApprovalPolicy` (`ask` / `auto` / `full`) and `execpolicy` allow-rules between turns. |
 | `/sandbox` | `thread.configure` / `sandbox.session.status` | Inspects the bound `SandboxBackend`, `SandboxSession` health, and `SandboxPolicy` (`read-only`, `workspace-write`, `danger-full-access`). Policy/container switches are bound at thread start and never applied mid-task. |
+| `/ports [list \| forward <remote> [local] \| stop <id\|remote>]` | `sandbox.port.list` / `sandbox.port.forward` / `sandbox.port.unforward` | Lists, creates, or stops loopback port-forwarding tunnels (`127.0.0.1`) on the active thread's `SandboxSession`. |
 | `/connect [provider\|list]` | `command.execute` (`connect`, alias `/provider`) | Opens the interactive provider setup wizard (in TTY) or switches the active `Thread` to a configured provider. |
 | `/config [key=val]` | `config.get` / `config.set` | Reads or updates persistent Tobi configuration (`~/.tobi/config.toml`). |
 | `/init` | `command.execute` (`init`) | Generates or updates starter `AGENTS.md` and `.tobi/rules/` templates for the workspace. |

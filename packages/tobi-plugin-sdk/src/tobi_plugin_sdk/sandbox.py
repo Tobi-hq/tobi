@@ -16,6 +16,33 @@ if TYPE_CHECKING:
     from .host_client import HostClient
 
 SessionState = Literal["ready", "starting", "suspended", "destroyed", "error"]
+PortProtocol = Literal["http", "https", "tcp"]
+PortForwardState = Literal["active", "starting", "stopped", "error"]
+
+
+class PortForwardRequest(SdkModel):
+    """Parameters passed to :meth:`SandboxSession.port_forward`."""
+
+    remote_port: int
+    local_port: int | None = None
+    protocol: PortProtocol = "http"
+    label: str = ""
+    public_preview: bool = False
+
+
+class PortForwardInfo(SdkModel):
+    """Descriptor returned by :meth:`SandboxSession.port_forward` and ``port_list``."""
+
+    forward_id: str
+    remote_port: int
+    local_host: str = "127.0.0.1"
+    local_port: int | None = None
+    protocol: PortProtocol = "http"
+    local_url: str | None = None
+    preview_url: str | None = None
+    label: str = ""
+    state: PortForwardState = "active"
+    error: str | None = None
 
 
 class SandboxCapabilities(SdkModel):
@@ -27,6 +54,7 @@ class SandboxCapabilities(SdkModel):
     supports_ro_git: bool = False
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
+    supports_port_forward: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -46,6 +74,7 @@ class SandboxSessionInfo(SdkModel):
     fs_mode: SandboxFsMode = "proxied"
     workspace_handle: str | None = None
     detail: str | None = None
+    supports_port_forward: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -145,6 +174,7 @@ class SandboxSession:
             "supports_grep": cls.fs_grep is not SandboxSession.fs_grep,
             "supports_glob": cls.fs_glob is not SandboxSession.fs_glob,
             "supports_apply_patch": cls.fs_apply_patch is not SandboxSession.fs_apply_patch,
+            "supports_port_forward": cls.port_forward is not SandboxSession.port_forward,
         }
 
     # -- Lifecycle -----------------------------------------------------------
@@ -222,6 +252,16 @@ class SandboxSession:
     async def checkpoint_restore(self, checkpoint_id: str) -> bool:
         raise NotImplementedError("checkpoint_restore not implemented")
 
+    # -- Port forwarding & preview tunnels -----------------------------------
+    async def port_forward(self, req: PortForwardRequest) -> PortForwardInfo:
+        raise NotImplementedError("port_forward is not supported by this sandbox backend")
+
+    async def port_unforward(self, forward_id: str) -> bool:
+        raise NotImplementedError("port_unforward is not supported by this sandbox backend")
+
+    async def port_list(self) -> list[PortForwardInfo]:
+        return []
+
 
 class SandboxBackend:
     """Global descriptor and factory for creating :class:`SandboxSession` instances."""
@@ -234,6 +274,7 @@ class SandboxBackend:
     supports_ro_git: bool = False
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
+    supports_port_forward: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -261,6 +302,7 @@ class SandboxBackend:
             supports_ro_git=self.supports_ro_git,
             supports_native_checkpoint=self.supports_native_checkpoint,
             supports_suspend_resume=self.supports_suspend_resume,
+            supports_port_forward=self.supports_port_forward,
             supports_grep=self.supports_grep,
             supports_glob=self.supports_glob,
             supports_apply_patch=self.supports_apply_patch,
@@ -272,6 +314,10 @@ class SandboxBackend:
 
 __all__ = [
     "SessionState",
+    "PortProtocol",
+    "PortForwardState",
+    "PortForwardRequest",
+    "PortForwardInfo",
     "SandboxCapabilities",
     "SessionCreateRequest",
     "SandboxSessionInfo",

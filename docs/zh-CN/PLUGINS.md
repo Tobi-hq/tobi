@@ -99,6 +99,7 @@ supports_network_isolation = true
 supports_ro_git = true
 supports_native_checkpoint = true
 supports_suspend_resume = true
+supports_port_forward = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -326,6 +327,7 @@ flowchart LR
 | | `sandbox.fs.apply_patch` / `grep` / `glob` | Server -> Host | 在沙箱内执行高层单次 RTT 批量工作区操作。 |
 | | `sandbox.git.status` / `git.diff` | Server -> Host | 在沙箱内检查工作区 VCS 状态。 |
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | 回合前检查点捕获与确定性 `turn.rollback` 恢复。 |
+| | `sandbox.port.forward` / `port.unforward` / `port.list` | Server -> Host | 将沙箱端口安全映射到本地回环 `127.0.0.1:<local_port>`（或托管 HTTPS 预览链接），并在会话销毁时自动拆除隧道。 |
 | **前端 UI** | `ui.render` | Server -> Host | 渲染声明式 UI 插槽的初始/刷新后的 `PluginUiTree`。 |
 | | `ui.action` | Server -> Host | 分发用户按钮/表单/标签页交互并接收更新后的 UI 树/副作用。 |
 | **反向流（Reverse Streams）** | `stream.chunk` | Host -> Server | 为活跃的 `exec` 或 `tool.invoke` 流式传输 `stdout`/`stderr`/进度分块，以及为档位 B `custom_transport` 传输 `stream_kind = "provider_llm"`（`text` / `reasoning` 增量）。 |
@@ -343,7 +345,7 @@ flowchart LR
 
 1. **`SandboxBackend`（全局描述符与工厂）**：
    - 由内置 OS 后端或 `[capabilities.sandbox]` 插件注册。
-   - 声明 `backend_id`、`kind`（`"local_os" | "local_container" | "remote_cloud"`）、`fs_mode`（`"host_shared" | "proxied"`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume` 以及可选的配置/密钥要求。
+   - 声明 `backend_id`、`kind`（`"local_os" | "local_container" | "remote_cloud"`）、`fs_mode`（`"host_shared" | "proxied"`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward` 以及可选的配置/密钥要求。
 2. **`SandboxSession`（绑定至 `ThreadState`）**：
    - 在 `thread.create` 期间使用选定的 `sandbox_backend`（默认为本地 OS 后端）与 `sandbox_policy` 创建一次。
    - 在 `Thread` 的整个生命周期内冻结。任何在任务中途更改 `sandbox_policy` 或 `sandbox_backend` 的尝试都会失败并返回 `-32006 SANDBOX_SWITCH_FORBIDDEN`。
@@ -369,6 +371,10 @@ flowchart LR
    - `checkpoint_create(turn_id)` 与 `checkpoint_restore(checkpoint_id)` 驱动回合前快照与 `turn.rollback`：
      - 默认策略：在沙箱内部执行的轻量级 Git tree/ref 快照（`git write-tree` + `refs/tobi/checkpoints/<thread_id>/<turn_id>`）。
      - 原生策略（当 `supports_native_checkpoint = true` 时）：同时捕获未提交文件**与**环境/依赖变更的容器/磁盘/微虚机快照。
+5. **端口转发（`port_forward`、`port_unforward`、`port_list`）**：
+   - 当 `supports_port_forward = true`（或重写了 `SandboxSession.port_forward`）时，云端/容器沙箱可将远程监听端口映射到本地回环地址（`127.0.0.1` / `localhost` / `::1`），接收 `PortForwardRequest` 并返回 `PortForwardInfo`（`forward_id`、`remote_port`、`local_host`、`local_port`、`protocol`、`local_url`、`preview_url`、`label`、`state`）。
+   - **仅限回环安全不变量**：`tobi-harness` 会拒绝任何非回环 `local_host`（如 `"0.0.0.0"`）或非 `http(s)` 的 `preview_url`，并返回 `-32012 PLUGIN_PERMISSION_DENIED`。
+   - **无泄漏生命周期清理**：`tobi-plugin-host` 在执行 `sandbox.session.destroy` 或卸载插件前会自动遍历活跃端口并调用 `port_unforward` 清理隧道。
 
 ### 5.3 诚实的 3 层安全强制执行
 
@@ -669,6 +675,9 @@ darwin = ["bin/tobi-tui-native"]
 | `sandbox.session.status` | `{ thread_id }` | 返回已绑定的 `SandboxSession` 状态（`backend_id`、`session_id`、`state`、`fs_mode`、健康指标）。 |
 | `sandbox.session.suspend` | `{ thread_id }` | 请求干净暂停支持 `supports_suspend_resume` 的沙箱会话（若有 Turn 正在运行则拒绝）。 |
 | `sandbox.session.resume` | `{ thread_id }` | 在检查或下一 Turn 开始前恢复已暂停的 `SandboxSession`。 |
+| `sandbox.port.list` | `{ thread_id }` | 列出当前线程绑定 `SandboxSession` 的活跃端口映射（`PortForwardInfo[]`）与 `supports_port_forward` 能力标记。 |
+| `sandbox.port.forward` | `{ thread_id, remote_port, local_port?, protocol?, label?, public_preview? }` | 将沙箱端口映射到本地回环地址（`127.0.0.1` / `localhost` / `::1`），返回 `{ thread_id, port, ...PortForwardInfo }`。 |
+| `sandbox.port.unforward` | `{ thread_id, forward_id? \| remote_port? }` | 停止并清理指定的沙箱端口映射隧道。 |
 
 ### 8.5 扩展错误码（`-32009` .. `-32014`）
 

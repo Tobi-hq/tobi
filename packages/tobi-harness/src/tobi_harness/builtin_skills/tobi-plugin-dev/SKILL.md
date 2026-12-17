@@ -165,6 +165,8 @@ class DocsMentionProvider:
 
 ### Proxied Sandbox (`SandboxBackend` + `SandboxSession`)
 
+*(See bundled [references/sandbox-api.md](references/sandbox-api.md) for complete `SandboxBackend` + `SandboxSession` + `port_forward` + `workbench.left_rail` / `settings.section` / `inspector.tabs` management view skeletons.)*
+
 ```python
 from __future__ import annotations
 
@@ -177,6 +179,8 @@ from tobi_plugin_sdk import (
     FsStat,
     GitDiff,
     GitStatus,
+    PortForwardInfo,
+    PortForwardRequest,
     SandboxBackend,
     SandboxSession,
     SandboxSessionInfo,
@@ -213,6 +217,9 @@ class MySession(SandboxSession):
     ) -> GitDiff: ...
     async def checkpoint_create(self, turn_id: str) -> CheckpointRef: ...
     async def checkpoint_restore(self, checkpoint_id: str) -> bool: ...
+    async def port_forward(self, req: PortForwardRequest) -> PortForwardInfo: ...
+    async def port_unforward(self, forward_id: str) -> bool: ...
+    async def port_list(self) -> list[PortForwardInfo]: ...
 
 
 class MyBackend(SandboxBackend):
@@ -220,12 +227,13 @@ class MyBackend(SandboxBackend):
     kind = "remote_cloud"
     fs_mode = "proxied"
     supported_policies = ["workspace-write"]
+    supports_port_forward = True
 
     async def create_session(self, req: SessionCreateRequest) -> SandboxSession:
         return MySession(f"sbx_{uuid.uuid4().hex[:10]}", self.backend_id)
 ```
 
-*(Omit `fs_apply_patch`, `fs_grep`, `fs_glob` to use `tobi-harness` automatic fallback, or implement them for single-RTT performance.)*
+*(Omit `fs_apply_patch`, `fs_grep`, `fs_glob` to use `tobi-harness` automatic fallback, or implement them for single-RTT performance. `port_forward` MUST bind to loopback `127.0.0.1` / `localhost` / `::1`, and `tobi-plugin-host` automatically unforwards active tunnels on `destroy`.)*
 
 ### Declarative UI (`PluginUiTree` v1 + Slot Tree)
 
@@ -351,6 +359,7 @@ tobi plugin reload
 
 ## 6. Further Reference
 
+- Self-contained Sandbox Plugin, Port Forwarding & Management UI reference (bundled next to `SKILL.md`): [references/sandbox-api.md](references/sandbox-api.md)
 - Self-contained Provider Plugin & `protocol_options` API reference (bundled next to `SKILL.md`): [references/provider-api.md](references/provider-api.md)
 - On-disk `tobi_plugin_sdk` sources & file list on any install: `tobi plugin sdk-path --json`
 - Full schema, SDK DTOs, 16 canonical slots, 48 theme tokens & error codes *(source checkouts)*: [docs/plugins/reference.md](../../docs/plugins/reference.md)

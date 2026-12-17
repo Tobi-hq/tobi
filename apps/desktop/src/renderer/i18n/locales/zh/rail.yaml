@@ -104,3 +104,5 @@ newConv.sandboxUnconfigured: 未配置
 newConv.sandboxNoPolicy: 不支持 {policy}
 newConv.sandboxSuspendResume: 支持休眠/恢复
 newConv.sandboxNativeSnapshot: 原生快照
+newConv.tiboResetButton: RESET
+newConv.tiboClickHint: "额度已重置？前往 ChatGPT 订阅插件"

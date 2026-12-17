@@ -508,6 +508,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     selectAgentMode={props.selectAgentMode}
                     activity={props.activity}
                     onPluginNotify={handlePluginNotify}
+                    onOpenTiboPlugin={props.onOpenTiboPlugin}
                     isSplitPane={hasSplit}
                     isFocusedPane={split.focusedPane === 'primary'}
                     onClosePane={hasSplit ? split.closePrimaryPane : undefined}
@@ -621,6 +622,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                       onServerReloadNeeded={() => setServerReloadSeq((n) => n + 1)}
                       onDiffRefreshNeeded={() => undefined}
                       onTasksRefreshNeeded={() => undefined}
+                      onOpenTiboPlugin={props.onOpenTiboPlugin}
                       archivedThreadIds={archivedThreadIds}
                       showWindowControls={!inspectorOpen && split.direction === 'horizontal'}
                     />

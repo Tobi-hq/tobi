@@ -2,11 +2,15 @@
  * InspectorPluginsTab — displays active-thread plugins, MCP servers, and
  * sandbox session suspend/resume controls inside the Inspector.
  */
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
-import type { InstalledPluginInfo, SandboxSessionStatus } from '../../../rpc/protocol';
+import type {
+  InstalledPluginInfo,
+  SandboxPortForwardInfo,
+  SandboxSessionStatus,
+} from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, DelayedSkeleton, EmptyState, ScrollArea } from '../ui';
+import { Button, DelayedSkeleton, EmptyState, IconButton, ScrollArea } from '../ui';
 
 export interface InspectorPluginsTabProps {
   client: TobiRpcClient;
@@ -15,9 +19,12 @@ export interface InspectorPluginsTabProps {
   plugins: InstalledPluginInfo[];
   mcpServers: Record<string, unknown>[];
   sandboxStatus: SandboxSessionStatus | null;
+  sandboxPorts?: SandboxPortForwardInfo[];
   sandboxBusy: boolean;
   onSetSandboxBusy: (busy: boolean) => void;
   onSetSandboxStatus: (next: SandboxSessionStatus) => void;
+  onReloadSandboxPorts?: () => Promise<void> | void;
+  onOpenUrlInBrowser?: (url: string) => void;
   onOpenPlugins?: () => void;
 }
 
@@ -29,12 +36,76 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
   plugins,
   mcpServers,
   sandboxStatus,
+  sandboxPorts = [],
   sandboxBusy,
   onSetSandboxBusy,
   onSetSandboxStatus,
+  onReloadSandboxPorts,
+  onOpenUrlInBrowser,
   onOpenPlugins,
 }: InspectorPluginsTabProps) {
   const { t } = useI18n();
+  const [remotePortDraft, setRemotePortDraft] = useState('');
+  const [localPortDraft, setLocalPortDraft] = useState('');
+  const [portBusy, setPortBusy] = useState(false);
+  const [portError, setPortError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const showPortSection =
+    Boolean(sandboxStatus?.supports_port_forward) || sandboxPorts.length > 0;
+
+  const handleForwardPort = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const remotePort = Number.parseInt(remotePortDraft.trim(), 10);
+    if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) {
+      setPortError(t('workbench.portForwardFailed', { error: '1-65535' }));
+      return;
+    }
+    const localTrimmed = localPortDraft.trim();
+    let localPort: number | undefined;
+    if (localTrimmed) {
+      const parsedLocal = Number.parseInt(localTrimmed, 10);
+      if (!Number.isInteger(parsedLocal) || parsedLocal < 1 || parsedLocal > 65535) {
+        setPortError(t('workbench.portForwardFailed', { error: '1-65535' }));
+        return;
+      }
+      localPort = parsedLocal;
+    }
+    setPortBusy(true);
+    setPortError(null);
+    try {
+      await client.call('sandbox.port.forward', {
+        thread_id: threadId,
+        remote_port: remotePort,
+        local_port: localPort,
+      });
+      setRemotePortDraft('');
+      setLocalPortDraft('');
+      await onReloadSandboxPorts?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setPortError(t('workbench.portForwardFailed', { error: msg }));
+    } finally {
+      setPortBusy(false);
+    }
+  };
+
+  const handleUnforwardPort = async (forwardId: string) => {
+    setPortBusy(true);
+    setPortError(null);
+    try {
+      await client.call('sandbox.port.unforward', {
+        thread_id: threadId,
+        forward_id: forwardId,
+      });
+      await onReloadSandboxPorts?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setPortError(t('workbench.portForwardFailed', { error: msg }));
+    } finally {
+      setPortBusy(false);
+    }
+  };
 
   return (
     <ScrollArea
@@ -105,6 +176,111 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
               )}
             </div>
           </div>
+
+          {showPortSection && (
+            <div className="mt-1 flex flex-col gap-2 border-t border-hairline pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  {t('workbench.forwardedPorts')}
+                </span>
+              </div>
+              {sandboxStatus.supports_port_forward && (
+                <form onSubmit={(e) => void handleForwardPort(e)} className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={remotePortDraft}
+                    onChange={(e) => setRemotePortDraft(e.target.value)}
+                    placeholder={t('workbench.remotePortPlaceholder')}
+                    aria-label={t('workbench.remotePortPlaceholder')}
+                    className="w-24 rounded-md border border-hairline bg-surface-container-lowest px-2 py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={localPortDraft}
+                    onChange={(e) => setLocalPortDraft(e.target.value)}
+                    placeholder={t('workbench.localPortPlaceholder')}
+                    aria-label={t('workbench.localPortPlaceholder')}
+                    className="min-w-0 flex-1 rounded-md border border-hairline bg-surface-container-lowest px-2 py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
+                  />
+                  <Button type="submit" variant="secondary" size="sm" loading={portBusy}>
+                    {t('workbench.forwardPort')}
+                  </Button>
+                </form>
+              )}
+              {portError && (
+                <span className="font-body text-body-sm text-error">{portError}</span>
+              )}
+              {sandboxPorts.length === 0 ? (
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  {t('workbench.noForwardedPorts')}
+                </span>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {sandboxPorts.map((p) => {
+                    const targetUrl =
+                      p.local_url ||
+                      p.preview_url ||
+                      `${p.protocol}://${p.local_host}:${p.local_port ?? p.remote_port}`;
+                    const canOpenBrowser =
+                      Boolean(onOpenUrlInBrowser) && /^https?:\/\//i.test(targetUrl);
+                    return (
+                      <li
+                        key={p.forward_id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-surface-container-lowest px-2 py-1"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="shrink-0 font-code text-code-sm text-on-surface">
+                            :{p.remote_port}
+                          </span>
+                          <span className="min-w-0 truncate font-code text-code-sm text-on-surface-variant">
+                            → {targetUrl}
+                          </span>
+                          {p.label && (
+                            <span className="shrink-0 rounded bg-surface-container px-1 py-0 font-label text-label-sm text-on-surface-variant">
+                              {p.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {canOpenBrowser && (
+                            <IconButton
+                              icon="language"
+                              label={t('workbench.openInBrowser')}
+                              onClick={() => onOpenUrlInBrowser?.(targetUrl)}
+                            />
+                          )}
+                          <IconButton
+                            icon={copiedId === p.forward_id ? 'check' : 'content_copy'}
+                            label={
+                              copiedId === p.forward_id
+                                ? t('workbench.copied')
+                                : t('workbench.copy')
+                            }
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(targetUrl);
+                              setCopiedId(p.forward_id);
+                              setTimeout(() => {
+                                setCopiedId((cur) => (cur === p.forward_id ? null : cur));
+                              }, 1500);
+                            }}
+                          />
+                          <IconButton
+                            icon="close"
+                            label={t('workbench.stopForward')}
+                            onClick={() => void handleUnforwardPort(p.forward_id)}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
       )}
 

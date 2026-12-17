@@ -834,6 +834,33 @@ class LocalOsSandboxSession(SandboxSessionProto):
             allowed_remove_paths=allowed_remove_paths,
         )
 
+    async def port_list(self) -> list[dict[str, Any]]:
+        return []
+
+    async def port_forward(
+        self,
+        *,
+        remote_port: int,
+        local_port: int | None = None,
+        protocol: str = "http",
+        label: str = "",
+        public_preview: bool = False,
+    ) -> dict[str, Any]:
+        del remote_port, local_port, protocol, label, public_preview
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Sandbox backend {self.backend_id!r} does not support port forwarding",
+            {"backend_id": self.backend_id},
+        )
+
+    async def port_unforward(self, forward_id: str) -> bool:
+        del forward_id
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Sandbox backend {self.backend_id!r} does not support port forwarding",
+            {"backend_id": self.backend_id},
+        )
+
 
 class LocalOsSandboxBackend(SandboxBackendProto):
     """Built-in ``local_os`` (``host_shared``) sandbox backend."""
@@ -857,6 +884,7 @@ class LocalOsSandboxBackend(SandboxBackendProto):
             supports_ro_git=supports_ro_git,
             supports_native_checkpoint=False,
             supports_suspend_resume=False,
+            supports_port_forward=False,
             supports_apply_patch=True,
             supports_grep=True,
             supports_glob=True,
@@ -874,6 +902,7 @@ class LocalOsSandboxBackend(SandboxBackendProto):
             supports_ro_git=supports_ro_git,
             supports_native_checkpoint=False,
             supports_suspend_resume=False,
+            supports_port_forward=False,
             configured=True,
             capabilities=caps,
         )

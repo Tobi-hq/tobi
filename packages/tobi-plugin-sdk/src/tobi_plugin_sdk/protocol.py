@@ -212,6 +212,20 @@ class SandboxCheckpointRestoreParams(SdkModel):
     checkpoint_id: str
 
 
+class SandboxPortForwardParams(SdkModel):
+    session_id: str
+    remote_port: int
+    local_port: int | None = None
+    protocol: str = "http"
+    label: str = ""
+    public_preview: bool = False
+
+
+class SandboxPortUnforwardParams(SdkModel):
+    session_id: str
+    forward_id: str
+
+
 class UiRenderParams(SdkModel):
     plugin_id: str
     view_id: str
