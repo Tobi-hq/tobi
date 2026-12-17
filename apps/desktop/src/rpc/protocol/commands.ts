@@ -2,7 +2,7 @@
  * Slash command, background task, subagent, context, and MCP protocol types
  * (PROTOCOL.md §7.2, §7.3).
  */
-import type { ContextSegment, Item, SandboxPolicy, Telemetry } from './core';
+import type { ContextSegment, Effort, Item, SandboxPolicy, Telemetry } from './core';
 import type { InstalledPluginInfo, SandboxBackendInfo, SandboxEnforcementInfo } from './plugins';
 import type { GitDiffResult } from './threads';
 
@@ -112,7 +112,9 @@ export interface SubagentRunRecord {
   current_tool?: string | null;
   pending_approvals_count?: number;
   accepts_messages?: boolean;
+  provider?: string | null;
   model?: string;
+  reasoning_effort?: Effort | null;
   allowed_tools?: string[];
   started_at?: number;
   ended_at?: number | null;

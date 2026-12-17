@@ -32,6 +32,8 @@ import type {
   MentionSearchResult,
   PlanResolveParams,
   PlanResolveResult,
+  QuestionResolveParams,
+  QuestionResolveResult,
   TerminalCloseParams,
   TerminalCreateParams,
   TerminalCreateResult,
@@ -116,6 +118,7 @@ export interface ThreadRpcMethodMap {
   };
   'turn.rollback': { params: TurnRollbackParams; result: TurnRollbackResult };
   'plan.resolve': { params: PlanResolveParams; result: PlanResolveResult };
+  'question.resolve': { params: QuestionResolveParams; result: QuestionResolveResult };
   'command.list': { params: CommandListParams; result: CommandListResult };
   'command.execute': { params: CommandExecuteParams; result: CommandExecuteResult };
   'context.inspect': { params: ContextInspectParams; result: ContextInspectResult };

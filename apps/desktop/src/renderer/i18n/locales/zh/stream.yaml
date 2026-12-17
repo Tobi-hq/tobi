@@ -186,3 +186,24 @@ stream.earlierMessagesHidden: "还有 {count} 条更早的消息未加载"
 stream.loadEarlierTurns: "加载更早 {count} 轮"
 stream.loadEarlier: 加载更早对话
 stream.loadAllHistory: 加载全部
+
+# ---- question (18) ----
+question.cardTitle: 请确认以下问题
+question.awaitingAnswer: 等待回答
+question.stepLabel: "问题 {index}"
+question.singleChoice: 单选
+question.multiChoice: 多选
+question.otherOption: 其他（自定义回答）
+question.otherPlaceholder: 其他（输入你的回答）
+question.skip: 跳过
+question.previous: 上一题
+question.next: 下一题
+question.continue: 继续 ↵
+question.submit: 提交 ↵
+question.collapse: 收起
+question.expand: 展开
+question.dismiss: 关闭
+question.askingStatus: "正在询问 {count} 个问题"
+question.waitingForInput: 正在等待用户输入
+question.answeredStatus: "已回答 {count} 个问题"
+question.skippedStatus: 已跳过提问

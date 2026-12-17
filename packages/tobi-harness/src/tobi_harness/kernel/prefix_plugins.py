@@ -41,6 +41,9 @@ class KernelPrefixPluginsMixin:
         sandbox_policy: str = "workspace-write",
         approval_policy: str = "on-request",
         profile_name: str = "frontier-cloud",
+        model: str | None = None,
+        provider: str | None = None,
+        reasoning_effort: str | None = None,
         additional_roots: list[str] | None = None,
         deferred_tools_section: str | None = None,
     ) -> str:
@@ -63,6 +66,9 @@ class KernelPrefixPluginsMixin:
                 sandbox_policy=sandbox_policy,
                 approval_policy=approval_policy,
                 profile_name=profile_name,
+                model=model,
+                provider=provider,
+                reasoning_effort=reasoning_effort,
             )
         ]
         home_tobi = tobi_home()

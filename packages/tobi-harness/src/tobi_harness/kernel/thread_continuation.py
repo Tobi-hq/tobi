@@ -671,6 +671,9 @@ class KernelThreadContinuationMixin:
                 sandbox_policy=parent.sandbox_policy,
                 approval_policy=parent.approval_policy,
                 profile_name=parent.profile_name,
+                model=parent.model,
+                provider=parent.provider,
+                reasoning_effort=parent.reasoning_effort,
                 additional_roots=list(parent.additional_roots),
                 deferred_tools_section=deferred_catalog,
             )

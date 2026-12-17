@@ -8,6 +8,7 @@ import type {
   CommandDescriptor,
   Effort,
   PendingPlanApproval,
+  PendingQuestion,
   PlanStepItem,
   PluginUiViewDescriptor,
   ProviderSummary,
@@ -111,6 +112,7 @@ export interface ThreadViewProps {
   planGoal?: string;
   planSteps?: PlanStepItem[];
   pendingPlanApproval?: PendingPlanApproval | null;
+  pendingQuestion?: PendingQuestion | null;
   onViewPlanInSidebar?: () => void;
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;

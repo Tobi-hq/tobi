@@ -127,6 +127,12 @@ function settleInFlightItems(
     ) {
       state.pendingPlanApproval = null;
     }
+    if (
+      state.pendingQuestion &&
+      (!turnId || !state.pendingQuestion.turn_id || state.pendingQuestion.turn_id === turnId)
+    ) {
+      state.pendingQuestion = null;
+    }
   }
 }
 
@@ -324,6 +330,7 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
       state.pendingApprovals = {};
       ctx.approvalsCloned = true;
       state.pendingPlanApproval = null;
+      state.pendingQuestion = null;
       state.planSteps = [];
       state.planGoal = '';
       break;
@@ -353,6 +360,20 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
       if (p.decision === 'reject') {
         state.planSteps = [];
         state.planGoal = '';
+      }
+      break;
+    }
+    case 'question.requested': {
+      const q = p.question;
+      if (q && typeof q === 'object') {
+        state.pendingQuestion = q as StreamState['pendingQuestion'];
+      }
+      break;
+    }
+    case 'question.resolved': {
+      const qid = typeof p.question_id === 'string' ? p.question_id : '';
+      if (!qid || state.pendingQuestion?.question_id === qid) {
+        state.pendingQuestion = null;
       }
       break;
     }

@@ -159,6 +159,32 @@ export const WorkLogGroup = memo(function WorkLogGroup({
     });
   };
 
+  const isOnlyAskUserQuestion =
+    narrationCount === 0 &&
+    allCalls.length > 0 &&
+    allCalls.every((c) => c.tool_name === 'ask_user_question');
+
+  if (isOnlyAskUserQuestion) {
+    const lastCall = allCalls[allCalls.length - 1];
+    const rawQs = lastCall?.arguments?.questions;
+    const qCount = Array.isArray(rawQs) && rawQs.length > 0 ? rawQs.length : 1;
+    const stillRunning = running || (lastCall ? isToolCallRunning(lastCall) : false);
+    if (stillRunning) {
+      return (
+        <div className="flex flex-col gap-1 py-1 font-body text-body-sm text-on-surface-variant">
+          <span>{t('question.askingStatus', { count: qCount })}</span>
+          <span>{t('question.waitingForInput')}</span>
+        </div>
+      );
+    }
+    const skipped = lastCall ? lastCall.ok === false || isToolCallFailed(lastCall) : false;
+    return (
+      <div className="py-1 font-body text-body-sm text-on-surface-variant">
+        <span>{skipped ? t('question.skippedStatus') : t('question.answeredStatus', { count: qCount })}</span>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-gutter-xs rounded-lg border border-hairline/70 bg-surface-container-low/40 px-gutter-sm py-gutter-xs">
       <button

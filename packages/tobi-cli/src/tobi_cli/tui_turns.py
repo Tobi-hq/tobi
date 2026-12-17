@@ -18,6 +18,7 @@ from .tui_format import (
 from .tui_pickers import (
     ApprovalPanel,
     PlanApprovalPanel,
+    QuestionPanel,
 )
 from .tui_styles import (
     _to_selectable_renderable,
@@ -324,6 +325,24 @@ class TuiTurnsMixin:
                 self.notify(f"Plan {payload.get('decision', 'resolved')}", timeout=2.0)
             return
 
+        if ev == "question.requested":
+            q_req = (
+                payload.get("question") if isinstance(payload.get("question"), dict) else payload
+            )
+            qid = str((q_req or {}).get("question_id") or "")
+            if qid and self.thread_id:
+                self._pending_question = dict(q_req)
+                await self._open_picker(QuestionPanel(q_req))
+            return
+
+        if ev == "question.resolved":
+            qid = str(payload.get("question_id") or "")
+            cur_qid = str((self._pending_question or {}).get("question_id") or "")
+            if qid and cur_qid == qid:
+                self._pending_question = None
+                await self._close_picker()
+            return
+
         if ev == "thread.rolled_back":
             await self._flush_and_close_live_streams()
             self._stop_working_bar()
@@ -331,6 +350,7 @@ class TuiTurnsMixin:
             self._current_turn_id = None
             self._pending_approval_id = None
             self._pending_plan_approval = None
+            self._pending_question = None
             self._plan_goal = ""
             self._plan_steps = []
             self._sync_plan_bar()
@@ -550,10 +570,11 @@ class TuiTurnsMixin:
                 self._current_cmd_running = 0
                 self._update_cmd_group_title()
             if (ev in ("turn.cancelled", "turn.failed") or terminal_turn_error) and (
-                self._pending_approval_id or self._pending_plan_approval
+                self._pending_approval_id or self._pending_plan_approval or self._pending_question
             ):
                 self._pending_approval_id = None
                 self._pending_plan_approval = None
+                self._pending_question = None
                 await self._close_picker()
             self._last_telemetry = None
             self._stop_working_bar()

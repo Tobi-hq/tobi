@@ -438,6 +438,11 @@ class WorkspaceMethodsMixin:
         st.turn_index = self._replay_events_into_engine(fresh_engine, events, turns)
         st.engine = fresh_engine
         st.pending_plan_approval = None
+        for qf in list(st.pending_question_futures.values()):
+            if not qf.done():
+                qf.cancel()
+        st.pending_question_futures.clear()
+        st.pending_question = None
         st.plan_steps = []
         st.plan_goal = ""
         self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)

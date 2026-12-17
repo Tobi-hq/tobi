@@ -110,6 +110,18 @@ class PlanApprovalDecided(Message):
         super().__init__()
 
 
+class QuestionSubmitted(Message):
+    """Message emitted when a user submits or cancels an interactive question prompt."""
+
+    def __init__(
+        self, question_id: str, answers: list[dict[str, Any]], *, cancelled: bool = False
+    ) -> None:
+        self.question_id = question_id
+        self.answers = answers
+        self.cancelled = cancelled
+        super().__init__()
+
+
 class UndoTurnConfirmed(Message):
     """Message emitted when a user confirms rolling back to a previous turn."""
 
@@ -880,6 +892,101 @@ class InspectorDrawerPanel(Vertical):
                 self.app.notify("Copied output to clipboard", timeout=1.5)
 
 
+class QuestionPanel(Vertical):
+    """Interactive prompt panel for ``question.requested`` events."""
+
+    def __init__(self, question_payload: dict[str, Any]) -> None:
+        super().__init__(id="picker-panel", classes="picker-panel question-panel")
+        self._payload = question_payload
+        self._qid = str(question_payload.get("question_id") or "")
+        self._questions: list[dict[str, Any]] = [
+            q for q in (question_payload.get("questions") or []) if isinstance(q, dict)
+        ]
+        self._selected: dict[str, list[str]] = {}
+        self._other: dict[str, str] = {}
+
+    def compose(self) -> ComposeResult:
+        title = str(self._payload.get("title") or "Questions for you").strip()
+        yield Static(f"[bold cyan]{title}[/bold cyan]", classes="picker-header")
+        with VerticalScroll(id="drawer-scroll"):
+            for idx, q in enumerate(self._questions, 1):
+                qid = str(q.get("id") or f"q{idx}")
+                q_text = str(q.get("question") or "").strip()
+                opts = q.get("options") if isinstance(q.get("options"), list) else []
+                multi = bool(q.get("multi_select", False))
+                mode_tag = " (multi-select)" if multi and opts else ""
+                yield Static(f"[bold]{idx}. {q_text}[/bold][dim]{mode_tag}[/dim]")
+                for oidx, opt in enumerate(opts):
+                    if not isinstance(opt, dict):
+                        continue
+                    lbl = str(opt.get("label") or "").strip()
+                    desc = str(opt.get("description") or "").strip()
+                    cb_lbl = f"{lbl} — {desc}" if desc else lbl
+                    yield Checkbox(cb_lbl, id=f"qcb-{idx}-{oidx}", name=f"{qid}::{lbl}")
+                if q.get("allow_other", True) or not opts:
+                    yield Input(
+                        placeholder="Other / custom answer...",
+                        id=f"qother-{idx}",
+                        name=qid,
+                    )
+        with Horizontal(id="approval-buttons"):
+            yield Button("Submit", id="q-submit", variant="success")
+            yield Button("Skip", id="q-cancel", variant="error")
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        raw_name = str(event.checkbox.name or "")
+        if "::" not in raw_name:
+            return
+        qid, lbl = raw_name.split("::", 1)
+        q_meta = next(
+            (q for i, q in enumerate(self._questions, 1) if str(q.get("id") or f"q{i}") == qid),
+            {},
+        )
+        multi = bool(q_meta.get("multi_select", False))
+        cur = list(self._selected.get(qid, []))
+        if event.value:
+            if not multi:
+                for cb in self.query(Checkbox):
+                    cname = str(cb.name or "")
+                    if cb is not event.checkbox and cname.startswith(f"{qid}::") and cb.value:
+                        cb.value = False
+                cur = [lbl]
+            elif lbl not in cur:
+                cur.append(lbl)
+        else:
+            cur = [x for x in cur if x != lbl]
+        self._selected[qid] = cur
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if (event.input.id or "").startswith("qother-") and event.input.name:
+            self._other[str(event.input.name)] = event.value
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "q-cancel":
+            self.post_message(QuestionSubmitted(self._qid, [], cancelled=True))
+            return
+        if event.button.id == "q-submit":
+            answers: list[dict[str, Any]] = []
+            for idx, q in enumerate(self._questions, 1):
+                qid = str(q.get("id") or f"q{idx}")
+                q_text = str(q.get("question") or "").strip()
+                entry: dict[str, Any] = {
+                    "id": qid,
+                    "question": q_text,
+                    "selected": list(self._selected.get(qid, [])),
+                }
+                ot = str(self._other.get(qid) or "").strip()
+                if ot:
+                    entry["other_text"] = ot
+                answers.append(entry)
+            self.post_message(QuestionSubmitted(self._qid, answers, cancelled=False))
+
+    def on_key(self, event: Any) -> None:
+        if event.key == "escape":
+            event.stop()
+            self.post_message(QuestionSubmitted(self._qid, [], cancelled=True))
+
+
 class PlanApprovalPanel(Vertical):
     """Interactive plan review prompt for ``plan.approval_requested`` events."""
 
@@ -1066,6 +1173,8 @@ __all__ = [
     "PickerCancelled",
     "PlanApprovalDecided",
     "PlanApprovalPanel",
+    "QuestionPanel",
+    "QuestionSubmitted",
     "ResumePickerPanel",
     "SessionStatusPanel",
     "ThemePickerPanel",

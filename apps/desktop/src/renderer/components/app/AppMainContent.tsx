@@ -393,6 +393,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     planGoal={shell.planGoal}
                     planSteps={shell.planSteps}
                     pendingPlanApproval={shell.pendingPlanApproval}
+                    pendingQuestion={shell.pendingQuestion}
                     onViewPlanInSidebar={() => openInspectorTab('plan')}
                     onOpenPlanDoc={onOpenPlanDoc}
                     onOpenFile={(relPath) => openInspectorTab('file', undefined, relPath)}

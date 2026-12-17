@@ -13,6 +13,7 @@ import type {
   FoldedSegmentItem,
   PendingApproval,
   PendingPlanApproval,
+  PendingQuestion,
   PlanStepItem,
   PluginUiItem,
   TelemetryItem,
@@ -57,6 +58,7 @@ export interface StreamState {
   planGoal: string;
   planSteps: PlanStepItem[];
   pendingPlanApproval: PendingPlanApproval | null;
+  pendingQuestion: PendingQuestion | null;
   activeTurn: { turn_id: string; status: TurnStatus } | null;
   turns: Turn[];
   headSeq: number;
@@ -67,6 +69,7 @@ export interface StreamShellState {
   planGoal: string;
   planSteps: PlanStepItem[];
   pendingPlanApproval: PendingPlanApproval | null;
+  pendingQuestion: PendingQuestion | null;
   activeTurn: { turn_id: string; status: TurnStatus } | null;
   turns: Turn[];
   activeToolKind: ActivityToolKind | null;
@@ -87,6 +90,7 @@ export function initialState(): StreamState {
     planGoal: '',
     planSteps: [],
     pendingPlanApproval: null,
+    pendingQuestion: null,
     activeTurn: null,
     turns: [],
     headSeq: 0,

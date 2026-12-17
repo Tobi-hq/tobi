@@ -186,3 +186,24 @@ stream.earlierMessagesHidden: "{count} earlier messages not loaded"
 stream.loadEarlierTurns: "Load {count} earlier"
 stream.loadEarlier: Load earlier
 stream.loadAllHistory: Load all
+
+# ---- question (18) ----
+question.cardTitle: Questions for you
+question.awaitingAnswer: Awaiting response
+question.stepLabel: "Question {index}"
+question.singleChoice: Single choice
+question.multiChoice: Multi-select
+question.otherOption: Other (custom answer)
+question.otherPlaceholder: Other (write your answer)
+question.skip: Skip
+question.previous: Previous
+question.next: Next
+question.continue: Continue ↵
+question.submit: Submit ↵
+question.collapse: Collapse
+question.expand: Expand
+question.dismiss: Dismiss
+question.askingStatus: "Asking {count} questions"
+question.waitingForInput: Waiting for your input
+question.answeredStatus: "Answered {count} questions"
+question.skippedStatus: Skipped question prompt

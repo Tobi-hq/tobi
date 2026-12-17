@@ -207,6 +207,8 @@ class SubagentRunState:
     pending_approvals_count: int = 0
     accepts_messages: bool = True
     model: str = ""
+    provider: str | None = None
+    reasoning_effort: str | None = None
     started_at: float = field(default_factory=time.time)
     started_mono: float = field(default_factory=time.monotonic)
     ended_at: float | None = None
@@ -244,7 +246,9 @@ class SubagentRunState:
             "current_tool": self.current_tool,
             "pending_approvals_count": self.pending_approvals_count,
             "accepts_messages": self.accepts_messages,
+            "provider": self.provider,
             "model": self.model,
+            "reasoning_effort": self.reasoning_effort,
             "allowed_tools": list(self.allowed_tools),
             "started_at": self.started_at,
             "ended_at": self.ended_at,
@@ -258,6 +262,9 @@ class SubagentRunState:
             "name": self.name or _slugify_handle(self.role or self.profile),
             "role": self.role,
             "profile": self.profile,
+            "provider": self.provider,
+            "model": self.model,
+            "reasoning_effort": self.reasoning_effort,
             "status": self.status,
             "workspace_mode": self.workspace_mode,
             "worktree_path": self.worktree_path,
@@ -490,13 +497,261 @@ class SubagentManager:
                 return r
         return None
 
-    def _ensure_child_thread(self, parent: Any, run: SubagentRunState) -> Any:
+    async def _provider_catalog(self, workspace_root: str | None = None) -> list[dict[str, Any]]:
+        """Return configured and plugin providers from the kernel catalog."""
+        if hasattr(self.kernel, "_rpc_provider_list"):
+            try:
+                status = await self.kernel._rpc_provider_list({"workspace_root": workspace_root})
+                provs = status.get("providers")
+                if isinstance(provs, list):
+                    return [dict(p) for p in provs if isinstance(p, dict) and p.get("name")]
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            from ..providers import list_configured_providers
+
+            status = list_configured_providers(workspace_root=workspace_root)
+            provs = status.get("providers")
+            if isinstance(provs, list):
+                return [dict(p) for p in provs if isinstance(p, dict) and p.get("name")]
+        except Exception:  # noqa: BLE001
+            pass
+        return []
+
+    @staticmethod
+    def _read_subagent_model_setting(workspace_root: str | None) -> str | None:
+        try:
+            from ..providers import load_config
+
+            cfg = load_config(workspace_root=workspace_root, scope="effective")
+        except Exception:  # noqa: BLE001
+            return None
+        raw = cfg.get("models.subagent")
+        if raw is None and isinstance(cfg.get("models"), dict):
+            raw = cfg["models"].get("subagent")
+        return str(raw).strip() if isinstance(raw, str) and raw.strip() else None
+
+    async def list_available_models(self, parent: Any) -> dict[str, Any]:
+        """List currently enabled providers and models available for ``subagent(action='spawn')``."""
+        ws = getattr(parent, "workspace_root", None)
+        catalog = await self._provider_catalog(ws)
+        enabled = [p for p in catalog if not p.get("disabled")]
+        providers_out: list[dict[str, Any]] = []
+        for p in enabled:
+            hidden = {str(m) for m in (p.get("hidden_models") or []) if m}
+            models = [str(m) for m in (p.get("models") or []) if m and str(m) not in hidden]
+            providers_out.append(
+                {
+                    "provider": p["name"],
+                    "display_name": p.get("display_name") or p["name"],
+                    "default_model": p.get("default_model") or "",
+                    "models": models,
+                    "configured": bool(p.get("configured")),
+                    "authenticated": bool(
+                        (p.get("auth_state") or {}).get("authenticated", p.get("has_key"))
+                    ),
+                }
+            )
+        return {
+            "ok": True,
+            "current": {
+                "provider": getattr(parent, "provider", None),
+                "model": getattr(parent, "model", ""),
+                "reasoning_effort": getattr(parent, "reasoning_effort", None),
+            },
+            "configured_subagent_default": self._read_subagent_model_setting(ws),
+            "valid_efforts": ["low", "medium", "high", "max", "default"],
+            "providers": providers_out,
+        }
+
+    async def _resolve_child_model_target(
+        self,
+        parent: Any,
+        *,
+        model: str | None = None,
+        provider: str | None = None,
+        effort: str | None = None,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """Resolve child provider, model, protocol, profile, billing_mode, and reasoning_effort."""
+        from ..kernel.llm_approver import parse_approver_model_setting
+        from ..providers import PROVIDER_PRESETS, resolve_thread_defaults
+
+        # 1. Effort override vs parent effort
+        target_effort: str | None
+        if effort is not None and str(effort).strip():
+            eff = str(effort).strip().lower()
+            if eff not in ("low", "medium", "high", "max", "default"):
+                return (
+                    None,
+                    f"invalid effort {effort!r}; expected one of: low, medium, high, max, default",
+                )
+            target_effort = None if eff == "default" else eff
+        else:
+            target_effort = getattr(parent, "reasoning_effort", None)
+
+        ws = getattr(parent, "workspace_root", None)
+        catalog = await self._provider_catalog(ws)
+        by_name = {str(p["name"]): p for p in catalog if p.get("name")}
+        plugin_host = getattr(self.kernel, "plugin_host", None)
+
+        req_provider = str(provider).strip() or None if provider is not None else None
+        req_model = str(model).strip() or None if model is not None else None
+        explicit = bool(req_provider or req_model)
+
+        if req_model and not req_provider:
+            if " / " in req_model:
+                parsed_prov, parsed_model = parse_approver_model_setting(req_model)
+                req_provider = parsed_prov
+                req_model = parsed_model
+            elif "/" in req_model:
+                cand_prov, cand_model = req_model.split("/", 1)
+                has_plugin = (
+                    plugin_host is not None
+                    and getattr(plugin_host, "get_provider_meta", None) is not None
+                    and plugin_host.get_provider_meta(cand_prov) is not None
+                )
+                if cand_prov in by_name or cand_prov in PROVIDER_PRESETS or has_plugin:
+                    req_provider = cand_prov
+                    req_model = cand_model
+
+        if not explicit:
+            raw_sub = self._read_subagent_model_setting(ws)
+            if raw_sub:
+                cfg_prov, cfg_model = parse_approver_model_setting(raw_sub)
+                req_provider = cfg_prov
+                req_model = cfg_model
+
+        # Nothing overridden -> inherit verbatim from parent thread
+        if not req_provider and not req_model:
+            return (
+                {
+                    "provider": getattr(parent, "provider", None),
+                    "model": str(getattr(parent, "model", "") or ""),
+                    "provider_protocol": parent.provider_protocol,
+                    "profile_name": parent.profile_name,
+                    "billing_mode": parent.billing_mode,
+                    "reasoning_effort": target_effort,
+                },
+                None,
+            )
+
+        if req_provider:
+            entry = by_name.get(req_provider)
+            if entry is not None and entry.get("disabled"):
+                return None, f"provider {req_provider!r} is disabled"
+            has_plugin = (
+                plugin_host is not None
+                and getattr(plugin_host, "get_provider_meta", None) is not None
+                and plugin_host.get_provider_meta(req_provider) is not None
+            )
+            if (
+                getattr(self.kernel, "agent_runner", None) is None
+                and catalog
+                and entry is None
+                and not has_plugin
+                and req_provider not in PROVIDER_PRESETS
+                and req_provider != getattr(parent, "provider", None)
+            ):
+                return (
+                    None,
+                    f"unknown provider {req_provider!r}; call subagent(action='models') to list available providers and models",
+                )
+
+        if req_model and not req_provider:
+            for p in catalog:
+                if p.get("disabled"):
+                    continue
+                hidden = {str(m) for m in (p.get("hidden_models") or []) if m}
+                p_models = [str(m) for m in (p.get("models") or []) if m and str(m) not in hidden]
+                if req_model in p_models or (p.get("default_model") == req_model):
+                    req_provider = str(p["name"])
+                    break
+            if not req_provider:
+                req_provider = getattr(parent, "provider", None)
+
+        defaults = resolve_thread_defaults(
+            provider=req_provider,
+            model=req_model,
+            workspace_root=ws,
+        )
+        target_provider = (
+            defaults.get("provider") or req_provider or getattr(parent, "provider", None)
+        )
+        target_model = str(req_model or defaults.get("model") or getattr(parent, "model", "") or "")
+        target_protocol = defaults.get("provider_protocol") or parent.provider_protocol
+        target_profile = defaults.get("profile") or parent.profile_name
+        target_billing = defaults.get("billing_mode") or parent.billing_mode
+
+        if target_provider:
+            cat_entry = by_name.get(target_provider)
+            if cat_entry is not None:
+                if not req_model and cat_entry.get("default_model"):
+                    target_model = str(cat_entry["default_model"])
+                if cat_entry.get("protocol"):
+                    target_protocol = cat_entry["protocol"]
+                if cat_entry.get("billing_mode"):
+                    target_billing = cat_entry["billing_mode"]
+            if plugin_host is not None and hasattr(plugin_host, "get_provider_meta"):
+                pmeta = plugin_host.get_provider_meta(target_provider)
+                if pmeta is not None:
+                    if not req_model and pmeta.get("default_model"):
+                        target_model = str(pmeta["default_model"])
+                    p_proto = (
+                        pmeta.get("protocol_id")
+                        if pmeta.get("mode") == "custom_transport" and pmeta.get("protocol_id")
+                        else pmeta.get("protocol")
+                    )
+                    if p_proto:
+                        target_protocol = p_proto
+                    if pmeta.get("profile"):
+                        target_profile = str(pmeta["profile"])
+                    if pmeta.get("billing_mode"):
+                        target_billing = str(pmeta["billing_mode"])
+
+        return (
+            {
+                "provider": target_provider,
+                "model": target_model,
+                "provider_protocol": target_protocol,
+                "profile_name": target_profile,
+                "billing_mode": target_billing,
+                "reasoning_effort": target_effort,
+            },
+            None,
+        )
+
+    def _ensure_child_thread(
+        self,
+        parent: Any,
+        run: SubagentRunState,
+        *,
+        model_cfg: dict[str, Any] | None = None,
+    ) -> Any:
         """Create (or retrieve) the first-class ``ThreadState`` for ``run``."""
         child_tid = run.child_thread_id
         existing = self.kernel.threads.get(child_tid)
         if existing is not None:
             self._attach_child_listener(child_tid, run)
             return existing
+
+        cfg = model_cfg or {}
+        eff_provider = cfg.get(
+            "provider",
+            run.provider if run.provider is not None else getattr(parent, "provider", None),
+        )
+        eff_model = str(cfg.get("model") or run.model or getattr(parent, "model", "") or "")
+        eff_protocol = cfg.get("provider_protocol") or parent.provider_protocol
+        eff_profile = cfg.get("profile_name") or parent.profile_name
+        eff_billing = cfg.get("billing_mode") or parent.billing_mode
+        eff_effort = (
+            cfg["reasoning_effort"]
+            if "reasoning_effort" in cfg
+            else (
+                run.reasoning_effort
+                if run.reasoning_effort is not None
+                else getattr(parent, "reasoning_effort", None)
+            )
+        )
 
         eff_ws = run.worktree_path or parent.workspace_root
         handle = run.name or _slugify_handle(run.role or run.profile)
@@ -505,12 +760,18 @@ class SubagentManager:
             if run.workspace_mode == "worktree" and run.worktree_path
             else ""
         )
+        child_ident = (
+            f"{eff_provider} / {eff_model}"
+            if (eff_provider and eff_model)
+            else (eff_model or eff_provider or "unknown")
+        )
         child_prefix = (
             f"{parent.static_prefix}\n\n"
             f"# Isolated Subagent Context\n"
             f"Roster handle: @{handle}\n"
             f"Role: {run.role}\n"
             f"Profile: {run.profile}\n"
+            f"Assigned model: {child_ident} (reasoning effort: {eff_effort or 'default'})\n"
             f"Allowed tools: {', '.join(run.allowed_tools) or '(none)'}"
             f"{worktree_note}\n"
             "Use `board_post` to coordinate with `@coordinator` or peer `@handle`s "
@@ -526,11 +787,11 @@ class SubagentManager:
             thread_id=child_tid,
             workspace_root=eff_ws,
             title=title,
-            model=parent.model,
-            provider=getattr(parent, "provider", None),
-            provider_protocol=parent.provider_protocol,
-            profile_name=parent.profile_name,
-            billing_mode=parent.billing_mode,
+            model=eff_model,
+            provider=eff_provider,
+            provider_protocol=eff_protocol,
+            profile_name=eff_profile,
+            billing_mode=eff_billing,
             sandbox_policy=parent.sandbox_policy,
             approval_policy=parent.approval_policy,
             frozen_toolset_digest="",
@@ -544,7 +805,7 @@ class SubagentManager:
             allow_subagent_tool=False,
             allowed_tools=list(run.allowed_tools),
             write_schemas=False,
-            reasoning_effort=getattr(parent, "reasoning_effort", None),
+            reasoning_effort=eff_effort,
         )
         self.kernel.threads[child_tid] = child_st
 
@@ -557,11 +818,11 @@ class SubagentManager:
                             "thread_id": child_tid,
                             "workspace_root": eff_ws,
                             "title": title,
-                            "provider": getattr(parent, "provider", None),
-                            "model": parent.model,
-                            "provider_protocol": parent.provider_protocol,
-                            "profile": parent.profile_name,
-                            "billing_mode": parent.billing_mode,
+                            "provider": eff_provider,
+                            "model": eff_model,
+                            "provider_protocol": eff_protocol,
+                            "profile": eff_profile,
+                            "billing_mode": eff_billing,
                             "sandbox_policy": parent.sandbox_policy,
                             "approval_policy": parent.approval_policy,
                             "frozen_toolset_digest": child_st.frozen_toolset_digest,
@@ -569,7 +830,7 @@ class SubagentManager:
                             "parent_thread_id": parent.thread_id,
                             "project_id": getattr(parent, "project_id", None),
                             "additional_roots": list(getattr(parent, "additional_roots", []) or ()),
-                            "reasoning_effort": getattr(parent, "reasoning_effort", None),
+                            "reasoning_effort": eff_effort,
                         }
                     )
                 except Exception:  # noqa: BLE001
@@ -585,6 +846,9 @@ class SubagentManager:
         profile: str = "explore",
         role: str | None = None,
         name: str | None = None,
+        model: str | None = None,
+        provider: str | None = None,
+        effort: str | None = None,
         workspace: str = "inherit",
         background: bool = True,
         board_announce: bool = True,
@@ -597,6 +861,12 @@ class SubagentManager:
         clean_goal = str(goal or "").strip()
         if not clean_goal:
             return {"ok": False, "error": "subagent goal is required"}
+
+        model_cfg, model_err = await self._resolve_child_model_target(
+            parent, model=model, provider=provider, effort=effort
+        )
+        if model_err or model_cfg is None:
+            return {"ok": False, "error": model_err or "failed to resolve subagent model"}
 
         cfg_defaults = _resolve_subagent_config(getattr(parent, "workspace_root", None))
         eff_max_steps = (
@@ -636,11 +906,13 @@ class SubagentManager:
             child_thread_id=child_tid,
             workspace_mode=ws_mode,
             worktree_path=wt_path,
-            model=str(getattr(parent, "model", "") or ""),
+            model=str(model_cfg.get("model") or ""),
+            provider=model_cfg.get("provider"),
+            reasoning_effort=model_cfg.get("reasoning_effort"),
             allowed_tools=allowed,
         )
         self._runs[run_id] = run
-        child_st = self._ensure_child_thread(parent, run)
+        child_st = self._ensure_child_thread(parent, run, model_cfg=model_cfg)
         self._notify(run)
 
         if board_announce:

@@ -170,6 +170,12 @@
   - 针对同一 `approval_id` 的后续或并发竞态 `approval.resolve` 调用具有**幂等性 / 非破坏性**：它们会返回 `{ "accepted": false, "already_resolved": true, "decision": "<winning_decision>" }`，而不会重复触发工具执行。
 - **广播关闭弹窗**：一旦裁决完成，`tobi-app-server` 会立即向**所有**已附加的客户端广播（按 `seq_id` 排序的）`approval.resolved`，使所有桌面窗口、CLI 和远程控制会话同步关闭审批弹窗。
 
+### 4.3 交互式用户提问（`question.requested` / `question.resolve`）
+
+当模型在交互式 `Thread` 中调用 `ask_user_question` 时，微内核会挂起该工具调用、在线程快照上记录 `pending_question`，并广播携带结构化问题（`id`、可选 `header`、`question`、`options[{ label, description? }]`、`multi_select`、`allow_other`）的 `question.requested` 事件。
+
+任意已附加的客户端均可通过 `question.resolve`（`{ thread_id, question_id, answers?, cancelled?, client_id? }`）提交答案或跳过。首个写入者先写先胜（`accepted: true`）并向所有客户端广播 `question.resolved`；非交互式或无人值守会话（`non_interactive=true`、自动化运行或子代理线程）会立即返回 `non_interactive_session` 而不会无限等待人工响应。
+
 ---
 
 ## 5. 一等上下文压缩与遥测项
@@ -320,6 +326,8 @@
 | `context.fold` | `{ thread_id, segment_id?, action?, instructions? }` | 触发上下文压缩（`force=true`，可选通过 `instructions` 引导摘要生成）。 |
 | `approval.requested` | *（服务端 -> 客户端）* | 向所有已附加的客户端广播新持久化的 `PendingApproval`。 |
 | `approval.resolve` | `{ thread_id, approval_id, decision, client_id? }` | 先写先胜的幂等裁决（`allow_once \| allow_thread \| deny`），同步关闭所有客户端的弹窗。 |
+| `question.requested` | *（服务端 -> 客户端）* | 广播来自 `ask_user_question` 的 `PendingQuestion` 提问负载（断线重连时通过 `thread.attach` 的 `pending_question` 恢复）。 |
+| `question.resolve` | `{ thread_id, question_id, answers?, cancelled?, client_id? }` | 先写先胜提交结构化答案或取消状态（`cancelled: true`），并向所有客户端广播 `question.resolved`。 |
 
 ### 7.4 配置、扩展、远程控制与 Worktree
 

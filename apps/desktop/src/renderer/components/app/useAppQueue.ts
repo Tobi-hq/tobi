@@ -5,7 +5,7 @@
  * draining when an active turn completes without pending approvals.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { PendingApproval, PendingPlanApproval, Thread, TurnAttachment, TurnStatus } from '../../../rpc/protocol';
+import type { PendingApproval, PendingPlanApproval, PendingQuestion, Thread, TurnAttachment, TurnStatus } from '../../../rpc/protocol';
 import type { QueuedMessage } from '../composer/QueuedMessagesBar';
 
 export interface UseAppQueueParams {
@@ -13,6 +13,7 @@ export interface UseAppQueueParams {
   running: boolean;
   activeTurn: { turn_id: string; status: TurnStatus } | null;
   pendingPlanApproval: PendingPlanApproval | null;
+  pendingQuestion?: PendingQuestion | null;
   pendingApprovals: PendingApproval[];
   sendTurn: (raw?: string, attachments?: TurnAttachment[]) => Promise<void>;
   cancelTurn: () => Promise<void>;
@@ -25,6 +26,7 @@ export function useAppQueue({
   running,
   activeTurn,
   pendingPlanApproval,
+  pendingQuestion = null,
   pendingApprovals,
   sendTurn,
   cancelTurn,
@@ -153,7 +155,12 @@ export function useAppQueue({
       return;
     }
 
-    if (activeTurn?.status !== 'completed' || pendingPlanApproval || pendingApprovals.length > 0) {
+    if (
+      activeTurn?.status !== 'completed' ||
+      pendingPlanApproval ||
+      pendingQuestion ||
+      pendingApprovals.length > 0
+    ) {
       return;
     }
 
@@ -181,6 +188,7 @@ export function useAppQueue({
     activeTurn?.turn_id,
     pendingApprovals.length,
     pendingPlanApproval,
+    pendingQuestion,
     running,
     sendTurn,
     thread?.thread_id,

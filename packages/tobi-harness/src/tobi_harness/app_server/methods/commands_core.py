@@ -308,6 +308,9 @@ class CommandCoreMethodsMixin:
                 sandbox_policy=st.sandbox_policy,
                 approval_policy=st.approval_policy,
                 profile_name=st.profile_name,
+                model=st.model,
+                provider=st.provider,
+                reasoning_effort=st.reasoning_effort,
             )
             static_prefix_changed = fresh_prefix != st.static_prefix
             ttl_expired = st.cost_model.ttl_expired(time.time())

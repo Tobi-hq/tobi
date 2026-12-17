@@ -392,8 +392,9 @@ class ToolRegistry(ToolRegistryProto):
                     name="subagent",
                     description=(
                         "Spawn and coordinate isolated first-class child-thread subagents "
-                        "(explore/edit/default), send follow-up instructions, or post/read "
-                        "the shared Swarm Message Board."
+                        "(explore/edit/default) with optional provider/model/effort overrides, "
+                        "inspect available models via action='models', send follow-up instructions, "
+                        "or post/read the shared Swarm Message Board."
                     ),
                     input_schema=_obj_schema(
                         {
@@ -401,6 +402,7 @@ class ToolRegistry(ToolRegistryProto):
                                 "type": "string",
                                 "enum": [
                                     "spawn",
+                                    "models",
                                     "list",
                                     "status",
                                     "wait",
@@ -415,6 +417,19 @@ class ToolRegistry(ToolRegistryProto):
                             "profile": {"type": "string", "enum": ["explore", "edit", "default"]},
                             "role": {"type": "string"},
                             "name": {"type": "string"},
+                            "model": {
+                                "type": "string",
+                                "description": "Optional target model ID (or 'provider / model') for action='spawn'. Call action='models' first to inspect configured models.",
+                            },
+                            "provider": {
+                                "type": "string",
+                                "description": "Optional target provider name for action='spawn'.",
+                            },
+                            "effort": {
+                                "type": "string",
+                                "enum": ["low", "medium", "high", "max", "default"],
+                                "description": "Optional reasoning effort override for action='spawn'.",
+                            },
                             "message": {"type": "string"},
                             "workspace": {"type": "string", "enum": ["inherit", "worktree"]},
                             "background": {"type": "boolean"},
@@ -528,6 +543,65 @@ class ToolRegistry(ToolRegistryProto):
                     ["title", "plan"],
                 ),
                 handler=self._h_exit_plan_mode,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="ask_user_question",
+                description=(
+                    "Ask the user 1-4 structured interactive questions (single-select, multi-select, "
+                    "or open-ended with automatic custom 'Other' text input) when clarifying "
+                    "genuinely ambiguous requirements or design trade-offs. Do not overuse for "
+                    "trivial yes/no checks or facts directly inspectable in the codebase."
+                ),
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Optional short title shown at the top of the question card.",
+                        },
+                        "questions": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 4,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "header": {
+                                        "type": "string",
+                                        "description": "Optional short chip label (e.g. 'Auth' or 'Scope').",
+                                    },
+                                    "question": {
+                                        "type": "string",
+                                        "description": "Clear, concise question presented to the user.",
+                                    },
+                                    "options": {
+                                        "type": "array",
+                                        "maxItems": 6,
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "label": {"type": "string"},
+                                                "description": {"type": "string"},
+                                            },
+                                            "required": ["label"],
+                                            "additionalProperties": False,
+                                        },
+                                    },
+                                    "multi_select": {"type": "boolean"},
+                                    "allow_other": {"type": "boolean"},
+                                },
+                                "required": ["question"],
+                                "additionalProperties": False,
+                            },
+                        },
+                    },
+                    "required": ["questions"],
+                    "additionalProperties": False,
+                },
+                handler=self._h_ask_user_question,
             )
         )
 
@@ -1007,6 +1081,9 @@ class ToolRegistry(ToolRegistryProto):
         profile: str = "explore",
         role: str | None = None,
         name: str | None = None,
+        model: str | None = None,
+        provider: str | None = None,
+        effort: str | None = None,
         message: str | None = None,
         workspace: str = "inherit",
         background: bool = True,
@@ -1020,6 +1097,22 @@ class ToolRegistry(ToolRegistryProto):
                 ok=False, error="subagent manager unavailable", exit_code=1, tool_name="subagent"
             )
         act = str(action or "").strip().lower()
+        if act == "models":
+            kernel = self.subagent_manager.kernel
+            parent = kernel.threads.get(self.thread_id) if self.thread_id else None
+            if parent is None:
+                return core.ToolResult(
+                    ok=False,
+                    error="active thread required for subagent",
+                    exit_code=2,
+                    tool_name="subagent",
+                )
+            data = await self.subagent_manager.list_available_models(parent)
+            return core.ToolResult(
+                ok=True,
+                output=json.dumps(data, ensure_ascii=False),
+                tool_name="subagent",
+            )
         if act == "list":
             runs = self.subagent_manager.list_runs(self.thread_id or None)
             return core.ToolResult(
@@ -1088,6 +1181,9 @@ class ToolRegistry(ToolRegistryProto):
                 profile=profile,
                 role=role,
                 name=name,
+                model=model,
+                provider=provider,
+                effort=effort,
                 workspace=workspace,
                 background=bool(background),
                 timeout_s=float(timeout_s),
@@ -1386,6 +1482,42 @@ class ToolRegistry(ToolRegistryProto):
                 ensure_ascii=False,
             ),
             tool_name="exit_plan_mode",
+        )
+
+    async def _h_ask_user_question(
+        self,
+        questions: list[dict[str, Any]],
+        title: str = "",
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_ask_user_question"):
+            out = await self.plan_handler._ask_user_question(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                title=str(title or ""),
+                questions=list(questions or []),
+            )
+            ok = bool(out.get("ok", False))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                error=out.get("error"),
+                tool_name="ask_user_question",
+            )
+        return core.ToolResult(
+            ok=False,
+            output=json.dumps(
+                {
+                    "ok": False,
+                    "interactive": False,
+                    "cancelled": True,
+                    "reason": "non_interactive_session",
+                    "message": "Interactive user prompting is unavailable in this environment.",
+                },
+                ensure_ascii=False,
+            ),
+            tool_name="ask_user_question",
         )
 
 

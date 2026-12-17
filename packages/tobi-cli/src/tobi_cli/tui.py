@@ -854,6 +854,11 @@ class TuiSession:
                         _stop_spinner()
                         await self._resolve_plan_approval_prompt(payload)
                         _set_spinner(f"[cyan]Thinking ({prov}/{model})...[/cyan]")
+                    elif ev == "question.requested":
+                        _stop_live()
+                        _stop_spinner()
+                        await self._resolve_question_prompt(payload)
+                        _set_spinner(f"[cyan]Thinking ({prov}/{model})...[/cyan]")
                     elif ev == "thread.rolled_back":
                         _stop_live()
                         _stop_spinner()
@@ -967,6 +972,82 @@ class TuiSession:
             if feedback:
                 params["feedback"] = feedback
             await self.client.call("plan.resolve", params)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def _resolve_question_prompt(self, payload: dict[str, Any]) -> None:
+        q_req = payload.get("question") if isinstance(payload.get("question"), dict) else payload
+        qid = str((q_req or {}).get("question_id") or "")
+        if not qid or not self.thread_id:
+            return
+        questions = q_req.get("questions") if isinstance(q_req.get("questions"), list) else []
+        title = str((q_req or {}).get("title") or "").strip()
+        if not self._tty:
+            try:
+                await self.client.call(
+                    "question.resolve",
+                    {"thread_id": self.thread_id, "question_id": qid, "cancelled": True},
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return
+
+        if title:
+            self.stdout.write(f"\n[question] {title}\n")
+        answers: list[dict[str, Any]] = []
+        cancelled = False
+        for idx, raw_q in enumerate(questions, 1):
+            if not isinstance(raw_q, dict):
+                continue
+            item_id = str(raw_q.get("id") or f"q{idx}")
+            q_text = str(raw_q.get("question") or "").strip()
+            opts = raw_q.get("options") if isinstance(raw_q.get("options"), list) else []
+            multi = bool(raw_q.get("multi_select", False))
+            self.stdout.write(f"\n{idx}. {q_text}\n")
+            for oidx, opt in enumerate(opts, 1):
+                if isinstance(opt, dict):
+                    desc = f" — {opt.get('description')}" if opt.get("description") else ""
+                    self.stdout.write(f"   [{oidx}] {opt.get('label', '')}{desc}\n")
+            hint = "number(s) e.g. 1,2" if multi else "number"
+            prompt_str = (
+                f"  Select {hint}, type custom answer, or 'skip': "
+                if opts
+                else "  Answer (or 'skip'): "
+            )
+            self.stdout.write(prompt_str)
+            self.stdout.flush()
+            ans = (await self._readline() or "").strip()
+            if ans.lower() in ("skip", "cancel", "q"):
+                cancelled = True
+                break
+            selected: list[str] = []
+            other_text = ""
+            if opts and ans:
+                parts = [p.strip() for p in ans.split(",") if p.strip()] if multi else [ans]
+                if all(p.isdigit() and 1 <= int(p) <= len(opts) for p in parts):
+                    for p in parts:
+                        lbl = str((opts[int(p) - 1] or {}).get("label") or "").strip()
+                        if lbl and lbl not in selected:
+                            selected.append(lbl)
+                else:
+                    other_text = ans
+            elif ans:
+                other_text = ans
+            entry: dict[str, Any] = {"id": item_id, "question": q_text, "selected": selected}
+            if other_text:
+                entry["other_text"] = other_text
+            answers.append(entry)
+
+        try:
+            await self.client.call(
+                "question.resolve",
+                {
+                    "thread_id": self.thread_id,
+                    "question_id": qid,
+                    "answers": [] if cancelled else answers,
+                    "cancelled": cancelled,
+                },
+            )
         except Exception:  # noqa: BLE001
             pass
 

@@ -63,6 +63,9 @@ export function seedStreamFromAttach(
   if (threadSnap.pending_plan_approval) {
     seeded.pendingPlanApproval = threadSnap.pending_plan_approval;
   }
+  if (threadSnap.pending_question) {
+    seeded.pendingQuestion = threadSnap.pending_question;
+  }
   if (
     threadSnap.active_turn_id &&
     (!seeded.activeTurn || seeded.activeTurn.turn_id !== threadSnap.active_turn_id)

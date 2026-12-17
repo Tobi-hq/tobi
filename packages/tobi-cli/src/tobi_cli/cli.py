@@ -458,6 +458,8 @@ def _thread_create_params(args: argparse.Namespace, workspace_root: str) -> dict
         params["worktree"] = True
     if args.append_system_prompt:
         params["append_system_prompt"] = args.append_system_prompt
+    if getattr(args, "print_prompt", None) is not None or bool(getattr(args, "stdio_rpc", False)):
+        params["non_interactive"] = True
     return params
 
 

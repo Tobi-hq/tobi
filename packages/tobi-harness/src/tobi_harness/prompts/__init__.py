@@ -35,16 +35,28 @@ def render_base_system_prompt(
     sandbox_policy: str,
     approval_policy: str,
     profile_name: str,
+    model: str | None = None,
+    provider: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> str:
     """Render the frozen base + environment system prompt for a Thread."""
     base = load_prompt("base")
     env_tpl = load_prompt("env")
+    clean_model = str(model or "").strip()
+    clean_provider = str(provider or "").strip()
+    if clean_provider and clean_model:
+        model_identity = f"{clean_provider} / {clean_model}"
+    else:
+        model_identity = clean_model or clean_provider or "unknown"
+    effort_label = str(reasoning_effort or "").strip() or "default"
     env_block = env_tpl.format(
         os_name=f"{platform.system()} ({platform.machine() or 'unknown'})",
         workspace_root=workspace_root,
         shell_kind=shell_kind or "none detected (pure-Python core tools only)",
         sandbox_policy=sandbox_policy,
         approval_policy=approval_policy,
+        model_identity=model_identity,
+        reasoning_effort=effort_label,
         profile_name=profile_name,
         profile_guidance=_PROFILE_GUIDANCE.get(profile_name, _PROFILE_GUIDANCE["frontier-cloud"]),
     )

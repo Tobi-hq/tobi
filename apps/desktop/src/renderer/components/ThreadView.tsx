@@ -15,6 +15,7 @@ import { QueuedMessagesBar } from './composer/QueuedMessagesBar';
 import { useLiveTps } from './composer/useLiveTps';
 import { PluginSlotHost, entryLayer, resolveSlotEntries } from './plugins/PluginSlotHost';
 import { PlanChecklistBar } from './stream/PlanReviewCard';
+import { QuestionCard } from './stream/QuestionCard';
 import { Icon, IconButton } from './ui';
 import { ThreadHeader } from './app/ThreadHeader';
 import { ThreadStreamPane } from './app/ThreadStreamPane';
@@ -125,6 +126,7 @@ export const ThreadView = memo(function ThreadView({
   planGoal = '',
   planSteps = [],
   pendingPlanApproval = null,
+  pendingQuestion = null,
   onViewPlanInSidebar,
   onOpenPlanDoc,
   onOpenFile,
@@ -276,6 +278,14 @@ export const ThreadView = memo(function ThreadView({
 
       <div className="mx-auto w-full max-w-[1200px] shrink-0 px-inset-xl pb-inset-lg pt-inset-sm lg:px-inset-2xl">
         {planSteps.length > 0 && <PlanChecklistBar goal={planGoal} steps={planSteps} running={running} />}
+        {pendingQuestion && (
+          <QuestionCard
+            key={pendingQuestion.question_id}
+            question={pendingQuestion}
+            client={client}
+            threadId={threadId}
+          />
+        )}
         {queuedMessages.length > 0 && onSendQueuedNow && onEditQueued && onRemoveQueued && onRecallLastQueued && (
           <QueuedMessagesBar
             messages={queuedMessages}

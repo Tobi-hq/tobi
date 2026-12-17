@@ -10,6 +10,7 @@ import type {
   BillingMode,
   ModelProfile,
   ProviderProtocol,
+  QuestionAnswer,
   SandboxPolicy,
   Thread,
   ThreadEventParams,
@@ -281,4 +282,18 @@ export interface PlanResolveResult {
   accepted: boolean;
   approval_id: string;
   decision: 'approve' | 'revise' | 'reject';
+}
+
+export interface QuestionResolveParams {
+  thread_id: string;
+  question_id: string;
+  answers?: QuestionAnswer[];
+  cancelled?: boolean;
+  client_id?: string;
+}
+
+export interface QuestionResolveResult {
+  accepted: boolean;
+  question_id: string;
+  cancelled?: boolean;
 }

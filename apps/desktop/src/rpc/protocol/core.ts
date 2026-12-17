@@ -241,6 +241,36 @@ export interface PendingPlanApproval {
   created_at?: string;
 }
 
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface QuestionItem {
+  id: string;
+  header?: string;
+  question: string;
+  options: QuestionOption[];
+  multi_select?: boolean;
+  allow_other?: boolean;
+}
+
+export interface PendingQuestion {
+  question_id: string;
+  thread_id: string;
+  turn_id: string;
+  title?: string;
+  questions: QuestionItem[];
+  created_at?: string;
+}
+
+export interface QuestionAnswer {
+  id: string;
+  question?: string;
+  selected: string[];
+  other_text?: string;
+}
+
 export interface SubagentThreadMeta {
   run_id: string;
   name: string;
@@ -274,6 +304,7 @@ export interface Thread {
   plan_goal?: string;
   plan_steps?: PlanStepItem[];
   pending_plan_approval?: PendingPlanApproval | null;
+  pending_question?: PendingQuestion | null;
   frozen_toolset_digest: string;
   horizon_step: number;
   head_seq: number;
@@ -309,7 +340,9 @@ export type ThreadEventName =
   | 'plan.updated'
   | 'plan.mode_changed'
   | 'plan.approval_requested'
-  | 'plan.approval_resolved';
+  | 'plan.approval_resolved'
+  | 'question.requested'
+  | 'question.resolved';
 
 export interface ItemStartedPayload {
   turn_id: string;

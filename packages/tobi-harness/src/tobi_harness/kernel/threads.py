@@ -273,6 +273,7 @@ class KernelThreadsMixin:
         goal_mode = bool(params.get("goal_mode", False))
         if plan_mode:
             goal_mode = False
+        non_interactive = bool(params.get("non_interactive", False))
         toml_cfg = _load_workspace_config(workspace_root)
         if params.get("llm_auto_approve") is not None:
             llm_auto_approve = bool(params.get("llm_auto_approve"))
@@ -333,6 +334,9 @@ class KernelThreadsMixin:
             sandbox_policy=sandbox_policy,
             approval_policy=approval_policy,
             profile_name=profile_name,
+            model=model,
+            provider=provider,
+            reasoning_effort=reasoning_effort,
             additional_roots=additional_roots,
             deferred_tools_section=deferred_catalog,
         )
@@ -391,6 +395,7 @@ class KernelThreadsMixin:
             plan_mode=plan_mode,
             goal_mode=goal_mode,
             llm_auto_approve=llm_auto_approve,
+            non_interactive=non_interactive,
             compaction_overrides=(
                 params.get("compaction") if isinstance(params.get("compaction"), dict) else None
             ),
@@ -520,6 +525,7 @@ class KernelThreadsMixin:
         plan_mode: bool = False,
         goal_mode: bool = False,
         llm_auto_approve: bool = False,
+        non_interactive: bool = False,
         compaction_overrides: dict[str, Any] | None = None,
     ) -> ThreadState:
         """Construct a ThreadState with a fresh (frozen) tool registry and engine.
@@ -720,6 +726,7 @@ class KernelThreadsMixin:
             plan_mode=plan_mode,
             goal_mode=goal_mode,
             llm_auto_approve=llm_auto_approve,
+            non_interactive=non_interactive,
         )
 
     async def _rpc_thread_list(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -805,6 +812,7 @@ class KernelThreadsMixin:
                 if hasattr(st.sandbox_session, "_launcher"):
                     st.sandbox_session._launcher.policy = params["sandbox_policy"]
             self.store.update_thread(st.thread_id, sandbox_policy=st.sandbox_policy)
+        prev_identity = (st.provider, st.model, st.reasoning_effort)
         rebind_provider = False
         if "provider" in params and params["provider"]:
             from ..providers import PROVIDER_PRESETS, load_config
@@ -899,6 +907,18 @@ class KernelThreadsMixin:
         if "llm_auto_approve" in params and params["llm_auto_approve"] is not None:
             st.llm_auto_approve = bool(params["llm_auto_approve"])
             self.store.update_thread(st.thread_id, llm_auto_approve=st.llm_auto_approve)
+        if (st.provider, st.model, st.reasoning_effort) != prev_identity:
+            ident = (
+                f"{st.provider} / {st.model}"
+                if (st.provider and st.model)
+                else (st.model or st.provider or "unknown")
+            )
+            eff = st.reasoning_effort or "default"
+            st.pending_runtime_identity_note = (
+                "Runtime model configuration updated mid-thread "
+                "(frozen system prefix unchanged for KV-cache stability): "
+                f"active model is now `{ident}`, reasoning effort is `{eff}`."
+            )
         if rebind_provider or "profile" in params or isinstance(params.get("compaction"), dict):
             new_cfg = self._config_for(
                 st.profile_name,

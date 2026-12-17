@@ -39,6 +39,8 @@ from .tui_pickers import (
     PickerCancelled,
     PlanApprovalDecided,
     PlanApprovalPanel,
+    QuestionPanel,
+    QuestionSubmitted,
     ResumePickerPanel,
     ThemeSelected,
     ThreadSelected,
@@ -120,6 +122,7 @@ class TobiTuiApp(TuiCompletionsMixin, TuiCommandsMixin, TuiTurnsMixin, App[int])
         self._pending_approval_id: str | None = None
         self._approval_future: asyncio.Future[str] | None = None
         self._pending_plan_approval: dict[str, Any] | None = None
+        self._pending_question: dict[str, Any] | None = None
         self._plan_goal: str = ""
         self._plan_steps: list[dict[str, Any]] = []
         self._current_turn_id: str | None = None
@@ -276,6 +279,11 @@ class TobiTuiApp(TuiCompletionsMixin, TuiCommandsMixin, TuiTurnsMixin, App[int])
             if pa.get("approval_id"):
                 self._pending_plan_approval = pa
                 await self._open_picker(PlanApprovalPanel(pa))
+        elif isinstance(self._snapshot.get("pending_question"), dict):
+            pq = self._snapshot["pending_question"]
+            if pq.get("question_id"):
+                self._pending_question = pq
+                await self._open_picker(QuestionPanel(pq))
         if hasattr(self.client, "next_event") and (
             self._event_consumer_task is None or self._event_consumer_task.done()
         ):
@@ -647,6 +655,34 @@ class TobiTuiApp(TuiCompletionsMixin, TuiCommandsMixin, TuiTurnsMixin, App[int])
                 Static(f"[red]plan approval error: {exc}[/red]", classes="cmd-output")
             )
 
+    async def on_question_submitted(self, event: QuestionSubmitted) -> None:
+        self._pending_question = None
+        await self._close_picker()
+        if self.thread_id and event.question_id:
+            asyncio.create_task(
+                self._resolve_question(event.question_id, event.answers, cancelled=event.cancelled)
+            )
+
+    async def _resolve_question(
+        self, question_id: str, answers: list[dict[str, Any]], *, cancelled: bool = False
+    ) -> None:
+        if not self.thread_id:
+            return
+        try:
+            await self.client.call(
+                "question.resolve",
+                {
+                    "thread_id": self.thread_id,
+                    "question_id": question_id,
+                    "answers": answers,
+                    "cancelled": cancelled,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            await self._append_widget(
+                Static(f"[red]question prompt error: {exc}[/red]", classes="cmd-output")
+            )
+
     async def on_undo_turn_confirmed(self, event: UndoTurnConfirmed) -> None:
         await self._close_picker()
         if not self.thread_id:
@@ -765,6 +801,7 @@ class TobiTuiApp(TuiCompletionsMixin, TuiCommandsMixin, TuiTurnsMixin, App[int])
         self._mention_mode = False
         self._pending_approval_id = None
         self._pending_plan_approval = None
+        self._pending_question = None
         self._plan_goal = ""
         self._plan_steps = []
         self._current_turn_id = None
@@ -815,6 +852,11 @@ class TobiTuiApp(TuiCompletionsMixin, TuiCommandsMixin, TuiTurnsMixin, App[int])
             if pa.get("approval_id"):
                 self._pending_plan_approval = pa
                 await self._open_picker(PlanApprovalPanel(pa))
+        elif isinstance(self._snapshot.get("pending_question"), dict):
+            pq = self._snapshot["pending_question"]
+            if pq.get("question_id"):
+                self._pending_question = pq
+                await self._open_picker(QuestionPanel(pq))
         await self._refresh_ops_badges()
         self.notify(f"Resumed {self.thread_id[:16]}", timeout=2.0)
 

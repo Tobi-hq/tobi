@@ -170,6 +170,12 @@ Any attached client may resolve a `PendingApproval`:
   - Subsequent or racing `approval.resolve` calls for the same `approval_id` are **idempotent / non-destructive**: they return `{ "accepted": false, "already_resolved": true, "decision": "<winning_decision>" }` without re-triggering tool execution.
 - **Broadcast Dismissal**: Immediately upon resolution, `tobi-app-server` broadcasts `approval.resolved` (`seq_id`-ordered) to **all** attached clients so every desktop window, CLI, and Remote-Control session dismisses the modal simultaneously.
 
+### 4.3 Interactive User Questions (`question.requested` / `question.resolve`)
+
+When the model calls `ask_user_question` on an interactive `Thread`, the kernel suspends the tool call, sets `pending_question` on the thread snapshot, and broadcasts `question.requested` with structured questions (`id`, optional `header`, `question`, `options[{ label, description? }]`, `multi_select`, `allow_other`).
+
+Any attached client responds via `question.resolve` (`{ thread_id, question_id, answers?, cancelled?, client_id? }`). The first writer resolves the pending prompt (`accepted: true`) and broadcasts `question.resolved` to all attached clients. Unattended sessions (`non_interactive=true`, automation runs, or subagent child threads) immediately return `non_interactive_session` without waiting for a human.
+
 ---
 
 ## 5. First-Class Context Compaction & Telemetry Items
@@ -320,6 +326,8 @@ For slash-command parity across `tobi` CLI, `Tobi Desktop`, and Remote-Control (
 | `context.fold` | `{ thread_id, segment_id?, action?, instructions? }` | Triggers context compaction (`force=true`, with optional `instructions` steering the summary). |
 | `approval.requested` | *(Server -> Clients)* | Broadcasts newly persisted `PendingApproval` to all attached clients. |
 | `approval.resolve` | `{ thread_id, approval_id, decision, client_id? }` | Idempotent first-writer-wins resolution (`allow_once \| allow_thread \| deny`) dismissing all clients. |
+| `question.requested` | *(Server -> Clients)* | Broadcasts a `PendingQuestion` prompt from `ask_user_question` (also replayed via `pending_question` on `thread.attach`). |
+| `question.resolve` | `{ thread_id, question_id, answers?, cancelled?, client_id? }` | First-writer-wins resolution returning user answers (or `cancelled: true`) and broadcasting `question.resolved`. |
 
 ### 7.4 Configuration, Extensions, Remote & Worktrees
 

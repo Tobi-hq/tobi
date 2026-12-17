@@ -116,12 +116,18 @@ class ThreadState:
     plan_mode: bool = False
     goal_mode: bool = False
     llm_auto_approve: bool = False
+    non_interactive: bool = False
     reasoning_effort: str | None = None
+    pending_runtime_identity_note: str | None = None
     plan_goal: str = ""
     plan_steps: list[dict[str, Any]] = field(default_factory=list)
     plan_file_path: str | None = None
     pending_plan_approval: dict[str, Any] | None = None
     pending_plan_futures: dict[str, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
+    pending_question: dict[str, Any] | None = None
+    pending_question_futures: dict[str, asyncio.Future[dict[str, Any]]] = field(
+        default_factory=dict
+    )
 
     @property
     def profile(self) -> Any:
