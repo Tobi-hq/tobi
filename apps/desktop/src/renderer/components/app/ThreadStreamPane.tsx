@@ -20,7 +20,6 @@ import type { PlanDocument } from '../inspector/FilesPanes';
 import { PlanReviewCard } from '../stream/PlanReviewCard';
 import { StreamView } from '../StreamView';
 import {
-  Button,
   Icon,
   IconButton,
   InPageFindBar,
@@ -344,28 +343,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
       >
         <div ref={streamContentRef} className="min-w-0 w-full">
           {history.hasEarlier && (
-            <div className="mx-auto w-full max-w-[1200px] px-inset-xl pt-inset-md lg:px-inset-2xl">
-              <div className="flex flex-wrap items-center justify-between gap-rel-sibling rounded-xl border border-hairline bg-surface-container-low/70 px-inset-md py-inset-xs">
-                <div className="flex min-w-0 items-center gap-rel-related text-on-surface-variant">
-                  <Icon name="history" size={15} className="shrink-0" />
-                  <span className="font-body text-body-sm">
-                    {history.hiddenTurnCount > 0
-                      ? t('stream.earlierTurnsHidden', { count: history.hiddenTurnCount })
-                      : t('stream.earlierMessagesHidden', { count: history.hiddenRowCount })}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-rel-related">
-                  <Button variant="secondary" size="sm" onClick={history.loadMore}>
-                    {history.nextBatchTurns > 0
-                      ? t('stream.loadEarlierTurns', { count: history.nextBatchTurns })
-                      : t('stream.loadEarlier')}
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={history.loadAll}>
-                    {t('stream.loadAllHistory')}
-                  </Button>
-                </div>
-              </div>
-            </div>
+            <div aria-hidden="true" data-history-sentinel className="h-1 w-full" />
           )}
           <StreamView
             rows={history.visibleRows}

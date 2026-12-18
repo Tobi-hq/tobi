@@ -447,7 +447,11 @@ class PluginMethodsMixin:
         entries = list(slot_res.get("entries") or [])
         conflicts = list(slot_res.get("conflicts") or [])
         views: list[dict[str, Any]] = []
+        enriched_entries: list[dict[str, Any]] = []
         for entry in entries:
+            kind_or_layer = entry.get("layer") or entry.get("kind") or "declarative"
+            enriched = {**entry, "layer": kind_or_layer, "kind": entry.get("kind", kind_or_layer)}
+            enriched_entries.append(enriched)
             v: dict[str, Any] = {
                 "plugin_id": entry["plugin_id"],
                 "view_id": entry["view_id"],
@@ -459,7 +463,8 @@ class PluginMethodsMixin:
                 "order": entry.get("order", 100),
                 "title": entry.get("title") or entry["view_id"],
                 "icon": entry.get("icon"),
-                "kind": entry.get("kind", "declarative"),
+                "kind": entry.get("kind", kind_or_layer),
+                "layer": kind_or_layer,
                 "default_pinned": bool(entry.get("default_pinned", False)),
                 "settings_group": entry.get("settings_group", "plugins"),
                 "has_action_handler": bool(entry.get("has_action_handler", False)),
@@ -470,7 +475,7 @@ class PluginMethodsMixin:
 
         return {
             "views": views,
-            "entries": entries,
+            "entries": enriched_entries,
             "conflicts": conflicts,
         }
 

@@ -94,8 +94,9 @@ export function normalizePluginUiItem(raw: Record<string, unknown>): PluginUiIte
   const pluginId = typeof raw.plugin_id === 'string' ? raw.plugin_id : '';
   const viewId = typeof raw.view_id === 'string' ? raw.view_id : '';
   if (!pluginId || !viewId) return null;
+  const rawLayer = raw.layer ?? raw.kind;
   const layer: PluginUiLayer | undefined =
-    raw.layer === 'webview' ? 'webview' : raw.layer === 'declarative' ? 'declarative' : undefined;
+    rawLayer === 'webview' ? 'webview' : rawLayer === 'declarative' ? 'declarative' : undefined;
   return {
     item_id: String(raw.item_id ?? `pui-${pluginId}-${viewId}`),
     turn_id: String(raw.turn_id ?? ''),

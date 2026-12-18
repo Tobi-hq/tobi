@@ -16,7 +16,7 @@ License, Version 1.1 (compatible with Apache License 2.0):
 Third-Party Icon Attributions (MIT License)
 -------------------------------------------
 Tobi Desktop uses linear animated SVG icons from Kubai Icons
-(https://icons.kubai.design/, `kubai-icons` and `kubai-icons-react`,
+(https://github.com/kubai087/kubai-icons, `kubai-icons` and `kubai-icons-react`,
 Copyright (c) 2026 Kubai087 and the Kubai Icons contributors),
 licensed under the MIT License (compatible with Apache License 2.0).
 

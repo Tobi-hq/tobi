@@ -21,9 +21,9 @@ import type { StreamRow } from '../../state/stream';
 
 const INITIAL_VISIBLE_TURNS = 20;
 const LOAD_MORE_TURNS = 20;
-const INITIAL_FALLBACK_ROWS = 60;
-const AUTO_LOAD_TOP_PX = 48;
-const AUTO_LOAD_COOLDOWN_MS = 220;
+const INITIAL_FALLBACK_ROWS = 200;
+const AUTO_LOAD_TOP_PX = 360;
+const AUTO_LOAD_COOLDOWN_MS = 120;
 
 export interface UseHistoryWindowParams {
   rows: StreamRow[];
@@ -79,7 +79,9 @@ export function useHistoryWindow({
     if (turnStarts.length > visibleTurns) {
       return turnStarts[turnStarts.length - visibleTurns];
     }
-    if (turnStarts.length <= 1 && rows.length > INITIAL_FALLBACK_ROWS) {
+    // Never slice mid-turn when a thread has only 1 turn (even with 60+ tool calls),
+    // which would hide the user's own prompt and falsely claim "1 earlier turn hidden".
+    if (turnStarts.length === 0 && rows.length > INITIAL_FALLBACK_ROWS) {
       return Math.max(0, rows.length - INITIAL_FALLBACK_ROWS);
     }
     return 0;
@@ -169,10 +171,14 @@ export function useHistoryWindow({
   const maybeAutoLoadOnScroll = useCallback(
     (el: HTMLDivElement) => {
       const top = el.scrollTop;
-      const scrolledUp = prevScrollTopRef.current > top;
+      const scrolledUp = prevScrollTopRef.current > top || top <= 4;
       prevScrollTopRef.current = top;
-      if (!hasEarlier || nearBottomRef.current || !scrolledUp) return;
-      if (top > AUTO_LOAD_TOP_PX) return;
+      if (!hasEarlier) return;
+      // When content barely overflows the viewport, fill it seamlessly.
+      const underfilled = el.scrollHeight <= el.clientHeight + 80;
+      if (!underfilled && (nearBottomRef.current || !scrolledUp || top > AUTO_LOAD_TOP_PX)) {
+        return;
+      }
       const now = performance.now();
       if (now - lastAutoLoadAtRef.current < AUTO_LOAD_COOLDOWN_MS) return;
       lastAutoLoadAtRef.current = now;
@@ -180,6 +186,17 @@ export function useHistoryWindow({
     },
     [hasEarlier, nearBottomRef, loadMore],
   );
+
+  // If the initially mounted slice doesn't even fill the viewport while earlier
+  // turns exist, seamlessly prepend another batch so the user can always scroll.
+  useEffect(() => {
+    if (!hasEarlier) return;
+    const el = scrollerRef.current;
+    if (!el) return;
+    if (el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 80) {
+      loadMore();
+    }
+  }, [hasEarlier, loadMore, scrollerRef, visibleRows.length]);
 
   return {
     visibleRows,

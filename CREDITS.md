@@ -33,7 +33,7 @@
 - **[IBM Plex Sans & IBM Plex Mono](https://github.com/IBM/plex)**
 
 ### Icons *(MIT License)*
-- **[Kubai Icons](https://icons.kubai.design/)** (`kubai-icons` / `kubai-icons-react`) — Linear animated UI icons.
+- **[Kubai Icons](https://github.com/kubai087/kubai-icons)** (`kubai-icons` / `kubai-icons-react`) — Linear animated UI icons.
 - **[LobeHub Icons](https://github.com/lobehub/lobe-icons)** (`@lobehub/icons-static-svg`) — Monochrome AI vendor and model brand marks.
 
 ---

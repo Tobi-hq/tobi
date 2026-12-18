@@ -51,7 +51,7 @@ export function AppPluginViewPane({
         viewportClassName="flex min-h-0 flex-1 flex-col p-gutter-lg"
       >
         <Suspense fallback={null}>
-          {activePluginView.layer === 'webview' ? (
+          {(activePluginView.layer ?? activePluginView.kind) === 'webview' ? (
             <LazySandboxedWebview
               key={`${activePluginView.plugin_id}:${activePluginView.view_id}`}
               client={client}

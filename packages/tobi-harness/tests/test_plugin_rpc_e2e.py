@@ -555,6 +555,11 @@ class PluginRpcE2ETests(unittest.IsolatedAsyncioTestCase):
         ui_list = await self.kernel.handle_rpc("plugin.ui.list", {"slot": "inspector_tab"})
         view_ids = {v["view_id"] for v in ui_list["views"]}
         self.assertEqual(view_ids, {"demo-panel", "demo-web"})
+        by_id = {v["view_id"]: v for v in ui_list["views"]}
+        self.assertEqual(by_id["demo-web"]["layer"], "webview")
+        self.assertEqual(by_id["demo-panel"]["layer"], "declarative")
+        entry_by_id = {e["view_id"]: e for e in ui_list["entries"]}
+        self.assertEqual(entry_by_id["demo-web"]["layer"], "webview")
 
         tree = await self.kernel.handle_rpc(
             "plugin.ui.render",
