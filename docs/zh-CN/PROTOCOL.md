@@ -57,7 +57,7 @@
 | **`Item`** | `Turn` 内部带类型的输出或状态单元（`item_id`、`turn_id`、`kind`、`status`：`"started" \| "delta" \| "completed"`）。 |
 
 支持的 `Item.kind` 取值包括：
-- `assistant_message`（流式传输的助手文本 / 推理内容）
+- `assistant_message`（流式传输的助手文本 / 推理内容；`item.completed` 携带 `is_final: bool`，用于区分工具调用或自动续写前的中间进度播报与本轮真正的最终回复）
 - `tool_call`（工具名称、结构化参数、stdout/stderr/result、退出状态）
 - `folded_segment`（`FoldedSegmentItem` — 压缩后的上下文摘要与归档指针）
 - `telemetry`（`TelemetryItem` — 实时 KV 命中率、token 计数、费用/节省金额、TTL 状态）

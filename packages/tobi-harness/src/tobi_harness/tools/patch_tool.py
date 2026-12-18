@@ -11,6 +11,7 @@ from pathlib import Path
 from .fs_tools import ToolResult, _rel_with_roots, _resolve_roots, resolve_within
 
 _HUNK_HDR_RE = re.compile(r"^@@ -(\d+)(,\d+)? \+(\d+)(,\d+)? @@")
+_SR_START_RE = re.compile(r"^(<{7,})(?:\s*SEARCH)?\s*$")
 _HUNK_LINE_WINDOW = 15
 _CLOSEST_MIN_RATIO = 0.25
 
@@ -98,7 +99,77 @@ def _parse_unified_diff(patch: str) -> tuple[list[PatchHunk], bool]:
     return hunks, no_trailing_nl
 
 
-def _parse_simple_patch(patch: str) -> tuple[str | None, list[PatchHunk], bool]:
+def _choose_sr_separator(
+    body: list[str],
+    sep_indices: list[int],
+    original: str | None,
+) -> int:
+    """Pick the true ``=======`` separator when SEARCH/REPLACE content also contains ``=======``."""
+    if len(sep_indices) == 1 or original is None:
+        return sep_indices[0]
+    exact_unique: list[int] = []
+    exact_any: list[int] = []
+    for pos in sep_indices:
+        candidate_old = "\n".join(body[:pos])
+        if not candidate_old:
+            continue
+        count = original.count(candidate_old)
+        if count == 1:
+            exact_unique.append(pos)
+        elif count > 1:
+            exact_any.append(pos)
+    if exact_unique:
+        return exact_unique[-1]
+    if exact_any:
+        return exact_any[-1]
+    return sep_indices[0]
+
+
+def _parse_search_replace_blocks(
+    lines: list[str],
+    original: str | None = None,
+) -> list[PatchHunk]:
+    """Parse top-level ``<<<<<<< SEARCH / ======= / >>>>>>> REPLACE`` blocks.
+
+    Matches column-0 markers only (never indented content lines), supports
+    extended fence lengths (>= 7 chars), and disambiguates literal ``=======``
+    lines inside the SEARCH section against ``original`` when available.
+    """
+    hunks: list[PatchHunk] = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        m = _SR_START_RE.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        fence_len = len(m.group(1))
+        sep_marker = "=" * fence_len
+        end_re = re.compile(rf"^>{{{fence_len}}}(?!>)(?:\s*REPLACE)?\s*$")
+        i += 1
+        body_start = i
+        end_idx = -1
+        while i < n:
+            if end_re.match(lines[i]):
+                end_idx = i
+                break
+            i += 1
+        body = lines[body_start : end_idx if end_idx >= 0 else n]
+        sep_indices = [idx for idx, ln in enumerate(body) if ln.rstrip() == sep_marker]
+        if sep_indices:
+            sep = _choose_sr_separator(body, sep_indices, original)
+            hunks.append(PatchHunk("\n".join(body[:sep]), "\n".join(body[sep + 1 :])))
+        else:
+            hunks.append(PatchHunk("\n".join(body), ""))
+        i = (end_idx + 1) if end_idx >= 0 else n
+    return hunks
+
+
+def _parse_simple_patch(
+    patch: str,
+    *,
+    original: str | None = None,
+) -> tuple[str | None, list[PatchHunk], bool]:
     """Parse ``<<<<<<< SEARCH / ======= / >>>>>>> REPLACE`` blocks or unified diffs."""
     hunks: list[PatchHunk] = []
     file_path: str | None = None
@@ -112,27 +183,18 @@ def _parse_simple_patch(patch: str) -> tuple[str | None, list[PatchHunk], bool]:
             file_path = tgt.split("\t")[0]
             break
 
-    if "<<<<<<<" in patch:
-        i = 0
-        while i < len(lines):
-            if lines[i].strip().startswith("<<<<<<<"):
-                i += 1
-                old_lines: list[str] = []
-                while i < len(lines) and lines[i].strip() != "=======":
-                    old_lines.append(lines[i])
-                    i += 1
-                i += 1
-                new_lines: list[str] = []
-                while i < len(lines) and not lines[i].strip().startswith(">>>>>>>"):
-                    new_lines.append(lines[i])
-                    i += 1
-                i += 1
-                hunks.append(PatchHunk("\n".join(old_lines), "\n".join(new_lines)))
-            else:
-                i += 1
-    elif any(ln.startswith("@@") for ln in lines) or (
+    first_nonempty = next((ln for ln in lines if ln.strip()), "")
+    starts_like_unified = first_nonempty.startswith(("diff --git ", "--- ", "+++ ", "@@ "))
+    has_unified = any(ln.startswith("@@") for ln in lines) or (
         any(ln.startswith("--- ") for ln in lines) and any(ln.startswith("+++ ") for ln in lines)
-    ):
+    )
+    has_sr = any(_SR_START_RE.match(ln) for ln in lines)
+
+    if starts_like_unified and has_unified:
+        hunks, no_trailing_nl = _parse_unified_diff(patch)
+    elif has_sr:
+        hunks = _parse_search_replace_blocks(lines, original=original)
+    elif has_unified:
         hunks, no_trailing_nl = _parse_unified_diff(patch)
     return file_path, hunks, no_trailing_nl
 
@@ -375,7 +437,7 @@ def apply_patch(
                 )
         original = raw_bytes.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
-    _fp, hunks, no_trailing_nl = _parse_simple_patch(patch)
+    _fp, hunks, no_trailing_nl = _parse_simple_patch(patch, original=original)
     new_text = original
     applied = 0
     prior_edits: list[tuple[int, int]] = []

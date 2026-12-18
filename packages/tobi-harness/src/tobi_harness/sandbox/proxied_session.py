@@ -708,7 +708,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
                 }
             original = str(rd.get("content") or "").replace("\r\n", "\n")
 
-        _fp, hunks, no_trailing_nl = _parse_simple_patch(patch)
+        _fp, hunks, no_trailing_nl = _parse_simple_patch(patch, original=original)
         new_text = original
         applied = 0
         for h in hunks:

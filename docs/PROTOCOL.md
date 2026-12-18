@@ -57,7 +57,7 @@ Related documents:
 | **`Item`** | Typed unit of output or state inside a `Turn` (`item_id`, `turn_id`, `kind`, `status`: `"started" \| "delta" \| "completed"`). |
 
 Supported `Item.kind` values include:
-- `assistant_message` (streamed assistant text / reasoning)
+- `assistant_message` (streamed assistant text / reasoning; `item.completed` includes `is_final: bool` distinguishing intermediate progress commentary before tool calls or auto-continuation from the turn's true final reply)
 - `tool_call` (tool name, structured arguments, stdout/stderr/result, exit status)
 - `folded_segment` (`FoldedSegmentItem` — compacted context summary & archive pointer)
 - `telemetry` (`TelemetryItem` — live KV hit rate, token counts, cost/savings, TTL state)
