@@ -11,8 +11,8 @@ from tobi_core.compact import SummarizeFn
 
 from ..providers import ProviderRequest, ProviderTransport
 
-DEFAULT_MAX_STEPS = 30
-DEFAULT_GOAL_MAX_STEPS = 120
+DEFAULT_MAX_STEPS = 0  # 0 = unlimited (guarded by repeat-loop breaker & user cancel)
+DEFAULT_GOAL_MAX_STEPS = 0
 DEFAULT_MAX_TOKENS = 16384
 DEFAULT_WRAP_UP_MAX_TOKENS = 2048
 DEFAULT_TEMPERATURE = 0.2
@@ -93,10 +93,11 @@ def resolve_agent_settings(
     ws_root = getattr(st, "workspace_root", None) if st is not None else None
     agent_cfg = _load_agent_section(ws_root)
 
+    cfg_max_steps = _opt_int(agent_cfg.get("max_steps"), minimum=0)
     max_steps = (
         max(0, int(explicit_max_steps))
         if explicit_max_steps is not None
-        else (_opt_int(agent_cfg.get("max_steps"), minimum=1) or DEFAULT_MAX_STEPS)
+        else (cfg_max_steps if cfg_max_steps is not None else DEFAULT_MAX_STEPS)
     )
 
     if explicit_max_tokens is not None:
@@ -154,10 +155,13 @@ def resolve_agent_settings(
             cfg_break if cfg_break is not None else DEFAULT_REPEAT_BREAK_THRESHOLD,
         )
 
-    cfg_goal_steps = _opt_int(agent_cfg.get("goal_max_steps"), minimum=10)
-    goal_max_steps = (
-        cfg_goal_steps if cfg_goal_steps is not None else max(max_steps, DEFAULT_GOAL_MAX_STEPS)
-    )
+    cfg_goal_steps = _opt_int(agent_cfg.get("goal_max_steps"), minimum=0)
+    if cfg_goal_steps is not None:
+        goal_max_steps = cfg_goal_steps
+    elif max_steps <= 0 or DEFAULT_GOAL_MAX_STEPS <= 0:
+        goal_max_steps = 0
+    else:
+        goal_max_steps = max(max_steps, DEFAULT_GOAL_MAX_STEPS)
     cfg_goal_cont = _opt_int(agent_cfg.get("max_goal_continuations"), minimum=0)
     max_goal_cont = cfg_goal_cont if cfg_goal_cont is not None else DEFAULT_MAX_GOAL_CONTINUATIONS
 

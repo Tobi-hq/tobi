@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import itertools
 import json
 import time
 from typing import Any
@@ -378,7 +379,11 @@ class AgentLoop:
         )
         eff_max_steps: int = settings["max_steps"]
         if is_goal_mode and self._explicit_max_steps is None:
-            eff_max_steps = max(eff_max_steps, settings["goal_max_steps"])
+            goal_steps = settings["goal_max_steps"]
+            if goal_steps <= 0 or eff_max_steps <= 0:
+                eff_max_steps = 0
+            else:
+                eff_max_steps = max(eff_max_steps, goal_steps)
         eff_max_tokens: int = settings["max_tokens"]
         eff_wrap_up_max_tokens: int = settings["wrap_up_max_tokens"]
         eff_temperature: float = settings["temperature"]
@@ -401,7 +406,8 @@ class AgentLoop:
         guard_state = LoopGuardState()
         completed_normally = False
 
-        for loop_idx in range(eff_max_steps):
+        step_iter = itertools.count() if eff_max_steps <= 0 else range(eff_max_steps)
+        for loop_idx in step_iter:
             asst_item_id = _uid("itm")
             asst_started = False
             step_overflow_retries = 0
@@ -575,10 +581,11 @@ class AgentLoop:
                 step_cursor += 1
                 st.turn_index = max(st.turn_index, step_cursor - 1)
 
+                has_more_steps = eff_max_steps <= 0 or (loop_idx + 1) < eff_max_steps
                 if (
                     is_truncated
                     and truncation_continuations < eff_max_trunc_cont
-                    and (loop_idx + 1) < eff_max_steps
+                    and has_more_steps
                 ):
                     from ..prompts import load_prompt
 
@@ -592,7 +599,7 @@ class AgentLoop:
                     not is_truncated
                     and is_goal_mode
                     and goal_continuations < eff_max_goal_cont
-                    and (loop_idx + 1) < eff_max_steps
+                    and has_more_steps
                 ):
                     low_text = (resp.text or "").lower()
                     if not any(marker in low_text for marker in _GOAL_DONE_MARKERS):
