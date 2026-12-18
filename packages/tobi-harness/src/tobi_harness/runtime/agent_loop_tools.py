@@ -155,6 +155,7 @@ async def execute_tool_batch(
                 cmd_summary = str(getattr(tc, "raw_arguments", None) or "")[:200]
             else:
                 tok = _OFFLOAD_SYNC_TOOLS.set(offload_sync)
+                st._active_tool_use_id = tc.id or tc_item_id
                 try:
                     res = await kernel._execute_tool(st, turn_id, tc.name, tc.arguments)
                     res_dict = res.to_dict() if hasattr(res, "to_dict") else dict(res)
@@ -176,6 +177,7 @@ async def execute_tool_batch(
                     }
                     item_status = "failed"
                 finally:
+                    st._active_tool_use_id = None
                     _OFFLOAD_SYNC_TOOLS.reset(tok)
                 cmd_summary = json.dumps(tc.arguments, ensure_ascii=False)[:200]
 
@@ -203,6 +205,27 @@ async def execute_tool_batch(
                 tool_name=tc.name,
                 max_chars=spill_chars,
             )
+            hook_runner = getattr(kernel, "agent_hook_runner", None)
+            if (
+                not parse_error
+                and hook_runner is not None
+                and hook_runner.has_handlers("PostToolUse")
+            ):
+                spec_getter = getattr(st.registry, "get", None)
+                tool_spec = spec_getter(tc.name) if callable(spec_getter) else None
+                tool_source = str(getattr(tool_spec, "source", "") or "")
+                post_dec = await hook_runner.run_post_tool_use(
+                    session_id=st.thread_id,
+                    cwd=st.workspace_root,
+                    tool_use_id=tc.id or tc_item_id,
+                    tool_name=tc.name,
+                    tool_input=dict(tc.arguments or {}),
+                    tool_result=res_dict,
+                    tool_source=tool_source,
+                )
+                if post_dec.additional_contexts:
+                    extra_ctx = "\n\n".join(post_dec.additional_contexts)
+                    llm_out_text = f"{llm_out_text}\n\n[Plugin Hook Context]\n{extra_ctx}"
             kernel._emit(
                 st.thread_id,
                 "item.completed",

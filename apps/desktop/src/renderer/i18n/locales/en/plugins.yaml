@@ -37,6 +37,9 @@ plugins.capFrontend: Frontend UI
 plugins.capThemes: Themes
 plugins.capSkills: Skills
 plugins.capProviders: Providers
+plugins.capMcp: MCP
+plugins.capHooks: Hooks
+plugins.agentPluginsBadge: Agent Plugins {version}
 plugins.providerWireBadge: Wire format
 plugins.providerNoMessagesTag: Auth only (no prompt access)
 plugins.manageProviderModels: Sign in / Manage models

@@ -530,14 +530,54 @@ class AgentLoop:
         tools_schema = st.registry.schema()
         overhead_tokens = _estimate_overhead_tokens(getattr(st, "static_prefix", ""), tools_schema)
         self._sync_summarize_context(st, temperature=eff_temperature)
+
+        # Agent Plugins 1.1 SessionStart & UserPromptSubmit hooks (context is appended
+        # strictly to this turn's user message so static_prefix KV cache stays intact).
+        hook_runner = getattr(self.kernel, "agent_hook_runner", None)
+        hook_contexts: list[str] = []
+        if hook_runner is not None:
+            is_fresh_root = (
+                int(getattr(st, "turn_index", 0) or 0) == 0
+                and not getattr(st, "subagent_run_id", None)
+                and not getattr(st, "_session_start_hooks_ran", False)
+            )
+            if is_fresh_root:
+                st._session_start_hooks_ran = True
+                if hook_runner.has_handlers("SessionStart"):
+                    ss_dec = await hook_runner.run_session_start(
+                        session_id=st.thread_id,
+                        cwd=st.workspace_root,
+                    )
+                    hook_contexts.extend(ss_dec.additional_contexts)
+            if hook_runner.has_handlers("UserPromptSubmit"):
+                ups_dec = await hook_runner.run_user_prompt_submit(
+                    session_id=st.thread_id,
+                    cwd=st.workspace_root,
+                    prompt=prompt,
+                )
+                if ups_dec.decision == "deny":
+                    deny_text = f"[Plugin Hook Blocked] {ups_dec.reason or 'Prompt denied'}"
+                    self._emit_static_assistant_message(st, turn_id, deny_text)
+                    self.kernel.store.update_thread(
+                        st.thread_id, horizon_step=st.engine.horizon_step
+                    )
+                    return
+                hook_contexts.extend(ups_dec.additional_contexts)
+
+        effective_prompt = (
+            f"{prompt}\n\n[Plugin Hook Context]\n" + "\n\n".join(hook_contexts)
+            if hook_contexts
+            else prompt
+        )
         pending_user: list[dict[str, Any]] = [
-            {"role": "user", "content": build_user_message_content(prompt, image_blocks)}
+            {"role": "user", "content": build_user_message_content(effective_prompt, image_blocks)}
         ]
         step_cursor = base_step
         last_prompt_tokens = 0
         emergency_compactions = 0
         truncation_continuations = 0
         goal_continuations = 0
+        stop_hook_continuations = 0
         guard_state = LoopGuardState()
         completed_normally = False
 
@@ -802,6 +842,28 @@ class AgentLoop:
                     self._emit_fold_if_needed(st, turn_id, notice_plan)
                     step_cursor += 1
                     st.turn_index = max(st.turn_index, step_cursor - 1)
+
+                if (
+                    not is_truncated
+                    and hook_runner is not None
+                    and hook_runner.has_handlers("Stop")
+                    and stop_hook_continuations < 5
+                    and has_more_steps
+                ):
+                    stop_dec = await hook_runner.run_stop(
+                        session_id=st.thread_id,
+                        cwd=st.workspace_root,
+                        continuation_active=stop_hook_continuations > 0,
+                    )
+                    if stop_dec.decision == "continue" and stop_dec.reason:
+                        stop_hook_continuations += 1
+                        pending_user = [
+                            {
+                                "role": "user",
+                                "content": f"[Plugin Stop Hook Continuation]\n{stop_dec.reason}",
+                            }
+                        ]
+                        continue
 
                 completed_normally = True
                 break

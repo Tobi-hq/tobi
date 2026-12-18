@@ -182,6 +182,9 @@ class PluginMethodsMixin:
             install_path_str = str(rec.get("install_path") or "")
             install_dir = Path(install_path_str) if install_path_str else None
             icon: str | None = None
+            spec_format = str(rec.get("spec_format") or "tobi")
+            spec_version = rec.get("spec_version")
+            capabilities_list = list(rec.get("capabilities") or [])
             try:
                 from ...providers.store import (
                     load_all_oauth_tokens,
@@ -191,6 +194,16 @@ class PluginMethodsMixin:
 
                 man = self.marketplace.get_installed_manifest(pid)
                 description = man.plugin.description
+                spec_format = man.plugin.spec_format
+                spec_version = man.plugin.spec_version
+                capabilities_list = man.capability_names()
+                has_python_worker = (
+                    man.capabilities.backend is not None
+                    or man.capabilities.sandbox is not None
+                    or bool(man.capabilities.providers)
+                )
+                if not has_python_worker and bool(rec.get("enabled", True)):
+                    loaded = True
                 settings_schema = {k: v.model_dump() for k, v in man.settings.items()}
                 secrets_schema = {k: v.model_dump() for k, v in man.secrets.items()}
                 settings_vals = self.marketplace.get_plugin_settings(pid, manifest=man)
@@ -225,11 +238,13 @@ class PluginMethodsMixin:
                     "icon": icon,
                     "tier": rec.get("tier") or "stable",
                     "plugin_api": rec.get("plugin_api") or "1",
+                    "spec_format": spec_format,
+                    "spec_version": spec_version,
                     "enabled": bool(rec.get("enabled", True)),
                     "trust_tier": rec.get("trust_tier") or "community",
                     "source": rec.get("source") or "",
                     "install_path": str(rec.get("install_path") or ""),
-                    "capabilities": list(rec.get("capabilities") or []),
+                    "capabilities": capabilities_list,
                     "permissions": dict(rec.get("permissions") or {}),
                     "providers": providers_meta,
                     "provider_auth_states": provider_auth_states,

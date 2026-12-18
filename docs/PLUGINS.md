@@ -733,3 +733,26 @@ To turn backward compatibility from a best-effort promise into an automated engi
 3. **Deprecation & `plugin_api` Evolution**:
    - All additive enhancements ship inside `plugin_api = "1"` without bumping the major version.
    - If a breaking `plugin_api = "2"` is ever introduced, `tobi-plugin-host` MUST retain side-by-side or adapter support for `plugin_api = "1"` across at least one full major release cycle.
+
+---
+
+## 10. Agent Plugins Open Standard (`agent-plugins.org` v1.0 / v1.1)
+
+In addition to native `tobi-plugin.toml` manifests, Tobi natively loads and installs portable plugins conforming to the **Agent Plugins** open standard (`https://agent-plugins.org/`, versions `1.0.0` and `1.1.0`).
+
+### 10.1 Discovery & Manifest Validation (`plugin.json`)
+
+When a plugin directory does not contain `tobi-plugin.toml`, `load_manifest()` and `MarketplaceManager` (`plugin.inspect` / `plugin.install` from local paths, Git URLs, or archives) automatically load `plugin.json`:
+
+- `$schema` MUST match a supported canonical URL (`https://agent-plugins.org/schemas/1.1.0/plugin.schema.json` or `1.0.0`).
+- `name` is validated per the spec (1–64 chars, `[a-z0-9.-]`, alphanumeric start/end, no `--` or `..`) and mapped internally to `agent-plugins/<slug>` while preserving `spec_format = "agent-plugins"` and `spec_version`.
+- Unrecognized top-level properties in `plugin.json` are logged as warnings and ignored; all other schema violations are fatal.
+
+### 10.2 Components & Security Mapping
+
+| Standard Component | Behavior in Tobi |
+|---|---|
+| `skills/` | Automatically discovered as `capabilities.skills.paths = ["skills"]` (`SKILL.md`). |
+| `mcp.json` | Validated against the matching `$schema` version (`1.0.0` / `1.1.0`). Supports `stdio`, `streamable-http`, and `sse` declarations; expands `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` in `args`, `env`, and `cwd` with strict containment checks; forbids shell strings in `command` and reserved `PLUGIN_ROOT`/`PLUGIN_DATA` keys in `env`. Connected tools are frozen per thread (preserving Frozen Toolset per Thread) and listed in `mcp.list`. |
+| `hooks.json` *(v1.1.0)* | Validated against `https://agent-plugins.org/schemas/1.1.0/hooks.schema.json`. Executes `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, and `Stop` handlers through `tobi_harness.sandbox.subproc` with `stdin`/`stdout` JSON payloads, portable `tool_profile` views (`shell`, `file.read`, `file.modify`, `web.fetch`, `web.search`, `mcp`), and full process-tree cleanup on timeout/cancel. Context injections (`additional_context`) are appended strictly to the active turn message or tool result so static KV prefixes remain untouched. |
+| Permissions | Automatically inferred from `mcp.json` and `hooks.json` (`spawn_subprocesses`, `network_hosts`) and presented through Tobi's standard permission-diff install approval flow. |

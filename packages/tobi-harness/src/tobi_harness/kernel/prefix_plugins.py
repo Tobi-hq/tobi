@@ -442,9 +442,35 @@ class KernelPrefixPluginsMixin:
             _, configured_map, _ = self._build_stable_specs()
         self.sandbox_registry.sync_from_supervisor(self.plugin_host, configured_map=configured_map)
 
+    def _collect_enabled_plugin_manifests(self) -> list[tuple[Any, Path]]:
+        entries: list[tuple[Any, Path]] = []
+        for rec in self.marketplace.list_installed():
+            pid = str(rec.get("plugin_id") or "")
+            if not pid or not rec.get("enabled", True):
+                continue
+            inst_path = Path(str(rec.get("install_path") or ""))
+            try:
+                manifest = load_manifest(inst_path)
+            except Exception:  # noqa: BLE001
+                continue
+            entries.append((manifest, inst_path))
+        return entries
+
+    async def _sync_agent_plugin_extensions(self) -> list[dict[str, str]]:
+        entries = self._collect_enabled_plugin_manifests()
+        if hasattr(self, "agent_hook_runner"):
+            self.agent_hook_runner.sync_from_plugins(entries)
+        mcp_errors: list[dict[str, str]] = []
+        if hasattr(self, "plugin_mcp"):
+            mcp_errors = await self.plugin_mcp.sync_from_plugins(entries)
+        self._agent_plugins_synced = True
+        return mcp_errors
+
     async def _sync_stable_plugins(self, *, force_reload: bool = False) -> dict[str, Any]:
         self._sync_themes()
+        ext_errors = await self._sync_agent_plugin_extensions()
         specs, configured_map, spec_errors = self._build_stable_specs()
+        spec_errors = [*spec_errors, *ext_errors]
         if not specs:
             if self.plugin_host.is_running and force_reload:
                 await self.plugin_host.stop()
@@ -507,7 +533,7 @@ class KernelPrefixPluginsMixin:
         return res
 
     async def _ensure_stable_plugins_loaded(self) -> None:
-        if self.plugin_host.is_running:
+        if self.plugin_host.is_running and getattr(self, "_agent_plugins_synced", False):
             self._sync_sandbox_registry()
             return
         installed = [
@@ -517,13 +543,17 @@ class KernelPrefixPluginsMixin:
         ]
         if installed:
             await self._sync_stable_plugins(force_reload=False)
+        else:
+            await self._sync_agent_plugin_extensions()
 
     def _collect_stable_plugin_tool_specs(
         self, *, thread_id: str, workspace_root: str
     ) -> list[ToolSpec]:
-        if not self.plugin_host.is_running:
-            return []
         specs: list[ToolSpec] = []
+        if hasattr(self, "plugin_mcp"):
+            specs.extend(self.plugin_mcp.collect_tool_specs())
+        if not self.plugin_host.is_running:
+            return specs
         for td in self.plugin_host.list_tools():
             pid = str(td.get("plugin_id") or "")
             tname = str(td.get("name") or "")

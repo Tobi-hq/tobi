@@ -733,3 +733,26 @@ darwin = ["bin/tobi-tui-native"]
 3. **弃用与 `plugin_api` 演进**：
    - 所有增量增强均在 `plugin_api = "1"` 内交付，不提升主版本号。
    - 如果未来引入破坏性的 `plugin_api = "2"`，`tobi-plugin-host` 必须在至少一个完整主版本周期内保留对 `plugin_api = "1"` 的并行支持或适配器支持。
+
+---
+
+## 10. Agent Plugins 开放标准（`agent-plugins.org` v1.0 / v1.1）
+
+除原生的 `tobi-plugin.toml` 清单外，Tobi 原生支持加载和安装遵循 **Agent Plugins** 开放标准（`https://agent-plugins.org/`，`1.0.0` 与 `1.1.0` 版本）的跨客户端插件。
+
+### 10.1 发现与清单校验（`plugin.json`）
+
+当插件根目录不含 `tobi-plugin.toml` 时，`load_manifest()` 与 `MarketplaceManager`（支持本地目录、Git URL 或压缩包的 `plugin.inspect` / `plugin.install`）会自动识别并加载 `plugin.json`：
+
+- `$schema` 必须匹配受支持的规范地址（`https://agent-plugins.org/schemas/1.1.0/plugin.schema.json` 或 `1.0.0`）。
+- `name` 按规范严格校验（1–64 字符、`[a-z0-9.-]`、首尾为字母或数字、禁止 `--` 与 `..`），内部映射为 `agent-plugins/<slug>`，同时保留 `spec_format = "agent-plugins"` 与 `spec_version`。
+- `plugin.json` 中无法识别的顶层字段会按规范记录警告并忽略；其余所有 schema 违规则作为致命错误拒绝加载。
+
+### 10.2 组件桥接与安全映射
+
+| 标准组件 | Tobi 中的行为 |
+|---|---|
+| `skills/` | 自动发现并映射为 `capabilities.skills.paths = ["skills"]`（标准 `SKILL.md`）。 |
+| `mcp.json` | 校验 `$schema` 版本与 `plugin.json` 一致（`1.0.0` / `1.1.0`）。支持 `stdio`、`streamable-http`、`sse` 声明；在 `args`、`env`、`cwd` 中展开 `${PLUGIN_ROOT}` 与 `${PLUGIN_DATA}` 并做严格目录越界检查；禁止 `command` 使用 shell 字符串及在 `env` 中覆盖保留键 `PLUGIN_ROOT`/`PLUGIN_DATA`。连接的工具遵循“每会话冻结工具集”并在 `mcp.list` 中展示。 |
+| `hooks.json` *(v1.1.0)* | 校验 `https://agent-plugins.org/schemas/1.1.0/hooks.schema.json`。通过 `tobi_harness.sandbox.subproc` 执行 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`Stop` 五个标准生命周期钩子，使用 `stdin`/`stdout` JSON 通信、提供可移植 `tool_profile`（`shell`、`file.read`、`file.modify`、`web.fetch`、`web.search`、`mcp`），并在超时或取消时清理完整进程树。`additional_context` 仅附加到当前轮次消息或工具结果中，不破坏静态 KV 前缀缓存。 |
+| 权限推导 | 自动根据 `mcp.json` 与 `hooks.json` 推导所需权限（`spawn_subprocesses`、`network_hosts`），并纳入 Tobi 标准安装权限审批流。 |

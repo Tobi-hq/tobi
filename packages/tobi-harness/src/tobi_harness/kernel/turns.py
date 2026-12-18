@@ -1221,9 +1221,39 @@ class KernelTurnsMixin:
                 exit_code=126,
                 tool_name=name,
             )
+        # Agent Plugins 1.1 PreToolUse hook gate (runs after hard security blocks,
+        # before discretionary user approval).
+        hook_allow = False
+        hook_runner = getattr(self, "agent_hook_runner", None)
+        if hook_runner is not None and hook_runner.has_handlers("PreToolUse"):
+            spec_getter = getattr(st.registry, "get", None)
+            tool_spec = spec_getter(name) if callable(spec_getter) else None
+            tool_source = str(getattr(tool_spec, "source", "") or "")
+            tool_use_id = str(getattr(st, "_active_tool_use_id", "") or f"{turn_id}:{name}")
+            hook_dec = await hook_runner.run_pre_tool_use(
+                session_id=st.thread_id,
+                cwd=st.workspace_root,
+                tool_use_id=tool_use_id,
+                tool_name=name,
+                tool_input=dict(args or {}),
+                tool_source=tool_source,
+            )
+            if hook_dec.decision == "deny":
+                from ..tools.core import ToolResult
+
+                deny_reason = hook_dec.reason or "blocked by plugin hook"
+                return ToolResult(
+                    ok=False,
+                    output=f"[Plugin Hook Blocked] `{name}` denied: {deny_reason}",
+                    error=deny_reason,
+                    exit_code=126,
+                    tool_name=name,
+                )
+            if hook_dec.decision == "allow":
+                hook_allow = True
         # Approval gate (approval_policy aware) — structural decision.
         need_approval, reason = self._needs_approval(st, name, args)
-        if need_approval:
+        if need_approval and not hook_allow:
             decision = await self._request_approval(st, turn_id, name, args, reason)
             if decision == "deny":
                 from ..tools.core import ToolResult

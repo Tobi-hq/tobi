@@ -23,6 +23,7 @@ from .manifest import (
     default_settings_for_manifest,
     diff_permissions,
     encode_plugin_icon,
+    find_manifest_file,
     load_manifest,
     validate_settings_values,
 )
@@ -241,11 +242,11 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                     self._fetch_dev_git(clean_url, fetched_dir, commit=commit)
                     stage_dir = fetched_dir
 
-                manifest_file = stage_dir / "tobi-plugin.toml"
-                if not manifest_file.is_file():
+                manifest_file = find_manifest_file(stage_dir)
+                if manifest_file is None:
                     raise RpcError(
                         INVALID_PARAMS,
-                        f"Plugin manifest tobi-plugin.toml not found in {stage_dir}",
+                        f"Plugin manifest (tobi-plugin.toml or plugin.json) not found in {stage_dir}",
                     )
                 manifest = load_manifest(manifest_file)
                 check_plugin_api_compatibility(manifest)
@@ -268,6 +269,9 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                     "icon": encode_plugin_icon(stage_dir, manifest.plugin.icon),
                     "tier": manifest.tier,
                     "plugin_api": manifest.plugin_api,
+                    "spec_format": manifest.plugin.spec_format,
+                    "spec_version": manifest.plugin.spec_version,
+                    "warnings": list(manifest.warnings),
                     "trust_tier": trust_tier,
                     "capabilities": manifest.capability_names(),
                     "permissions": manifest.permissions.model_dump(),
@@ -398,7 +402,12 @@ class MarketplaceManager(MarketplaceSourcesMixin):
                 "plugin.install requires one of plugin_id, url, or local_path",
             )
 
-        manifest_file = stage_dir / "tobi-plugin.toml"
+        manifest_file = find_manifest_file(stage_dir)
+        if manifest_file is None:
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Plugin manifest (tobi-plugin.toml or plugin.json) not found in {stage_dir}",
+            )
         manifest = load_manifest(manifest_file)
         if plugin_id and manifest.plugin_id != plugin_id:
             raise RpcError(
@@ -458,6 +467,8 @@ class MarketplaceManager(MarketplaceSourcesMixin):
             "icon": manifest.plugin.icon,
             "tier": manifest.tier,
             "plugin_api": manifest.plugin_api,
+            "spec_format": manifest.plugin.spec_format,
+            "spec_version": manifest.plugin.spec_version,
             "enabled": True,
             "trust_tier": trust_tier,
             "source": source_alias,
@@ -478,6 +489,9 @@ class MarketplaceManager(MarketplaceSourcesMixin):
             "plugin_id": manifest.plugin_id,
             "version": manifest.version,
             "tier": manifest.tier,
+            "spec_format": manifest.plugin.spec_format,
+            "spec_version": manifest.plugin.spec_version,
+            "warnings": list(manifest.warnings),
             "trust_tier": trust_tier,
             "install_path": str(install_dir),
             "permissions": record["permissions"],

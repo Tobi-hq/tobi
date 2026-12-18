@@ -37,6 +37,9 @@ plugins.capFrontend: 前端 UI
 plugins.capThemes: 主题
 plugins.capSkills: 技能
 plugins.capProviders: 模型提供商
+plugins.capMcp: MCP
+plugins.capHooks: 钩子
+plugins.agentPluginsBadge: Agent Plugins {version}
 plugins.providerWireBadge: 协议格式
 plugins.providerNoMessagesTag: 仅处理认证（不接触对话正文）
 plugins.manageProviderModels: 登录 / 管理模型

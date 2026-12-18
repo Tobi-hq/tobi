@@ -730,6 +730,11 @@ class ConfigProviderMethodsMixin:
                 if rt.get("url"):
                     rec["url"] = str(rt["url"])
                 by_name[sname] = rec
+        if hasattr(self, "plugin_mcp"):
+            for srv in self.plugin_mcp.list_servers():
+                sname = str(srv.get("name") or "")
+                if sname and sname not in by_name:
+                    by_name[sname] = srv
         return [by_name[k] for k in sorted(by_name)]
 
     def _validate_mcp_name(self, name: str) -> str:

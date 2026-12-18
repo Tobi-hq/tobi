@@ -41,6 +41,9 @@ class PluginMeta(_ManifestModel):
     python_requires: str = ">=3.11"
     dependencies: list[str] = Field(default_factory=list)
     icon: str | None = None
+    spec_format: Literal["tobi", "agent-plugins"] = "tobi"
+    spec_version: str | None = None
+    agent_plugin_name: str | None = None
 
     @field_validator("id")
     @classmethod
@@ -379,6 +382,23 @@ class ProviderContributionSpec(_ManifestModel):
             )
 
 
+class McpServerSpec(_ManifestModel):
+    type: Literal["stdio", "streamable-http", "sse"] = "stdio"
+    command: str | None = None
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    cwd: str | None = None
+    url: str | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    extensions: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class AgentHookHandlerSpec(_ManifestModel):
+    command: str
+    args: list[str] = Field(default_factory=list)
+    extensions: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
 class CapabilitiesSpec(_ManifestModel):
     backend: BackendCapSpec | None = None
     sandbox: SandboxCapSpec | None = None
@@ -389,6 +409,8 @@ class CapabilitiesSpec(_ManifestModel):
     sinks: list[SinkContributionSpec] = Field(default_factory=list)
     mentions: list[MentionContributionSpec] = Field(default_factory=list)
     providers: list[ProviderContributionSpec] = Field(default_factory=list)
+    mcp_servers: dict[str, McpServerSpec] = Field(default_factory=dict)
+    hooks: dict[str, list[AgentHookHandlerSpec]] = Field(default_factory=dict)
 
 
 class PermissionsSpec(_ManifestModel):
@@ -427,6 +449,7 @@ class PluginManifest(_ManifestModel):
     permissions: PermissionsSpec = Field(default_factory=PermissionsSpec)
     settings: dict[str, SettingFieldSpec] = Field(default_factory=dict)
     secrets: dict[str, SecretFieldSpec] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
 
     @property
     def plugin_id(self) -> str:
@@ -470,6 +493,10 @@ class PluginManifest(_ManifestModel):
             names.append("mentions")
         if self.capabilities.providers:
             names.append("providers")
+        if self.capabilities.mcp_servers:
+            names.append("mcp")
+        if self.capabilities.hooks:
+            names.append("hooks")
         return names
 
 
@@ -483,13 +510,42 @@ def parse_manifest(data: dict[str, Any]) -> PluginManifest:
         raise RpcError(INVALID_PARAMS, f"Invalid tobi-plugin.toml manifest: {exc}") from None
 
 
+def find_manifest_file(plugin_dir: str | Path) -> Path | None:
+    """Locate ``tobi-plugin.toml`` or Agent Plugins ``plugin.json`` in ``plugin_dir``."""
+    root = Path(plugin_dir)
+    if root.is_file():
+        return root if root.name in ("tobi-plugin.toml", "plugin.json") else None
+    if not root.is_dir():
+        return None
+    toml_path = root / "tobi-plugin.toml"
+    if toml_path.is_file():
+        return toml_path
+    json_path = root / "plugin.json"
+    if json_path.is_file():
+        return json_path
+    return None
+
+
 def load_manifest(path: str | Path) -> PluginManifest:
-    """Load and validate ``tobi-plugin.toml`` from a file or plugin directory."""
+    """Load and validate ``tobi-plugin.toml`` or Agent Plugins ``plugin.json``."""
     target = Path(path)
     if target.is_dir():
-        target = target / "tobi-plugin.toml"
+        found = find_manifest_file(target)
+        if found is None:
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Manifest not found (expected tobi-plugin.toml or plugin.json): {target}",
+            )
+        target = found
     if not target.is_file():
         raise RpcError(INVALID_PARAMS, f"Manifest not found: {target}")
+    if target.name == "plugin.json":
+        from .agent_plugins import parse_agent_plugin_manifest
+
+        data, warnings = parse_agent_plugin_manifest(target.parent)
+        manifest = parse_manifest(data)
+        manifest.warnings = warnings
+        return manifest
     try:
         raw = tomllib.loads(target.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
@@ -782,12 +838,15 @@ __all__ = [
     "SettingsGroupSpec",
     "SlotModeSpec",
     "SkillsCapSpec",
+    "McpServerSpec",
+    "AgentHookHandlerSpec",
     "CapabilitiesSpec",
     "PermissionsSpec",
     "SettingFieldSpec",
     "SecretFieldSpec",
     "PluginManifest",
     "PermissionDiff",
+    "find_manifest_file",
     "parse_manifest",
     "load_manifest",
     "check_plugin_api_compatibility",

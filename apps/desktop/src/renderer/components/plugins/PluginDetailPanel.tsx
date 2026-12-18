@@ -153,7 +153,12 @@ export const PluginDetail = memo(function PluginDetail({
     [t('plugins.detail.metaId'), detail.id],
     [t('plugins.detail.metaVersion'), `v${version}`],
     [t('plugins.detail.metaTier'), tierLabel(tier, t)],
-    [t('plugins.detail.metaApi'), detail.plugin_api ?? installed?.plugin_api ?? '1'],
+    [
+      t('plugins.detail.metaApi'),
+      installed?.spec_format === 'agent-plugins'
+        ? `Agent Plugins ${installed.spec_version ?? '1.1.0'}`
+        : (detail.plugin_api ?? installed?.plugin_api ?? '1'),
+    ],
     [t('plugins.detail.metaTrust'), trustLabel(detail.trust_tier, t)],
     [t('plugins.detail.metaLicense'), detail.license ?? t('plugins.detail.licenseUnspecified')],
   ];

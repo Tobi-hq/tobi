@@ -165,9 +165,13 @@ class ServerKernel(
         self._btw_tasks: dict[str, asyncio.Task[Any]] = {}
         self._title_tasks: dict[str, asyncio.Task[Any]] = {}
         self.title_generator_override: Any = None
+        from ..plugins import AgentPluginHookRunner, PluginMcpManager
         from ..providers.plugin_bridge import PluginProviderManager
         from ..runtime import BackgroundTaskManager, SubagentManager, SwarmBoard
 
+        self.agent_hook_runner = AgentPluginHookRunner()
+        self.plugin_mcp = PluginMcpManager()
+        self._agent_plugins_synced: bool = False
         self.provider_plugins = PluginProviderManager(self)
         self.task_manager = BackgroundTaskManager(on_update=self._on_task_updated)
         self.subagent_manager = SubagentManager(kernel=self, on_update=self._on_subagent_updated)
@@ -357,6 +361,8 @@ class ServerKernel(
         await self.automations.stop_scheduler()
         if hasattr(self, "provider_plugins"):
             await self.provider_plugins.aclose()
+        if hasattr(self, "plugin_mcp"):
+            await self.plugin_mcp.aclose()
         self.terminals.close_all()
         for st in list(self.threads.values()):
             if st.sandbox_session is not None and hasattr(st.sandbox_session, "destroy"):

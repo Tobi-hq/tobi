@@ -14,7 +14,15 @@ import type {
 
 export type PluginTier = 'stable' | 'kernel';
 export type PluginTrustTier = 'official' | 'verified' | 'community' | 'local' | 'unverified';
-export type PluginCapability = 'backend' | 'sandbox' | 'frontend' | 'skills' | 'themes' | 'providers';
+export type PluginCapability =
+  | 'backend'
+  | 'sandbox'
+  | 'frontend'
+  | 'skills'
+  | 'themes'
+  | 'providers'
+  | 'mcp'
+  | 'hooks';
 
 export interface PluginProviderSpec {
   entry?: string;
@@ -174,6 +182,9 @@ export interface PluginInspectResult {
   icon?: string | null;
   tier: PluginTier;
   plugin_api: string;
+  spec_format?: 'tobi' | 'agent-plugins';
+  spec_version?: string | null;
+  warnings?: string[];
   trust_tier: PluginTrustTier;
   capabilities: PluginCapability[];
   permissions: PluginPermissions;
@@ -193,6 +204,8 @@ export interface InstalledPluginInfo {
   version: string;
   tier: PluginTier;
   plugin_api: string;
+  spec_format?: 'tobi' | 'agent-plugins';
+  spec_version?: string | null;
   enabled: boolean;
   trust_tier?: PluginTrustTier;
   capabilities: PluginCapability[];

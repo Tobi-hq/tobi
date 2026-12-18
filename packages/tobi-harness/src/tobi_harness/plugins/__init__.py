@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from .agent_plugins import (
+    AGENT_PLUGINS_HOOKS_SCHEMAS,
+    AGENT_PLUGINS_MCP_SCHEMAS,
+    AGENT_PLUGINS_SCHEMA_VERSIONS,
+    HOOK_EVENT_NAMES,
+    AgentPluginHookRunner,
+    HookDecision,
+    RegisteredHookHandler,
+)
 from .env_manager import EnvInstallResult, PluginEnvManager, is_zero_dep
 from .host import PluginHostSupervisor, PluginLoadSpec
 from .manager import PluginManager
@@ -9,10 +18,12 @@ from .manifest import (
     CANONICAL_SLOTS,
     PROTECTED_CORE_SLOTS,
     SLOT_ALIASES,
+    AgentHookHandlerSpec,
     BackendCapSpec,
     CapabilitiesSpec,
     DeclarativeViewSpec,
     FrontendCapSpec,
+    McpServerSpec,
     PermissionDiff,
     PermissionsSpec,
     PluginManifest,
@@ -29,6 +40,7 @@ from .manifest import (
     check_plugin_api_compatibility,
     default_settings_for_manifest,
     diff_permissions,
+    find_manifest_file,
     is_protected_core_slot,
     load_manifest,
     normalize_slot_path,
@@ -41,6 +53,7 @@ from .marketplace import (
     MarketplaceManager,
     validate_index,
 )
+from .mcp_bridge import PluginMcpManager
 from .scope import PluginContext, PluginScope, RegisteredProvider, apply_plugin
 from .secrets import PluginSecretStore, scrub_host_env
 from .slots import SlotEntry, SlotEntryKind, SlotMode, SlotRegistry
@@ -54,7 +67,12 @@ from .themes import (
 )
 
 __all__ = [
+    "AGENT_PLUGINS_HOOKS_SCHEMAS",
+    "AGENT_PLUGINS_MCP_SCHEMAS",
+    "AGENT_PLUGINS_SCHEMA_VERSIONS",
     "ALLOWED_THEME_TOKENS",
+    "AgentHookHandlerSpec",
+    "AgentPluginHookRunner",
     "BackendCapSpec",
     "CANONICAL_SLOTS",
     "CapabilitiesSpec",
@@ -62,8 +80,11 @@ __all__ = [
     "DeclarativeViewSpec",
     "EnvInstallResult",
     "FrontendCapSpec",
+    "HOOK_EVENT_NAMES",
+    "HookDecision",
     "INDEX_SCHEMA_VERSION",
     "MarketplaceManager",
+    "McpServerSpec",
     "PROTECTED_CORE_SLOTS",
     "PermissionDiff",
     "PermissionsSpec",
@@ -73,10 +94,12 @@ __all__ = [
     "PluginLoadSpec",
     "PluginManager",
     "PluginManifest",
+    "PluginMcpManager",
     "PluginMeta",
     "PluginScope",
     "PluginSecretStore",
     "PluginUiSlotSpec",
+    "RegisteredHookHandler",
     "RegisteredProvider",
     "SLOT_ALIASES",
     "SandboxCapSpec",
@@ -97,6 +120,7 @@ __all__ = [
     "check_plugin_api_compatibility",
     "default_settings_for_manifest",
     "diff_permissions",
+    "find_manifest_file",
     "is_protected_core_slot",
     "is_zero_dep",
     "load_manifest",

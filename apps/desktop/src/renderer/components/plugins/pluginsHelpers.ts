@@ -38,7 +38,9 @@ type CapLabelKey =
   | 'plugins.capFrontend'
   | 'plugins.capSkills'
   | 'plugins.capThemes'
-  | 'plugins.capProviders';
+  | 'plugins.capProviders'
+  | 'plugins.capMcp'
+  | 'plugins.capHooks';
 
 export const CAPABILITY_META: Record<PluginCapability, { labelKey: CapLabelKey; icon: string }> = {
   backend: { labelKey: 'plugins.capBackend', icon: 'terminal' },
@@ -47,6 +49,8 @@ export const CAPABILITY_META: Record<PluginCapability, { labelKey: CapLabelKey; 
   providers: { labelKey: 'plugins.capProviders', icon: 'hub' },
   skills: { labelKey: 'plugins.capSkills', icon: 'auto_stories' },
   themes: { labelKey: 'plugins.capThemes', icon: 'palette' },
+  mcp: { labelKey: 'plugins.capMcp', icon: 'cable' },
+  hooks: { labelKey: 'plugins.capHooks', icon: 'webhook' },
 };
 
 export function trustTone(tier?: PluginTrustTier): 'add' | 'running' | 'neutral' | 'del' {

@@ -227,6 +227,11 @@ export function InstalledMcpSection({
                       <Tag tone={p.tier === 'kernel' ? 'del' : 'neutral'}>
                         {tierLabel(p.tier, t)}
                       </Tag>
+                      {p.spec_format === 'agent-plugins' && (
+                        <Tag tone="running">
+                          {t('plugins.agentPluginsBadge', { version: p.spec_version || '1.1' })}
+                        </Tag>
+                      )}
                       {(() => {
                         const h = formatPluginHealth(p.health, p.enabled);
                         return h ? <Tag tone={h.tone}>{h.label}</Tag> : null;
