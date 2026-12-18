@@ -1,5 +1,6 @@
 # ---- common (13) ----
 common.cancel: 取消
+common.back: 返回
 common.saving: 保存中
 common.saved: 已保存
 common.retry: 重试

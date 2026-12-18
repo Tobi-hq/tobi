@@ -36,6 +36,7 @@ import {
   findTurnPrompt,
   groupDisplayBlocks,
   groupRows,
+  isTurnFinalDisplayAssistant,
 } from './stream/shareImage';
 import { useStreamVirtualization } from './stream/useStreamVirtualization';
 import { Icon, cx, useSafeSubmenu } from './ui';
@@ -336,14 +337,17 @@ export const StreamView = memo(function StreamView({
         const turnPrompt = needPrompt ? findTurnPrompt(displayBlocks, idx) : '';
         const precededByWorkLog =
           b.kind === 'assistant' && idx > 0 && displayBlocks[idx - 1]?.kind === 'work_log';
-        const isActiveLast = running && idx === displayBlocks.length - 1;
+        const isFinal =
+          b.kind === 'assistant'
+            ? isTurnFinalDisplayAssistant(displayBlocks, idx, running)
+            : !(running && idx === displayBlocks.length - 1);
         return (
           <StreamBlockItem
             key={b.id}
             block={b}
             turnPrompt={turnPrompt}
             precededByWorkLog={precededByWorkLog}
-            isFinal={!isActiveLast}
+            isFinal={isFinal}
             isReplayTarget={idx === lastAssistantIdx}
             highlighted={highlightedBlockId === b.id}
             virtualized={virt.virtualized}

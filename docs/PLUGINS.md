@@ -101,6 +101,7 @@ supports_native_checkpoint = true
 supports_suspend_resume = true
 supports_port_forward = true
 supports_file_sync = true
+supports_pty = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -330,11 +331,13 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | Pre-turn checkpoint capture and deterministic `turn.rollback` restore. |
 | | `sandbox.port.forward` / `port.unforward` / `port.list` | Server -> Host | Map sandbox ports cleanly to loopback `127.0.0.1:<local_port>` (or managed HTTPS preview URLs) and tear down tunnels on `destroy`. |
 | | `sandbox.sync.start` / `sync.stop` / `sync.now` / `sync.status` | Server -> Host | Optional native file-sync hooks (when omitted on `proxied` sessions, Tobi Core supplies `WorkspaceFileSyncEngine`). |
+| | `sandbox.pty.open` / `pty.write` / `pty.resize` / `pty.close` | Server -> Host | Optional interactive PTY forwarding (`PtyOpenRequest` -> `PtyInfo`) so the built-in terminal attaches directly to the sandbox shell. |
 | **Frontend UI** | `ui.render` | Server -> Host | Render initial/refreshed `PluginUiTree` for a Declarative UI slot. |
 | | `ui.action` | Server -> Host | Dispatch user button/form/tab interaction and receive updated UI tree/effects. |
 | **Reverse Streams** | `stream.chunk` | Host -> Server | Stream `stdout`/`stderr`/progress chunks for active `exec` or `tool.invoke`, plus `stream_kind = "provider_llm"` (`text` / `reasoning` deltas) for Tier B `custom_transport`. |
 | | `ui.updated` | Host -> Server | Push reactive `PluginUiTree` updates to attached clients. |
 | | `sandbox.sync.updated` | Host -> Server | Push reactive `FileSyncStatus` updates during background file synchronization. |
+| | `sandbox.pty.output` / `sandbox.pty.exit` | Host -> Server | Push live interactive PTY terminal output and process exit codes (`HostClient.notify_sandbox_pty_output` / `notify_sandbox_pty_exit`). |
 | | `log.emit` | Host -> Server | Structured plugin diagnostics routed to `tobi-app-server` logs. |
 | | `host.thread.read` | Host -> Server | Permission-gated read of thread metadata (requires `rpc_read_thread = true`). |
 
@@ -348,7 +351,7 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
 
 1. **`SandboxBackend` (Global Descriptor & Factory)**:
    - Registered by built-in OS backends or by `[capabilities.sandbox]` plugins.
-   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `supports_file_sync`, and optional config/secret requirements.
+   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, and optional config/secret requirements.
 2. **`SandboxSession` (Bound to `ThreadState`)**:
    - Created once during `thread.create` using the chosen `sandbox_backend` (defaulting to the local OS backend) and `sandbox_policy`.
    - Frozen for the lifetime of the `Thread`. Any attempt to change `sandbox_policy` or `sandbox_backend` mid-task fails with `-32006 SANDBOX_SWITCH_FORBIDDEN`.
@@ -381,6 +384,10 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
 6. **Real-Time Workspace File Sync (`sync_start`, `sync_stop`, `sync_now`, `sync_status`)**:
    - **Hybrid Native + Core Fallback Architecture**: Remote/cloud plugins that override `SandboxSession.sync_start` / `sync_stop` / `sync_now` (or declare `supports_file_sync = true`) execute native fast-sync drivers (`engine = "native"`, optionally pushing updates via `HostClient.notify_sandbox_sync_updated`). Any `proxied` sandbox plugin that omits these methods automatically inherits Tobi Core's pure-Python `WorkspaceFileSyncEngine` (`engine = "core_fallback"`), which watches and diffs `workspace_root` against `fs_list` / `fs_read` / `fs_write` / `fs_delete` with path-traversal guards and default ignores (`.git`, `node_modules`, `__pycache__`, `.venv`).
    - **Lifecycle Cleanup**: Background watchers stop automatically on `suspend`, `destroy`, and `tobi-plugin-host` session teardown.
+7. **Interactive Terminal PTY Forwarding (`pty_open`, `pty_write`, `pty_resize`, `pty_close`)**:
+   - When `supports_pty = true` (or `SandboxSession.pty_open` is overridden), `tobi-harness` routes `pty.open` / `pty.write` / `pty.resize` / `pty.close` for threads bound to that sandbox into the plugin's `SandboxSession` (`PtyOpenRequest` -> `PtyInfo`), allowing the Tobi Desktop integrated terminal to attach directly to the remote/container shell instead of the local host shell.
+   - Plugins stream live terminal bytes and termination events back to the host via `await self.emit_pty_output(pty_id, data)` and `await self.emit_pty_exit(pty_id, exit_code)` (backed by `HostClient.notify_sandbox_pty_output` / `notify_sandbox_pty_exit`).
+   - **Graceful Fallback**: When `supports_pty = false` (default), `pty.open` falls back to the local host PTY without breaking existing plugins.
 
 ### 5.3 Honest 3-Tier Security Enforcement
 
@@ -677,7 +684,7 @@ Full wire envelope semantics (`seq_id`, `thread.event`, Bearer pairing auth) fol
 
 | Method | Parameters | Returns / Behavior |
 |---|---|---|
-| `sandbox.backend.list` | `{}` | Lists built-in and plugin-provided `SandboxBackend`s with `kind`, `fs_mode`, `supported_policies`, `supports_ro_git`, `supports_network_isolation`, `supports_native_checkpoint`, and `configured: bool`. |
+| `sandbox.backend.list` | `{ workspace_root? }` | Lists built-in and plugin-provided `SandboxBackend`s with `kind`, `fs_mode`, `supported_policies`, `supports_ro_git`, `supports_network_isolation`, `supports_native_checkpoint`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, `configured: bool`, and optional project-level default `default_backend` resolved from `[sandbox]`. |
 | `sandbox.session.status` | `{ thread_id }` | Returns bound `SandboxSession` state (`backend_id`, `session_id`, `state`, `fs_mode`, health metrics). |
 | `sandbox.session.suspend` | `{ thread_id }` | Requests clean suspension of a `supports_suspend_resume` sandbox session (rejected if a Turn is actively running). |
 | `sandbox.session.resume` | `{ thread_id }` | Resumes a suspended `SandboxSession` before inspection or the next Turn. |

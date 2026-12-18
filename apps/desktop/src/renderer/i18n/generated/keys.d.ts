@@ -327,6 +327,7 @@ export type MsgKey =
   | 'commandOutput.unstaged'
   | 'commandOutput.untracked'
   | 'commandOutput.visual'
+  | 'common.back'
   | 'common.cancel'
   | 'common.clearFilters'
   | 'common.close'

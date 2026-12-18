@@ -205,37 +205,26 @@ export const PlanReviewCard = memo(function PlanReviewCard({
       </div>
 
       {reviseOpen && (
-        <div className="border-t border-hairline bg-surface-container-low/40 px-inset-md py-inset-sm flex flex-col gap-rel-related">
+        <div className="border-t border-hairline bg-surface-container-low/40 px-inset-md py-inset-sm">
           <ScrollableTextarea
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !busy) {
+                e.preventDefault();
+                setReviseOpen(false);
+                setFeedback('');
+              } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !busy && feedback.trim()) {
+                e.preventDefault();
+                void resolve('revise', feedback);
+              }
+            }}
             placeholder={t('plan.revisePlaceholder')}
             rows={2}
             disabled={busy}
+            autoFocus
             className="w-full resize-none rounded-lg border border-hairline bg-surface-container-lowest px-3 py-2 font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
           />
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setReviseOpen(false);
-                setFeedback('');
-              }}
-            >
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={busy}
-              disabled={busy || !feedback.trim()}
-              onClick={() => void resolve('revise', feedback)}
-            >
-              {t('plan.sendRevisions')}
-            </Button>
-          </div>
         </div>
       )}
 
@@ -267,33 +256,58 @@ export const PlanReviewCard = memo(function PlanReviewCard({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => void resolve('reject')}
-          >
-            {t('plan.reject')}
-          </Button>
-          {!reviseOpen && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => setReviseOpen(true)}
-            >
-              {t('plan.requestChanges')}
-            </Button>
+          {reviseOpen ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setReviseOpen(false);
+                  setFeedback('');
+                }}
+              >
+                {t('common.back')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={busy}
+                disabled={busy || !feedback.trim()}
+                onClick={() => void resolve('revise', feedback)}
+              >
+                {t('plan.sendRevisions')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void resolve('reject')}
+              >
+                {t('plan.reject')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => setReviseOpen(true)}
+              >
+                {t('plan.requestChanges')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={busy}
+                disabled={busy}
+                onClick={() => void resolve('approve')}
+              >
+                {t('plan.approveAndExecute')}
+              </Button>
+            </>
           )}
-          <Button
-            variant="primary"
-            size="sm"
-            loading={busy}
-            disabled={busy}
-            onClick={() => void resolve('approve')}
-          >
-            {t('plan.approveAndExecute')}
-          </Button>
         </div>
       </div>
     </div>

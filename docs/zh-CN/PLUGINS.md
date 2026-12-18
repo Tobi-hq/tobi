@@ -100,6 +100,8 @@ supports_ro_git = true
 supports_native_checkpoint = true
 supports_suspend_resume = true
 supports_port_forward = true
+supports_file_sync = true
+supports_pty = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -328,10 +330,14 @@ flowchart LR
 | | `sandbox.git.status` / `git.diff` | Server -> Host | 在沙箱内检查工作区 VCS 状态。 |
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | 回合前检查点捕获与确定性 `turn.rollback` 恢复。 |
 | | `sandbox.port.forward` / `port.unforward` / `port.list` | Server -> Host | 将沙箱端口安全映射到本地回环 `127.0.0.1:<local_port>`（或托管 HTTPS 预览链接），并在会话销毁时自动拆除隧道。 |
+| | `sandbox.sync.start` / `sync.stop` / `sync.now` / `sync.status` | Server -> Host | 可选原生文件同步钩子（`proxied` 会话省略时由 Tobi Core 自动提供 `WorkspaceFileSyncEngine` 回退）。 |
+| | `sandbox.pty.open` / `pty.write` / `pty.resize` / `pty.close` | Server -> Host | 可选交互式终端 PTY 转发（`PtyOpenRequest` -> `PtyInfo`），使内置终端直接附着到沙箱 Shell。 |
 | **前端 UI** | `ui.render` | Server -> Host | 渲染声明式 UI 插槽的初始/刷新后的 `PluginUiTree`。 |
 | | `ui.action` | Server -> Host | 分发用户按钮/表单/标签页交互并接收更新后的 UI 树/副作用。 |
 | **反向流（Reverse Streams）** | `stream.chunk` | Host -> Server | 为活跃的 `exec` 或 `tool.invoke` 流式传输 `stdout`/`stderr`/进度分块，以及为档位 B `custom_transport` 传输 `stream_kind = "provider_llm"`（`text` / `reasoning` 增量）。 |
 | | `ui.updated` | Host -> Server | 向已连接的客户端推送响应式 `PluginUiTree` 更新。 |
+| | `sandbox.sync.updated` | Host -> Server | 在后台文件同步期间推送响应式 `FileSyncStatus` 状态更新。 |
+| | `sandbox.pty.output` / `sandbox.pty.exit` | Host -> Server | 推送交互式 PTY 实时输出与退出码（`HostClient.notify_sandbox_pty_output` / `notify_sandbox_pty_exit`）。 |
 | | `log.emit` | Host -> Server | 将结构化插件诊断日志路由至 `tobi-app-server` 日志。 |
 | | `host.thread.read` | Host -> Server | 受权限门控的线程元数据读取（需要 `rpc_read_thread = true`）。 |
 
@@ -345,7 +351,7 @@ flowchart LR
 
 1. **`SandboxBackend`（全局描述符与工厂）**：
    - 由内置 OS 后端或 `[capabilities.sandbox]` 插件注册。
-   - 声明 `backend_id`、`kind`（`"local_os" | "local_container" | "remote_cloud"`）、`fs_mode`（`"host_shared" | "proxied"`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward` 以及可选的配置/密钥要求。
+   - 声明 `backend_id`、`kind`（`"local_os" | "local_container" | "remote_cloud"`）、`fs_mode`（`"host_shared" | "proxied"`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward`、`supports_file_sync`、`supports_pty` 以及可选的配置/密钥要求。
 2. **`SandboxSession`（绑定至 `ThreadState`）**：
    - 在 `thread.create` 期间使用选定的 `sandbox_backend`（默认为本地 OS 后端）与 `sandbox_policy` 创建一次。
    - 在 `Thread` 的整个生命周期内冻结。任何在任务中途更改 `sandbox_policy` 或 `sandbox_backend` 的尝试都会失败并返回 `-32006 SANDBOX_SWITCH_FORBIDDEN`。
@@ -375,6 +381,13 @@ flowchart LR
    - 当 `supports_port_forward = true`（或重写了 `SandboxSession.port_forward`）时，云端/容器沙箱可将远程监听端口映射到本地回环地址（`127.0.0.1` / `localhost` / `::1`），接收 `PortForwardRequest` 并返回 `PortForwardInfo`（`forward_id`、`remote_port`、`local_host`、`local_port`、`protocol`、`local_url`、`preview_url`、`label`、`state`）。
    - **仅限回环安全不变量**：`tobi-harness` 会拒绝任何非回环 `local_host`（如 `"0.0.0.0"`）或非 `http(s)` 的 `preview_url`，并返回 `-32012 PLUGIN_PERMISSION_DENIED`。
    - **无泄漏生命周期清理**：`tobi-plugin-host` 在执行 `sandbox.session.destroy` 或卸载插件前会自动遍历活跃端口并调用 `port_unforward` 清理隧道。
+6. **工作区实时文件同步（`sync_start`、`sync_stop`、`sync_now`、`sync_status`）**：
+   - **原生 + Core 回退混合架构**：重写 `SandboxSession.sync_start` / `sync_stop` / `sync_now`（或声明 `supports_file_sync = true`）的远程/云端插件执行原生高速同步驱动（`engine = "native"`，可选通过 `HostClient.notify_sandbox_sync_updated` 推送更新）；未实现这些方法的 `proxied` 沙箱插件会自动继承 Tobi Core 的纯 Python `WorkspaceFileSyncEngine`（`engine = "core_fallback"`），基于 `fs_list` / `fs_read` / `fs_write` / `fs_delete` 监听并同步 `workspace_root`（带路径穿越防护与 `.git`、`node_modules`、`__pycache__`、`.venv` 默认忽略规则）。
+   - **生命周期清理**：在 `suspend`、`destroy` 及 `tobi-plugin-host` 会话清理时自动停止后台监听。
+7. **交互式终端 PTY 转发（`pty_open`、`pty_write`、`pty_resize`、`pty_close`）**：
+   - 当 `supports_pty = true`（或重写了 `SandboxSession.pty_open`）时，`tobi-harness` 会将绑定到该沙箱线程的 `pty.open` / `pty.write` / `pty.resize` / `pty.close` 路由进插件的 `SandboxSession`（`PtyOpenRequest` -> `PtyInfo`），使 Tobi Desktop 内置终端直接附着到远程/容器 Shell，而非宿主机本地 Shell。
+   - 插件通过 `await self.emit_pty_output(pty_id, data)` 与 `await self.emit_pty_exit(pty_id, exit_code)`（底层对应 `HostClient.notify_sandbox_pty_output` / `notify_sandbox_pty_exit`）向宿主终端推送实时输出与退出码。
+   - **优雅回退**：当 `supports_pty = false`（默认）时，`pty.open` 自动回退到本地宿主机 PTY，不影响现有插件。
 
 ### 5.3 诚实的 3 层安全强制执行
 
@@ -671,13 +684,17 @@ darwin = ["bin/tobi-tui-native"]
 
 | 方法 | 参数 | 返回 / 行为 |
 |---|---|---|
-| `sandbox.backend.list` | `{}` | 列出内置与插件提供的 `SandboxBackend`，包含 `kind`、`fs_mode`、`supported_policies`、`supports_ro_git`、`supports_network_isolation`、`supports_native_checkpoint` 与 `configured: bool`。 |
+| `sandbox.backend.list` | `{ workspace_root? }` | 列出内置与插件提供的 `SandboxBackend`，包含 `kind`、`fs_mode`、`supported_policies`、`supports_ro_git`、`supports_network_isolation`、`supports_native_checkpoint`、`supports_port_forward`、`supports_file_sync`、`supports_pty`、`configured: bool`，以及按 `[sandbox]` 解析的项目默认 `default_backend`。 |
 | `sandbox.session.status` | `{ thread_id }` | 返回已绑定的 `SandboxSession` 状态（`backend_id`、`session_id`、`state`、`fs_mode`、健康指标）。 |
 | `sandbox.session.suspend` | `{ thread_id }` | 请求干净暂停支持 `supports_suspend_resume` 的沙箱会话（若有 Turn 正在运行则拒绝）。 |
 | `sandbox.session.resume` | `{ thread_id }` | 在检查或下一 Turn 开始前恢复已暂停的 `SandboxSession`。 |
 | `sandbox.port.list` | `{ thread_id }` | 列出当前线程绑定 `SandboxSession` 的活跃端口映射（`PortForwardInfo[]`）与 `supports_port_forward` 能力标记。 |
 | `sandbox.port.forward` | `{ thread_id, remote_port, local_port?, protocol?, label?, public_preview? }` | 将沙箱端口映射到本地回环地址（`127.0.0.1` / `localhost` / `::1`），返回 `{ thread_id, port, ...PortForwardInfo }`。 |
 | `sandbox.port.unforward` | `{ thread_id, forward_id? \| remote_port? }` | 停止并清理指定的沙箱端口映射隧道。 |
+| `sandbox.sync.status` | `{ thread_id }` | 返回当前 `FileSyncStatus`（`engine`：`"native" \| "core_fallback"`、`state`、`files_uploaded`、`files_downloaded`、`files_deleted`、`recent_changes`）。 |
+| `sandbox.sync.start` | `{ thread_id, local_path?, remote_path?, direction?, watch?, ignore?, delete?, interval_ms?, conflict? }` | 启动一次性（`watch=false`）或持续实时（`watch=true`）文件同步，并推送 `sandbox.sync.updated` 事件。 |
+| `sandbox.sync.now` | `{ thread_id, sync_id?, direction? }` | 立即触发一次同步并返回最新 `FileSyncStatus`。 |
+| `sandbox.sync.stop` | `{ thread_id, sync_id? }` | 停止活跃的后台文件监听并返回 `{ thread_id, sync_id, stopped }`。 |
 
 ### 8.5 扩展错误码（`-32009` .. `-32014`）
 

@@ -216,6 +216,7 @@ class AgentLoop:
             "kind": "assistant_message",
             "status": "completed",
             "text": text,
+            "is_final": True,
         }
         if extra:
             payload.update(extra)
@@ -335,6 +336,7 @@ class AgentLoop:
             "kind": "assistant_message",
             "status": "completed",
             "text": wrap_text,
+            "is_final": True,
             "max_steps_reached": True,
         }
         if resp is not None and resp.reasoning_content:
@@ -648,12 +650,31 @@ class AgentLoop:
                         "delta": {"text": resp.text},
                     },
                 )
+            has_more_steps = eff_max_steps <= 0 or (loop_idx + 1) < eff_max_steps
+            will_continue_turn = (
+                bool(resp.tool_calls)
+                or (
+                    is_truncated
+                    and truncation_continuations < eff_max_trunc_cont
+                    and has_more_steps
+                )
+                or (
+                    not is_truncated
+                    and is_goal_mode
+                    and goal_continuations < eff_max_goal_cont
+                    and has_more_steps
+                    and not any(
+                        marker in (resp.text or "").lower() for marker in _GOAL_DONE_MARKERS
+                    )
+                )
+            )
             completed_asst: dict[str, Any] = {
                 "turn_id": turn_id,
                 "item_id": asst_item_id,
                 "kind": "assistant_message",
                 "status": "completed",
                 "text": resp.text,
+                "is_final": not will_continue_turn,
             }
             if resp.reasoning_content:
                 completed_asst["reasoning"] = resp.reasoning_content

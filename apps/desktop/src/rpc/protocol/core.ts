@@ -177,6 +177,7 @@ export interface AssistantMessageItem {
   status: ItemStatus;
   text: string;
   reasoning?: string;
+  is_final?: boolean;
 }
 
 export interface ErrorItem {

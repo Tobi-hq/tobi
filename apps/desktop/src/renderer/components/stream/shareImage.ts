@@ -37,6 +37,7 @@ export type Block =
       text: string;
       reasoning?: string;
       streaming: boolean;
+      isFinal?: boolean;
       turnId: string;
       id: string;
     }
@@ -78,6 +79,31 @@ export function isTurnFinalAssistant(blocks: Block[], idx: number, running: bool
     if (next.kind === 'assistant') return false;
   }
   return true;
+}
+
+/**
+ * Returns true if `blocks[idx]` is a true final assistant response for its turn.
+ *
+ * Prefers the backend-reported `isFinal` flag (`item.completed.is_final`),
+ * falling back to turn-structure inspection for legacy persisted threads.
+ */
+export function isTurnFinalDisplayAssistant(
+  blocks: readonly DisplayBlock[],
+  idx: number,
+  running: boolean,
+): boolean {
+  const b = blocks[idx];
+  if (!b || b.kind !== 'assistant') return false;
+  if (b.streaming || (running && idx === blocks.length - 1)) return false;
+  if (typeof b.isFinal === 'boolean') return b.isFinal;
+  for (let j = idx + 1; j < blocks.length; j += 1) {
+    const next = blocks[j];
+    if (next.kind === 'prompt') return true;
+    if (next.kind === 'assistant' || next.kind === 'tools' || next.kind === 'work_log') {
+      return false;
+    }
+  }
+  return !running;
 }
 
 /** Finds the nearest preceding prompt text for `blocks[idx]`. */
@@ -276,6 +302,7 @@ export function groupRows(rows: StreamRow[]): Block[] {
         text,
         reasoning: row.item.reasoning,
         streaming,
+        isFinal: row.item.is_final,
         turnId: row.item.turn_id,
         id: row.item.item_id ? `a-${row.item.item_id}` : `a-${i}`,
       });

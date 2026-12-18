@@ -75,15 +75,18 @@ description: 速查 tobi-plugin.toml 完整字段、tobi_plugin_sdk API 与 DTO�
 - **`HostClient`（`ctx.host` / `backend.host` / `session.host`）：**
   - `await emit_stream_chunk(chunk, *, stream="stdout"|"stderr"|"progress", call_id=None, exec_id=None, thread_id=None)`
   - `await notify_ui_updated(view_id, tree, *, thread_id=None)`
+  - `await notify_sandbox_sync_updated(status)` *(向宿主发送 `sandbox.sync.updated` 通知)*
+  - `await notify_sandbox_pty_output(pty_id, data, *, session_id=None)` *(向宿主发送 `sandbox.pty.output` 通知)*
+  - `await notify_sandbox_pty_exit(pty_id, exit_code=0, *, session_id=None)` *(向宿主发送 `sandbox.pty.exit` 通知)*
   - `await log(message, *, level="debug"|"info"|"warning"|"error", **fields)`
   - `await emit_trigger(event_type, payload=None, *, dedup_key=None, workspace_root=None)` *(向宿主发送 `automation.trigger_event` 通知)*
   - `await read_thread(thread_id)` *(需在清单中声明 `permissions.rpc_read_thread = true`)*
 
 ### 沙箱基类与 DTO
 
-- **`SandboxBackend`：** 属性 `backend_id`、`kind`、`fs_mode`、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward`、`supports_grep`、`supports_glob`、`supports_apply_patch`；方法 `capabilities() -> SandboxCapabilities`、`async create_session(req: SessionCreateRequest) -> SandboxSession`
-- **`SandboxSession`：** `status()`、`suspend()`、`resume()`、`destroy()`、`exec(ExecRequest) -> ExecResult`、`cancel(exec_id)`、`fs_list()`、`fs_stat()`、`fs_read()`、`fs_write()`、`fs_delete()`、可选单 RTT 批量方法 `fs_apply_patch()` / `fs_grep()` / `fs_glob()`、`git_status()`、`git_diff()`、`checkpoint_create()`、`checkpoint_restore()`、可选端口映射方法 `port_forward(PortForwardRequest) -> PortForwardInfo` / `port_unforward(forward_id) -> bool` / `port_list() -> list[PortForwardInfo]`
-- **沙箱 DTO：** `SandboxCapabilities`、`SessionCreateRequest`、`SandboxSessionInfo`、`ExecRequest`、`ExecResult`、`FsEntry`、`FsStat`、`GrepMatch`、`PatchResult`、`GitStatus`、`GitDiff`、`CheckpointRef`、`PortForwardRequest`、`PortForwardInfo`
+- **`SandboxBackend`：** 属性 `backend_id`、`kind`、`fs_mode`、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward`、`supports_file_sync`、`supports_pty`、`supports_grep`、`supports_glob`、`supports_apply_patch`；方法 `capabilities() -> SandboxCapabilities`、`async create_session(req: SessionCreateRequest) -> SandboxSession`
+- **`SandboxSession`：** `status()`、`suspend()`、`resume()`、`destroy()`、`exec(ExecRequest) -> ExecResult`、`cancel(exec_id)`、`fs_list()`、`fs_stat()`、`fs_read()`、`fs_write()`、`fs_delete()`、可选单 RTT 批量方法 `fs_apply_patch()` / `fs_grep()` / `fs_glob()`、`git_status()`、`git_diff()`、`checkpoint_create()`、`checkpoint_restore()`、可选端口映射方法 `port_forward(PortForwardRequest) -> PortForwardInfo` / `port_unforward(forward_id) -> bool` / `port_list() -> list[PortForwardInfo]`、可选实时文件同步方法 `sync_start(FileSyncRequest) -> FileSyncStatus` / `sync_stop(sync_id) -> bool` / `sync_now(sync_id, direction) -> FileSyncStatus` / `sync_status() -> FileSyncStatus`、可选交互终端 PTY 转发方法 `pty_open(PtyOpenRequest) -> PtyInfo` / `pty_write(pty_id, data) -> None` / `pty_resize(pty_id, cols, rows) -> None` / `pty_close(pty_id) -> bool` 及辅助推送方法 `emit_pty_output(pty_id, data)` / `emit_pty_exit(pty_id, exit_code=0)`
+- **沙箱 DTO：** `SandboxCapabilities`、`SessionCreateRequest`、`SandboxSessionInfo`、`ExecRequest`、`ExecResult`、`FsEntry`、`FsStat`、`GrepMatch`、`PatchResult`、`GitStatus`、`GitDiff`、`CheckpointRef`、`PortForwardRequest`、`PortForwardInfo`、`FileSyncRequest`、`FileSyncStatus`、`PtyOpenRequest`、`PtyInfo`
 
 ### 模型供应商基类与 DTO（`tobi_plugin_sdk.provider`）
 

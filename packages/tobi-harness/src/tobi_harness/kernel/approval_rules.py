@@ -1207,6 +1207,144 @@ def _match_permission_list(
 # ---------------------------------------------------------------------------
 
 
+def _is_readonly_http_fetch(exe: str, args: list[str]) -> bool:
+    """Return True when a network fetch command is strictly read-only GET/HEAD to stdout."""
+    if exe == "curl":
+        write_or_mutate_flags = {
+            "-o",
+            "--output",
+            "-O",
+            "--remote-name",
+            "--remote-name-all",
+            "-D",
+            "--dump-header",
+            "-c",
+            "--cookie-jar",
+            "-K",
+            "--config",
+            "-d",
+            "--data",
+            "--data-raw",
+            "--data-binary",
+            "--data-urlencode",
+            "--data-ascii",
+            "--json",
+            "-F",
+            "--form",
+            "--form-string",
+            "-T",
+            "--upload-file",
+        }
+        i = 0
+        while i < len(args):
+            tok = args[i]
+            low = tok.lower()
+            if tok in write_or_mutate_flags or low in write_or_mutate_flags:
+                return False
+            if low.startswith(
+                (
+                    "--output=",
+                    "--dump-header=",
+                    "--cookie-jar=",
+                    "--config=",
+                    "--data=",
+                    "--data-raw=",
+                    "--data-binary=",
+                    "--data-urlencode=",
+                    "--data-ascii=",
+                    "--json=",
+                    "--form=",
+                    "--form-string=",
+                    "--upload-file=",
+                )
+            ):
+                return False
+            if tok in ("-X", "--request"):
+                method = args[i + 1].upper() if i + 1 < len(args) else ""
+                if method not in ("GET", "HEAD"):
+                    return False
+                i += 2
+                continue
+            if low.startswith("--request="):
+                method = tok.split("=", 1)[1].upper()
+                if method not in ("GET", "HEAD"):
+                    return False
+            elif tok.startswith("-X") and len(tok) > 2:
+                if tok[2:].upper() not in ("GET", "HEAD"):
+                    return False
+            elif tok.startswith("-") and not tok.startswith("--") and len(tok) > 2:
+                if any(ch in ("o", "O", "d", "F", "T", "D", "c", "K") for ch in tok[1:]):
+                    return False
+            i += 1
+        return True
+
+    if exe == "wget":
+        # `wget <url>` writes to disk by default; allow only explicit stdout (`-O -` / `-qO-`).
+        to_stdout = False
+        i = 0
+        while i < len(args):
+            tok = args[i]
+            low = tok.lower()
+            if low.startswith(("--post-data", "--post-file", "--body-data", "--body-file")):
+                return False
+            if low == "--method":
+                method = args[i + 1].upper() if i + 1 < len(args) else ""
+                if method not in ("GET", "HEAD"):
+                    return False
+                i += 2
+                continue
+            if low.startswith("--method="):
+                if tok.split("=", 1)[1].upper() not in ("GET", "HEAD"):
+                    return False
+            if tok in ("-O", "--output-document"):
+                target = args[i + 1] if i + 1 < len(args) else ""
+                if target == "-":
+                    to_stdout = True
+                else:
+                    return False
+                i += 2
+                continue
+            if tok.startswith("--output-document="):
+                if tok.split("=", 1)[1] == "-":
+                    to_stdout = True
+                else:
+                    return False
+            elif tok.startswith("-") and not tok.startswith("--") and "O" in tok[1:]:
+                after_o = tok.split("O", 1)[1]
+                if after_o == "-":
+                    to_stdout = True
+                elif after_o == "" and i + 1 < len(args) and args[i + 1] == "-":
+                    to_stdout = True
+                    i += 2
+                    continue
+                else:
+                    return False
+            i += 1
+        return to_stdout
+
+    if exe in ("invoke-webrequest", "invoke-restmethod", "iwr", "irm"):
+        i = 0
+        while i < len(args):
+            low = args[i].lower()
+            if low in ("-outfile", "-body", "-infile", "-form"):
+                return False
+            if low.startswith(("-outfile:", "-body:", "-infile:", "-form:")):
+                return False
+            if low == "-method":
+                method = args[i + 1].upper() if i + 1 < len(args) else ""
+                if method not in ("GET", "HEAD"):
+                    return False
+                i += 2
+                continue
+            if low.startswith("-method:"):
+                if low.split(":", 1)[1].upper() not in ("GET", "HEAD"):
+                    return False
+            i += 1
+        return True
+
+    return False
+
+
 def _classify_segment(
     segment: str,
     *,
@@ -1390,7 +1528,7 @@ def _classify_segment(
             f"network/package command {exe!r} requires approval",
             True,
             False,
-            True,
+            not _is_readonly_http_fetch(exe, args),
             False,
         )
 

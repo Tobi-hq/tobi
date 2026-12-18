@@ -1,5 +1,6 @@
 # ---- common (13) ----
 common.cancel: Cancel
+common.back: Back
 common.saving: Saving
 common.saved: Saved
 common.retry: Retry

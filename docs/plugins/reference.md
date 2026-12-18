@@ -60,6 +60,9 @@ For full wire-protocol rationale and architecture diagrams, see [PLUGINS.md](../
   - `await emit_stream_chunk(chunk, *, stream="stdout"|"stderr"|"progress", call_id=None, exec_id=None, thread_id=None)`
   - `await emit_trigger(event_type, payload=None, *, dedup_key=None, workspace_root=None)` *(emits `automation.trigger_event`)*
   - `await notify_ui_updated(view_id, tree, *, thread_id=None)`
+  - `await notify_sandbox_sync_updated(status)` *(emits `sandbox.sync.updated`)*
+  - `await notify_sandbox_pty_output(pty_id, data, *, session_id=None)` *(emits `sandbox.pty.output`)*
+  - `await notify_sandbox_pty_exit(pty_id, exit_code=0, *, session_id=None)` *(emits `sandbox.pty.exit`)*
   - `await log(message, *, level="debug"|"info"|"warning"|"error", **fields)`
   - `await read_thread(thread_id)` *(requires `permissions.rpc_read_thread = true`)*
 - **Trigger & Sink DTOs:** `TriggerDefinition`, `SinkDefinition`, `RunDeliveryPayload(run_id, automation_id, automation_name, thread_id, status, summary, diff_add, diff_del, cost_usd, pricing_source, worktree_branch, error_message, config)`, `SinkContext(sink_id, config, ...)`, `SinkResult(ok, message, error, data)`
@@ -67,9 +70,9 @@ For full wire-protocol rationale and architecture diagrams, see [PLUGINS.md](../
 
 ### Sandbox Base Classes & DTOs
 
-- **`SandboxBackend`:** `backend_id`, `kind`, `fs_mode`, `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `capabilities() -> SandboxCapabilities`, `async create_session(req: SessionCreateRequest) -> SandboxSession`
-- **`SandboxSession`:** `status()`, `suspend()`, `resume()`, `destroy()`, `exec(ExecRequest) -> ExecResult`, `cancel(exec_id)`, `fs_list()`, `fs_stat()`, `fs_read()`, `fs_write()`, `fs_delete()`, optional `fs_apply_patch()`, `fs_grep()`, `fs_glob()`, `git_status()`, `git_diff()`, `checkpoint_create()`, `checkpoint_restore()`, optional `port_forward(PortForwardRequest) -> PortForwardInfo`, `port_unforward(forward_id) -> bool`, `port_list() -> list[PortForwardInfo]`
-- **DTOs:** `SandboxCapabilities`, `SessionCreateRequest`, `SandboxSessionInfo`, `ExecRequest`, `ExecResult`, `FsEntry`, `FsStat`, `GrepMatch`, `PatchResult`, `GitStatus`, `GitDiff`, `CheckpointRef`, `PortForwardRequest`, `PortForwardInfo`
+- **`SandboxBackend`:** `backend_id`, `kind`, `fs_mode`, `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, `capabilities() -> SandboxCapabilities`, `async create_session(req: SessionCreateRequest) -> SandboxSession`
+- **`SandboxSession`:** `status()`, `suspend()`, `resume()`, `destroy()`, `exec(ExecRequest) -> ExecResult`, `cancel(exec_id)`, `fs_list()`, `fs_stat()`, `fs_read()`, `fs_write()`, `fs_delete()`, optional `fs_apply_patch()`, `fs_grep()`, `fs_glob()`, `git_status()`, `git_diff()`, `checkpoint_create()`, `checkpoint_restore()`, optional `port_forward(PortForwardRequest) -> PortForwardInfo`, `port_unforward(forward_id) -> bool`, `port_list() -> list[PortForwardInfo]`, optional `sync_start(FileSyncRequest) -> FileSyncStatus`, `sync_stop(sync_id) -> bool`, `sync_now(sync_id, direction) -> FileSyncStatus`, `sync_status() -> FileSyncStatus`, optional `pty_open(PtyOpenRequest) -> PtyInfo`, `pty_write(pty_id, data) -> None`, `pty_resize(pty_id, cols, rows) -> None`, `pty_close(pty_id) -> bool`, plus helpers `emit_pty_output(pty_id, data)` and `emit_pty_exit(pty_id, exit_code=0)`
+- **DTOs:** `SandboxCapabilities`, `SessionCreateRequest`, `SandboxSessionInfo`, `ExecRequest`, `ExecResult`, `FsEntry`, `FsStat`, `GrepMatch`, `PatchResult`, `GitStatus`, `GitDiff`, `CheckpointRef`, `PortForwardRequest`, `PortForwardInfo`, `FileSyncRequest`, `FileSyncStatus`, `PtyOpenRequest`, `PtyInfo`
 
 ### Provider Plugin Base Class & DTOs (`tobi_plugin_sdk.provider`)
 

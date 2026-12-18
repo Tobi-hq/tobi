@@ -179,6 +179,7 @@ export function toItem(payload: Record<string, unknown>): Item | null {
         status: (raw.status as AssistantMessageItem['status']) ?? 'started',
         text: typeof raw.text === 'string' ? raw.text : '',
         reasoning: typeof raw.reasoning === 'string' ? raw.reasoning : undefined,
+        is_final: typeof raw.is_final === 'boolean' ? raw.is_final : undefined,
       };
     case 'tool_call':
       return normalizeToolCall(raw);
