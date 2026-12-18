@@ -19,6 +19,10 @@ from .protocol import (
     SandboxGitDiffParams,
     SandboxPortForwardParams,
     SandboxPortUnforwardParams,
+    SandboxPtyCloseParams,
+    SandboxPtyOpenParams,
+    SandboxPtyResizeParams,
+    SandboxPtyWriteParams,
     SandboxSessionIdParams,
     SandboxSyncNowParams,
     SandboxSyncStartParams,
@@ -28,6 +32,7 @@ from .sandbox import (
     ExecRequest,
     FileSyncRequest,
     PortForwardRequest,
+    PtyOpenRequest,
     SandboxSession,
     SessionCreateRequest,
 )
@@ -335,3 +340,58 @@ class SandboxWorkerMixin:
         act = self._resolve_session(req.session_id)
         status = await act.session.sync_status()
         return status.model_dump()
+
+    async def _sandbox_pty_open(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPtyOpenParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).pty_open is SandboxSession.pty_open:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "pty_open not implemented by sandbox",
+                {"capability": "pty"},
+            )
+        pty_req = PtyOpenRequest(
+            cols=req.cols,
+            rows=req.rows,
+            cwd=req.cwd,
+            shell=req.shell,
+            env=dict(req.env),
+        )
+        info = await act.session.pty_open(pty_req)
+        return info.model_dump()
+
+    async def _sandbox_pty_write(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPtyWriteParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).pty_write is SandboxSession.pty_write:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "pty_write not implemented by sandbox",
+                {"capability": "pty"},
+            )
+        await act.session.pty_write(req.pty_id, req.data)
+        return {"ok": True}
+
+    async def _sandbox_pty_resize(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPtyResizeParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).pty_resize is SandboxSession.pty_resize:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "pty_resize not implemented by sandbox",
+                {"capability": "pty"},
+            )
+        await act.session.pty_resize(req.pty_id, req.cols, req.rows)
+        return {"ok": True}
+
+    async def _sandbox_pty_close(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPtyCloseParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).pty_close is SandboxSession.pty_close:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "pty_close not implemented by sandbox",
+                {"capability": "pty"},
+            )
+        closed = await act.session.pty_close(req.pty_id)
+        return {"ok": bool(closed)}

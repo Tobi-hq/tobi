@@ -648,6 +648,48 @@ class WorkspaceMethodsMixin:
         requested_shell = params.get("shell")
         requested_str = str(requested_shell).strip() if isinstance(requested_shell, str) else None
 
+        # Route interactive terminal to proxied cloud sandbox PTY when supported.
+        if tid:
+            st = self.threads.get(str(tid))
+            sb_session = getattr(st, "sandbox_session", None) if st is not None else None
+            if sb_session is not None and getattr(sb_session, "supports_pty", False):
+                pty_info = await sb_session.pty_open(
+                    cols=cols,
+                    rows=rows,
+                    cwd=getattr(sb_session, "workspace_handle", None) or None,
+                    shell=requested_str or None,
+                )
+                pty_id = str(pty_info.get("pty_id") or "")
+                if pty_id:
+                    term_id = f"sbxpty_{pty_id}"
+                    self._proxied_terminals[term_id] = {
+                        "terminal_id": term_id,
+                        "pty_id": pty_id,
+                        "session": sb_session,
+                        "session_id": getattr(sb_session, "session_id", ""),
+                        "thread_id": str(tid),
+                        "sandbox_backend": getattr(sb_session, "backend_id", "sandbox"),
+                        "shell": str(
+                            pty_info.get("shell") or getattr(sb_session, "backend_id", "sandbox")
+                        ),
+                        "cwd": str(
+                            pty_info.get("cwd")
+                            or getattr(sb_session, "workspace_handle", None)
+                            or ""
+                        ),
+                        "cols": int(pty_info.get("cols") or cols),
+                        "rows": int(pty_info.get("rows") or rows),
+                    }
+                    return {
+                        "terminal_id": term_id,
+                        "shell": self._proxied_terminals[term_id]["shell"],
+                        "cwd": self._proxied_terminals[term_id]["cwd"],
+                        "cols": self._proxied_terminals[term_id]["cols"],
+                        "rows": self._proxied_terminals[term_id]["rows"],
+                        "sandbox_backend": self._proxied_terminals[term_id]["sandbox_backend"],
+                        "available_shells": list_interactive_shells(),
+                    }
+
         user_pref: str | None = None
         custom_path: str | None = None
         if not requested_str:
@@ -680,6 +722,10 @@ class WorkspaceMethodsMixin:
         data = params.get("data")
         if not term_id or not isinstance(data, str):
             raise invalid_params("terminal_id and data (string) are required")
+        proxied = self._proxied_terminals.get(term_id)
+        if proxied is not None:
+            await proxied["session"].pty_write(proxied["pty_id"], data)
+            return {"ok": True}
         try:
             self.terminals.write(term_id, data)
         except KeyError as exc:
@@ -692,6 +738,12 @@ class WorkspaceMethodsMixin:
             raise invalid_params("terminal_id is required")
         cols = int(params.get("cols") or 80)
         rows = int(params.get("rows") or 24)
+        proxied = self._proxied_terminals.get(term_id)
+        if proxied is not None:
+            await proxied["session"].pty_resize(proxied["pty_id"], cols, rows)
+            proxied["cols"] = cols
+            proxied["rows"] = rows
+            return {"ok": True}
         try:
             self.terminals.resize(term_id, cols, rows)
         except KeyError as exc:
@@ -702,14 +754,32 @@ class WorkspaceMethodsMixin:
         term_id = str(params.get("terminal_id") or "").strip()
         if not term_id:
             raise invalid_params("terminal_id is required")
+        proxied = self._proxied_terminals.pop(term_id, None)
+        if proxied is not None:
+            try:
+                await proxied["session"].pty_close(proxied["pty_id"])
+            except Exception:  # noqa: BLE001
+                pass
+            return {"ok": True}
         self.terminals.close(term_id)
         return {"ok": True}
 
     async def _rpc_terminal_list(self, params: dict[str, Any]) -> dict[str, Any]:
         from ...sandbox.pty_terminal import list_interactive_shells
 
+        proxied_list = [
+            {
+                "terminal_id": entry["terminal_id"],
+                "shell": entry["shell"],
+                "cwd": entry["cwd"],
+                "cols": entry["cols"],
+                "rows": entry["rows"],
+                "sandbox_backend": entry["sandbox_backend"],
+            }
+            for entry in self._proxied_terminals.values()
+        ]
         return {
-            "terminals": self.terminals.list_sessions(),
+            "terminals": [*self.terminals.list_sessions(), *proxied_list],
             "available_shells": list_interactive_shells(),
         }
 

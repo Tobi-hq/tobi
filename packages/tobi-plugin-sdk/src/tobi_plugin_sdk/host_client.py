@@ -144,6 +144,44 @@ class HostClient:
             payload["thread_id"] = status_dict["thread_id"]
         await self._send_notification("sandbox.sync.updated", payload)
 
+    async def notify_sandbox_pty_output(
+        self,
+        pty_id: str,
+        data: str,
+        *,
+        session_id: str | None = None,
+    ) -> None:
+        """Push interactive PTY output bytes/text (``sandbox.pty.output``) to the host."""
+        if self._send_notification is None:
+            return
+        payload: dict[str, Any] = {
+            "plugin_id": self.plugin_id,
+            "pty_id": pty_id,
+            "data": data,
+        }
+        if session_id is not None:
+            payload["session_id"] = session_id
+        await self._send_notification("sandbox.pty.output", payload)
+
+    async def notify_sandbox_pty_exit(
+        self,
+        pty_id: str,
+        exit_code: int = 0,
+        *,
+        session_id: str | None = None,
+    ) -> None:
+        """Push interactive PTY termination (``sandbox.pty.exit``) to the host."""
+        if self._send_notification is None:
+            return
+        payload: dict[str, Any] = {
+            "plugin_id": self.plugin_id,
+            "pty_id": pty_id,
+            "exit_code": int(exit_code),
+        }
+        if session_id is not None:
+            payload["session_id"] = session_id
+        await self._send_notification("sandbox.pty.exit", payload)
+
     async def read_thread(self, thread_id: str) -> dict[str, Any]:
         """Request permission-gated thread metadata (``host.thread.read``)."""
         if not self._permissions.get("rpc_read_thread"):

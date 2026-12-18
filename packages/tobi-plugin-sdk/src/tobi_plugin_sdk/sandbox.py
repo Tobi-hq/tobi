@@ -107,6 +107,7 @@ class SandboxCapabilities(SdkModel):
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -128,10 +129,27 @@ class SandboxSessionInfo(SdkModel):
     detail: str | None = None
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
     metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class PtyOpenRequest(SdkModel):
+    cols: int = 80
+    rows: int = 24
+    cwd: str | None = None
+    shell: str | None = None
+    env: dict[str, str] = Field(default_factory=dict)
+
+
+class PtyInfo(SdkModel):
+    pty_id: str
+    shell: str = ""
+    cwd: str = ""
+    cols: int = 80
+    rows: int = 24
 
 
 class ExecRequest(SdkModel):
@@ -229,6 +247,7 @@ class SandboxSession:
             "supports_apply_patch": cls.fs_apply_patch is not SandboxSession.fs_apply_patch,
             "supports_port_forward": cls.port_forward is not SandboxSession.port_forward,
             "supports_file_sync": cls.sync_start is not SandboxSession.sync_start,
+            "supports_pty": cls.pty_open is not SandboxSession.pty_open,
         }
 
     # -- Lifecycle -----------------------------------------------------------
@@ -338,6 +357,33 @@ class SandboxSession:
             state="idle",
         )
 
+    # -- Optional interactive PTY forwarding ---------------------------------
+    async def pty_open(self, req: PtyOpenRequest) -> PtyInfo:
+        raise NotImplementedError("pty_open is not supported by this sandbox backend")
+
+    async def pty_write(self, pty_id: str, data: str) -> None:
+        raise NotImplementedError("pty_write is not supported by this sandbox backend")
+
+    async def pty_resize(self, pty_id: str, cols: int, rows: int) -> None:
+        raise NotImplementedError("pty_resize is not supported by this sandbox backend")
+
+    async def pty_close(self, pty_id: str) -> bool:
+        raise NotImplementedError("pty_close is not supported by this sandbox backend")
+
+    async def emit_pty_output(self, pty_id: str, data: str) -> None:
+        """Emit live PTY output to the host terminal panel."""
+        if self.host is not None:
+            await self.host.notify_sandbox_pty_output(
+                pty_id, data, session_id=getattr(self, "session_id", "") or None
+            )
+
+    async def emit_pty_exit(self, pty_id: str, exit_code: int = 0) -> None:
+        """Notify the host terminal panel that the remote PTY exited."""
+        if self.host is not None:
+            await self.host.notify_sandbox_pty_exit(
+                pty_id, exit_code, session_id=getattr(self, "session_id", "") or None
+            )
+
 
 class SandboxBackend:
     """Global descriptor and factory for creating :class:`SandboxSession` instances."""
@@ -352,6 +398,7 @@ class SandboxBackend:
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -381,6 +428,7 @@ class SandboxBackend:
             supports_suspend_resume=self.supports_suspend_resume,
             supports_port_forward=self.supports_port_forward,
             supports_file_sync=self.supports_file_sync,
+            supports_pty=self.supports_pty,
             supports_grep=self.supports_grep,
             supports_glob=self.supports_glob,
             supports_apply_patch=self.supports_apply_patch,
@@ -406,6 +454,8 @@ __all__ = [
     "SandboxCapabilities",
     "SessionCreateRequest",
     "SandboxSessionInfo",
+    "PtyOpenRequest",
+    "PtyInfo",
     "ExecRequest",
     "ExecResult",
     "FsEntry",

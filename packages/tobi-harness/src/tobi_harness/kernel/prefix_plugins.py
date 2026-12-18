@@ -319,6 +319,25 @@ class KernelPrefixPluginsMixin:
             self._emit(tid, "sandbox.sync.updated", event_payload)
         self._emit_global("sandbox.sync.updated", event_payload)
 
+    def _on_sandbox_pty_output(self, payload: dict[str, Any]) -> None:
+        data = dict(payload or {})
+        pty_id = str(data.get("pty_id") or "").strip()
+        chunk = data.get("data")
+        if not pty_id or not isinstance(chunk, str):
+            return
+        term_id = f"sbxpty_{pty_id}"
+        self._emit_global("terminal.output", {"terminal_id": term_id, "data": chunk})
+
+    def _on_sandbox_pty_exit(self, payload: dict[str, Any]) -> None:
+        data = dict(payload or {})
+        pty_id = str(data.get("pty_id") or "").strip()
+        if not pty_id:
+            return
+        term_id = f"sbxpty_{pty_id}"
+        self._proxied_terminals.pop(term_id, None)
+        exit_code = int(data.get("exit_code") or 0)
+        self._emit_global("terminal.exit", {"terminal_id": term_id, "exit_code": exit_code})
+
     def _sync_slots(self) -> None:
         installed_manifests: list[Any] = []
         seen: set[str] = set()

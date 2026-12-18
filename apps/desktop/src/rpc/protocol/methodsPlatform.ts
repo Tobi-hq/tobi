@@ -314,8 +314,12 @@ export interface PlatformRpcMethodMap {
     result: { overrides: Record<string, string> };
   };
   'sandbox.backend.list': {
-    params: Record<string, never>;
-    result: { backends: SandboxBackendInfo[] };
+    params: { workspace_root?: string };
+    result: {
+      backends: SandboxBackendInfo[];
+      default_backend?: string;
+      default_config?: Record<string, unknown>;
+    };
   };
   'sandbox.session.status': {
     params: { thread_id: string };

@@ -53,6 +53,8 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         | None = None,
         on_trigger_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
         on_sandbox_sync_updated: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+        on_sandbox_pty_output: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+        on_sandbox_pty_exit: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
         on_crash: Callable[[int | None], Awaitable[None] | None] | None = None,
     ) -> None:
         self._python_executable = (
@@ -72,6 +74,8 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self.on_thread_read = on_thread_read
         self.on_trigger_event = on_trigger_event
         self.on_sandbox_sync_updated = on_sandbox_sync_updated
+        self.on_sandbox_pty_output = on_sandbox_pty_output
+        self.on_sandbox_pty_exit = on_sandbox_pty_exit
         self.on_crash = on_crash
 
         self._proc: asyncio.subprocess.Process | None = None
@@ -195,6 +199,8 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                         "log.emit",
                         "host.thread.read",
                         "sandbox.sync.updated",
+                        "sandbox.pty.output",
+                        "sandbox.pty.exit",
                         "provider.v1",
                     ],
                 },
@@ -450,6 +456,8 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                 "log.emit": self.on_log,
                 "automation.trigger_event": self.on_trigger_event,
                 "sandbox.sync.updated": self.on_sandbox_sync_updated,
+                "sandbox.pty.output": self.on_sandbox_pty_output,
+                "sandbox.pty.exit": self.on_sandbox_pty_exit,
             }.get(method)
             if cb is not None:
                 with contextlib.suppress(Exception):

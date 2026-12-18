@@ -11,7 +11,14 @@ import { resolveSlotEntries } from '../plugins/PluginSlotHost';
 import type { SettingValue } from '../settings/model';
 import { useFeedback } from '../ui';
 import { buildDesktopCommands } from './buildDesktopCommands';
-import { UNREAD_THREADS_KEY, persistStringList } from './storage';
+import {
+  UNREAD_THREADS_KEY,
+  WORKSPACE_SANDBOX_KEY,
+  loadStringRecord,
+  normalizeWorkspaceKey,
+  persistStringList,
+  persistStringRecord,
+} from './storage';
 import { useAppActions } from './useAppActions';
 import { useAppAgents } from './useAppAgents';
 import { useAppBootstrap } from './useAppBootstrap';
@@ -497,6 +504,52 @@ export function useAppController() {
     onSplitRight: () => split.splitRight(derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined),
     onSplitDown: () => split.splitDown(derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined),
   });
+
+  // Auto-select per-workspace sandbox backend from local memory or `<project>/.tobi/config.toml` `[sandbox]`.
+  const activeWsForSandbox = derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || '';
+  const hydratedSandboxWsRef = useRef<string | null>(null);
+  useEffect(() => {
+    const ws = activeWsForSandbox.trim();
+    if (!ws) return;
+    const key = normalizeWorkspaceKey(ws);
+    if (hydratedSandboxWsRef.current === key) return;
+    hydratedSandboxWsRef.current = key;
+    const savedMap = loadStringRecord(WORKSPACE_SANDBOX_KEY);
+    const saved = savedMap[key];
+    let cancelled = false;
+    void s.client
+      .call('sandbox.backend.list', { workspace_root: ws })
+      .then((res) => {
+        if (cancelled) return;
+        const available = new Set((res.backends ?? []).map((b) => b.backend_id));
+        const cfgDefault = res.default_backend;
+        if (saved && available.has(saved)) {
+          s.setSelectedSandboxBackend(saved);
+        } else if (cfgDefault && available.has(cfgDefault)) {
+          s.setSelectedSandboxBackend(cfgDefault);
+        } else if (!saved && !cfgDefault && available.has('local-os')) {
+          s.setSelectedSandboxBackend('local-os');
+        }
+      })
+      .catch(() => {
+        if (!cancelled && saved) s.setSelectedSandboxBackend(saved);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWsForSandbox, s.client, s.setSelectedSandboxBackend]);
+
+  useEffect(() => {
+    const ws = activeWsForSandbox.trim();
+    const backend = s.selectedSandboxBackend;
+    if (!ws || !backend) return;
+    const key = normalizeWorkspaceKey(ws);
+    if (hydratedSandboxWsRef.current !== key) return;
+    const savedMap = loadStringRecord(WORKSPACE_SANDBOX_KEY);
+    if (savedMap[key] !== backend) {
+      persistStringRecord(WORKSPACE_SANDBOX_KEY, { ...savedMap, [key]: backend });
+    }
+  }, [activeWsForSandbox, s.selectedSandboxBackend]);
 
   const sendWidgetPrompt = useCallback(
     (text: string) => {

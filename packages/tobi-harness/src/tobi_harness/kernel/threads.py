@@ -99,6 +99,42 @@ def _resolve_tools_kwargs(toml_cfg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _resolve_workspace_sandbox_defaults(
+    workspace_root: str,
+) -> tuple[str | None, dict[str, Any]]:
+    """Resolve optional project/user ``[sandbox]`` defaults from ``config.toml``.
+
+    Supports::
+
+        [sandbox]
+        backend = "instabox"
+        [sandbox.config]
+        machine_id = "my-box"
+    """
+    from ..providers import load_config
+
+    try:
+        cfg = load_config(workspace_root=workspace_root, scope="effective")
+    except Exception:  # noqa: BLE001
+        return None, {}
+    sb_tbl = cfg.get("sandbox")
+    if not isinstance(sb_tbl, dict):
+        return None, {}
+    raw_backend = sb_tbl.get("backend")
+    backend = (
+        str(raw_backend).strip() if isinstance(raw_backend, str) and raw_backend.strip() else None
+    )
+    raw_cfg = sb_tbl.get("config")
+    sb_cfg = dict(raw_cfg) if isinstance(raw_cfg, dict) else {}
+    # Also support per-backend sub-tables: [sandbox.backends.<backend_id>]
+    backends_tbl = sb_tbl.get("backends")
+    if backend and isinstance(backends_tbl, dict):
+        per_backend = backends_tbl.get(backend)
+        if isinstance(per_backend, dict):
+            sb_cfg = {**sb_cfg, **per_backend}
+    return backend, sb_cfg
+
+
 def _apply_profile_overrides(prof: Any, overrides: dict[str, Any]) -> tuple[Any, bool]:
     """Safely apply ``[profiles.<name>]`` overrides via ``dataclasses.replace``."""
     if not overrides or not dataclasses.is_dataclass(prof):
@@ -283,8 +319,20 @@ class KernelThreadsMixin:
         approval_policy: ApprovalPolicy = normalize_approval_policy(
             params.get("approval_policy") or "on-request"
         )
-        sandbox_backend: str = str(params.get("sandbox_backend") or "local-os")
-        sandbox_config = params.get("sandbox_config")
+        ws_sb_backend, ws_sb_config = _resolve_workspace_sandbox_defaults(workspace_root)
+        raw_sb_backend = params.get("sandbox_backend")
+        sandbox_backend: str = (
+            str(raw_sb_backend).strip()
+            if isinstance(raw_sb_backend, str) and raw_sb_backend.strip()
+            else (ws_sb_backend or "local-os")
+        )
+        raw_sb_config = params.get("sandbox_config")
+        if isinstance(raw_sb_config, dict):
+            sandbox_config: dict[str, Any] | None = {**ws_sb_config, **raw_sb_config}
+        elif ws_sb_config:
+            sandbox_config = dict(ws_sb_config)
+        else:
+            sandbox_config = None
         raw_effort = params.get("reasoning_effort")
         reasoning_effort: str | None = None
         if isinstance(raw_effort, str) and raw_effort.strip():

@@ -249,6 +249,33 @@ class SandboxSyncNowParams(SdkModel):
     direction: str | None = None
 
 
+class SandboxPtyOpenParams(SdkModel):
+    session_id: str
+    cols: int = 80
+    rows: int = 24
+    cwd: str | None = None
+    shell: str | None = None
+    env: dict[str, str] = Field(default_factory=dict)
+
+
+class SandboxPtyWriteParams(SdkModel):
+    session_id: str
+    pty_id: str
+    data: str
+
+
+class SandboxPtyResizeParams(SdkModel):
+    session_id: str
+    pty_id: str
+    cols: int
+    rows: int
+
+
+class SandboxPtyCloseParams(SdkModel):
+    session_id: str
+    pty_id: str
+
+
 class UiRenderParams(SdkModel):
     plugin_id: str
     view_id: str

@@ -253,6 +253,7 @@ class SandboxCapabilities(BaseModel):
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
     supports_apply_patch: bool = False
     supports_grep: bool = False
     supports_glob: bool = False
@@ -277,6 +278,7 @@ class SandboxBackendInfo(BaseModel):
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
     configured: bool = True
     capabilities: SandboxCapabilities = Field(default_factory=SandboxCapabilities)
 
@@ -297,6 +299,7 @@ class SandboxSessionStatus(BaseModel):
     policy: SandboxPolicy = "workspace-write"
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
     health: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
 

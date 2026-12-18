@@ -716,7 +716,19 @@ class PluginMethodsMixin:
     # ------------------------------------------------------------------
     async def _rpc_sandbox_backend_list(self, params: dict[str, Any]) -> dict[str, Any]:
         await self._ensure_stable_plugins_loaded()
-        return {"backends": [b.model_dump() for b in self.sandbox_registry.list_backends()]}
+        out: dict[str, Any] = {
+            "backends": [b.model_dump() for b in self.sandbox_registry.list_backends()]
+        }
+        ws_root = str(params.get("workspace_root") or "").strip()
+        if ws_root:
+            from ...kernel.threads import _resolve_workspace_sandbox_defaults
+
+            default_backend, default_config = _resolve_workspace_sandbox_defaults(ws_root)
+            if default_backend:
+                out["default_backend"] = default_backend
+            if default_config:
+                out["default_config"] = default_config
+        return out
 
     async def _rpc_sandbox_session_status(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])

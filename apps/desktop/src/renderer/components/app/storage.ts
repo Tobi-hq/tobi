@@ -18,6 +18,7 @@ export const PINNED_PLUGIN_VIEWS_KEY = 'tobi.desktop.pinnedPluginViews.v1';
 export const UNREAD_THREADS_KEY = 'tobi.desktop.unreadThreads';
 export const ARCHIVED_THREADS_KEY = 'tobi.desktop.archivedThreads';
 export const DELETED_THREADS_KEY = 'tobi.desktop.deletedThreads';
+export const WORKSPACE_SANDBOX_KEY = 'tobi.desktop.workspaceSandbox.v1';
 export const ONBOARDED_KEY = 'tobi.desktop.onboarded';
 
 const MAX_RECENT_WORKSPACES = 12;
@@ -45,6 +46,34 @@ export function loadStringList(storageKey: string): string[] {
 export function persistStringList(storageKey: string, items: string[]): void {
   try {
     window.localStorage.setItem(storageKey, JSON.stringify(items));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+/** Read a string-to-string map from `localStorage`. */
+export function loadStringRecord(storageKey: string): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof k === 'string' && typeof v === 'string' && k.trim() && v.trim()) {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Write a string-to-string map to `localStorage`, ignoring quota errors. */
+export function persistStringRecord(storageKey: string, map: Record<string, string>): void {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(map));
   } catch {
     /* ignore storage errors */
   }

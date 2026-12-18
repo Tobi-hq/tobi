@@ -152,6 +152,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         supports_glob: bool | None = None,
         supports_port_forward: bool | None = None,
         supports_file_sync: bool | None = None,
+        supports_pty: bool | None = None,
     ) -> None:
         self._supervisor = supervisor
         self.info = info
@@ -184,6 +185,9 @@ class ProxiedSandboxSession(SandboxSessionProto):
         )
         self._supports_file_sync = bool(
             self._supports_native_file_sync or self.fs_mode == "proxied"
+        )
+        self._supports_pty = bool(
+            (caps.supports_pty or info.supports_pty) if supports_pty is None else supports_pty
         )
         self._supports_native_checkpoint = info.supports_native_checkpoint
         self._sync_engine: Any = None
@@ -324,6 +328,9 @@ class ProxiedSandboxSession(SandboxSessionProto):
             self._supports_native_file_sync or self.fs_mode == "proxied"
         )
         data["supports_file_sync"] = self._supports_file_sync
+        if "supports_pty" in data:
+            self._supports_pty = bool(data["supports_pty"])
+        data["supports_pty"] = self._supports_pty
         st = SandboxSessionStatus.model_validate(data)
         self._state = st.state
         return st
@@ -1307,6 +1314,47 @@ class ProxiedSandboxSession(SandboxSessionProto):
         engine_name = "native" if self._supports_native_file_sync else "core_fallback"
         return self._normalize_sync_status({"state": "idle"}, engine=engine_name)
 
+    # -- Optional interactive PTY forwarding ---------------------------------
+    @property
+    def supports_pty(self) -> bool:
+        return bool(self._supports_pty)
+
+    async def pty_open(
+        self,
+        *,
+        cols: int = 80,
+        rows: int = 24,
+        cwd: str | None = None,
+        shell: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_alive()
+        payload: dict[str, Any] = {"cols": int(cols), "rows": int(rows)}
+        if cwd:
+            payload["cwd"] = cwd
+        if shell:
+            payload["shell"] = shell
+        if env:
+            payload["env"] = dict(env)
+        res = await self._call("sandbox.pty.open", payload)
+        return dict(res or {})
+
+    async def pty_write(self, pty_id: str, data: str) -> None:
+        self._ensure_alive()
+        await self._call("sandbox.pty.write", {"pty_id": pty_id, "data": data})
+
+    async def pty_resize(self, pty_id: str, cols: int, rows: int) -> None:
+        self._ensure_alive()
+        await self._call(
+            "sandbox.pty.resize", {"pty_id": pty_id, "cols": int(cols), "rows": int(rows)}
+        )
+
+    async def pty_close(self, pty_id: str) -> bool:
+        if self._invalidated_reason is not None:
+            return False
+        res = await self._call("sandbox.pty.close", {"pty_id": pty_id})
+        return bool((res or {}).get("ok", True))
+
 
 class ProxiedSandboxBackend(SandboxBackendProto):
     """``SandboxBackend`` bridging a Stable Tier sandbox plugin in ``PluginHostSupervisor``."""
@@ -1371,4 +1419,5 @@ class ProxiedSandboxBackend(SandboxBackendProto):
             supports_glob=data.get("supports_glob"),
             supports_port_forward=data.get("supports_port_forward"),
             supports_file_sync=data.get("supports_file_sync"),
+            supports_pty=data.get("supports_pty"),
         )

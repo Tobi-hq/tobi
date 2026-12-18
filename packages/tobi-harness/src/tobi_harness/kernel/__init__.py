@@ -125,6 +125,8 @@ class ServerKernel(
             on_crash=self._on_plugin_host_crash,
             on_trigger_event=self._on_plugin_trigger_event,
             on_sandbox_sync_updated=self._on_sandbox_sync_updated,
+            on_sandbox_pty_output=self._on_sandbox_pty_output,
+            on_sandbox_pty_exit=self._on_sandbox_pty_exit,
         )
         self.sandbox_registry = SandboxBackendRegistry(register_builtin=True)
         self.theme_registry = ThemeRegistry()
@@ -157,6 +159,7 @@ class ServerKernel(
                 "terminal.exit", {"terminal_id": tid, "exit_code": code}
             ),
         )
+        self._proxied_terminals: dict[str, dict[str, Any]] = {}
         self.mcp_servers: list[dict[str, Any]] = []
         self.commands: dict[str, dict[str, Any]] = {}
         self._btw_tasks: dict[str, asyncio.Task[Any]] = {}
