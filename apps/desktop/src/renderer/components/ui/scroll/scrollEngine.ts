@@ -72,12 +72,12 @@ let modeHooksBound = false;
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
 }
 
 export function isTouchEnvironment(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  return Boolean(window.matchMedia('(hover: none), (pointer: coarse)')?.matches);
 }
 
 export function measureSystemScrollbarMode(): ScrollbarMode {
@@ -243,6 +243,10 @@ export function unregisterScrollController(ctrl: ScrollController): void {
         observedElements.delete(el);
       }
     }
+  }
+  if (controllers.size === 0 && animations.size === 0 && rafId !== null) {
+    if (typeof window !== 'undefined') window.cancelAnimationFrame(rafId);
+    rafId = null;
   }
 }
 
@@ -516,6 +520,7 @@ function ensureRaf(): void {
 
 function runFrame(now: number): void {
   rafId = null;
+  if (controllers.size === 0 && animations.size === 0) return;
   const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
   lastFrameTime = now;
 
