@@ -275,11 +275,10 @@ export function useAppEffects({
         const p = msg.params && typeof msg.params === 'object' ? (msg.params as Record<string, unknown>) : {};
         const runId = typeof p.run_id === 'string' ? p.run_id : '';
         const name =
-          typeof p.automation_name === 'string'
-            ? p.automation_name
-            : typeof p.name === 'string'
-              ? p.name
-              : undefined;
+          (typeof p.automation_name === 'string' && p.automation_name.trim()) ||
+          (typeof p.name === 'string' && p.name.trim()) ||
+          (typeof p.automation_id === 'string' && p.automation_id.trim()) ||
+          undefined;
         const failed = p.status === 'failed' || p.status === 'error';
         const title = t('notifications.automationCompleted');
         notify({

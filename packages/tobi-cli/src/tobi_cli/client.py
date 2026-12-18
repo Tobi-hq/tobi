@@ -26,8 +26,11 @@ import inspect
 import itertools
 import json
 import os
+import signal
 import ssl
 import struct
+import subprocess
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -230,6 +233,84 @@ class InProcessTransport:
 # ---------------------------------------------------------------------------
 
 
+def _win_creationflags(*, new_group: bool = True) -> int:
+    """Return Windows subprocess creation flags (0 on non-Windows)."""
+    if sys.platform != "win32":
+        return 0
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    if new_group:
+        flags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    return flags
+
+
+def _terminate_process_tree(proc: asyncio.subprocess.Process) -> None:
+    """Best-effort termination of ``proc`` and all of its descendants."""
+    if proc.returncode is not None:
+        return
+    pid = getattr(proc, "pid", None)
+    if pid is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        return
+
+    try:
+        import psutil  # type: ignore[import-untyped]
+    except ImportError:
+        psutil = None  # type: ignore[assignment]
+
+    if psutil is not None:
+        try:
+            parent = psutil.Process(pid)
+            children = parent.children(recursive=True)
+            targets = [*children, parent]
+            for p in targets:
+                try:
+                    p.terminate()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            _, alive = psutil.wait_procs(targets, timeout=1.0)
+            for p in alive:
+                try:
+                    p.kill()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            return
+        except psutil.NoSuchProcess:
+            return
+        except Exception:  # noqa: BLE001 - fall back to OS-native teardown
+            pass
+
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=_win_creationflags(new_group=False),
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        return
+
+    try:
+        os.killpg(os.getpgid(pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+
+
 class StdioTransport:
     """Newline-delimited JSON-RPC over a child ``tobi-app-server`` process."""
 
@@ -252,14 +333,18 @@ class StdioTransport:
         full_env = dict(os.environ)
         if self._env:
             full_env.update(self._env)
-        self._proc = await asyncio.create_subprocess_exec(
-            *self._argv,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            cwd=self._cwd,
-            env=full_env,
-        )
+        kwargs: dict[str, Any] = {
+            "stdin": asyncio.subprocess.PIPE,
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.DEVNULL,
+            "cwd": self._cwd,
+            "env": full_env,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = _win_creationflags(new_group=True)
+        else:
+            kwargs["start_new_session"] = True
+        self._proc = await asyncio.create_subprocess_exec(*self._argv, **kwargs)
 
     async def send(self, message: dict[str, Any]) -> None:
         if self._proc is None or self._proc.stdin is None:
@@ -281,14 +366,26 @@ class StdioTransport:
         return json.loads(line)
 
     async def close(self) -> None:
-        if self._proc is None:
+        proc = self._proc
+        if proc is None:
             return
         try:
-            if self._proc.stdin is not None:
-                self._proc.stdin.close()
-            await asyncio.wait_for(self._proc.wait(), timeout=5)
-        except (TimeoutError, ProcessLookupError):
-            self._proc.kill()
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            if proc.returncode is None:
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except ProcessLookupError:
+                    return
+                except TimeoutError:
+                    await asyncio.to_thread(_terminate_process_tree, proc)
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=5)
+                    except (TimeoutError, ProcessLookupError):
+                        pass
         finally:
             self._proc = None
 

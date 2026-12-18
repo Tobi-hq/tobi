@@ -13,6 +13,7 @@ mutating active threads.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import importlib.metadata
 import importlib.util
@@ -33,6 +34,7 @@ class PluginManager:
         self.scopes: list[PluginScope] = []
         self.initialized: bool = False
         self._generation: int = 0
+        self._reload_lock: asyncio.Lock = asyncio.Lock()
 
     async def aclose_all(self) -> None:
         """Close all active plugin scopes in reverse (LIFO) order."""
@@ -117,51 +119,52 @@ class PluginManager:
         extra_dir: str | Path | None = None,
     ) -> dict[str, Any]:
         """Tear down existing plugin scopes and load/reload all plugins."""
-        await self.aclose_all()
-        self._generation += 1
-        errors: list[dict[str, str]] = []
-        candidates: list[tuple[str, Any]] = []
+        async with self._reload_lock:
+            await self.aclose_all()
+            self._generation += 1
+            errors: list[dict[str, str]] = []
+            candidates: list[tuple[str, Any]] = []
 
-        ep_plugins, ep_errors = self._discover_entry_points(reload_modules=reload_modules)
-        candidates.extend(ep_plugins)
-        errors.extend(ep_errors)
+            ep_plugins, ep_errors = self._discover_entry_points(reload_modules=reload_modules)
+            candidates.extend(ep_plugins)
+            errors.extend(ep_errors)
 
-        dirs: list[Path] = [plugins_dir()]
-        if extra_dir:
-            p_extra = Path(extra_dir)
-            if p_extra not in dirs:
-                dirs.append(p_extra)
+            dirs: list[Path] = [plugins_dir()]
+            if extra_dir:
+                p_extra = Path(extra_dir)
+                if p_extra not in dirs:
+                    dirs.append(p_extra)
 
-        seen_names = {name for name, _ in candidates}
-        for d in dirs:
-            for name, path in self._discover_file_plugins(d):
-                if name in seen_names:
-                    continue
+            seen_names = {name for name, _ in candidates}
+            for d in dirs:
+                for name, path in self._discover_file_plugins(d):
+                    if name in seen_names:
+                        continue
+                    try:
+                        mod = self._load_file_module(name, path)
+                        candidates.append((name, mod))
+                        seen_names.add(name)
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append({"plugin": name, "error": str(exc)})
+
+            for name, mod in candidates:
+                scope = PluginScope(plugin_name=name)
                 try:
-                    mod = self._load_file_module(name, path)
-                    candidates.append((name, mod))
-                    seen_names.add(name)
+                    await apply_plugin(mod, scope)
+                    self._bridge_scope_hooks(scope)
+                    self.scopes.append(scope)
                 except Exception as exc:  # noqa: BLE001
+                    await scope.aclose()
                     errors.append({"plugin": name, "error": str(exc)})
 
-        for name, mod in candidates:
-            scope = PluginScope(plugin_name=name)
-            try:
-                await apply_plugin(mod, scope)
-                self._bridge_scope_hooks(scope)
-                self.scopes.append(scope)
-            except Exception as exc:  # noqa: BLE001
-                await scope.aclose()
-                errors.append({"plugin": name, "error": str(exc)})
-
-        self.initialized = True
-        return {
-            "plugins": [s.health() for s in self.scopes],
-            "count": len(self.scopes),
-            "errors": errors,
-            "generation": self._generation,
-            "requires_new_thread": True,
-        }
+            self.initialized = True
+            return {
+                "plugins": [s.health() for s in self.scopes],
+                "count": len(self.scopes),
+                "errors": errors,
+                "generation": self._generation,
+                "requires_new_thread": True,
+            }
 
     async def reload_all(self, *, extra_dir: str | Path | None = None) -> dict[str, Any]:
         """Hot-reload all plugins by closing old scopes LIFO and re-applying."""

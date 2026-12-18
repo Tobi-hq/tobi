@@ -22,7 +22,7 @@ function isMergeableDeltaObj(delta: unknown): delta is Record<string, string> {
 
 /** Coalesces burst `item.delta` notifications before crossing Electron IPC. */
 export class NotificationBatcher {
-  private queue: JsonRpcNotification[] = [];
+  private queue: Array<JsonRpcNotification | null> = [];
   private deltaIndexByItem = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private readonly flushWindowMs: number;
@@ -54,9 +54,15 @@ export class NotificationBatcher {
       this.timer = null;
     }
     if (this.queue.length === 0) return;
-    const batch = this.queue;
+    const raw = this.queue;
     this.queue = [];
     this.deltaIndexByItem.clear();
+    const batch: JsonRpcNotification[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      const item = raw[i];
+      if (item !== null) batch.push(item);
+    }
+    if (batch.length === 0) return;
     this.emitBatch(batch);
   }
 
@@ -93,6 +99,11 @@ export class NotificationBatcher {
     }
 
     const prevNote = this.queue[existingIdx];
+    if (!prevNote) {
+      this.deltaIndexByItem.set(key, this.queue.length);
+      this.queue.push(note);
+      return;
+    }
     const prevParams = prevNote.params as Record<string, unknown>;
     const prevPayload = prevParams.payload as Record<string, unknown>;
     const prevDelta = (prevPayload.delta ?? {}) as Record<string, string>;
@@ -101,18 +112,27 @@ export class NotificationBatcher {
       mergedDelta[field] = (mergedDelta[field] ?? '') + val;
     }
 
-    this.queue[existingIdx] = {
+    const nextSeq =
+      typeof prevParams.seq_id === 'number' && typeof params.seq_id === 'number'
+        ? Math.max(prevParams.seq_id, params.seq_id)
+        : params.seq_id;
+
+    // Move the coalesced entry to the tail so per-thread `seq_id` order stays
+    // strictly monotonic when deltas from parallel items interleave in one batch.
+    this.queue[existingIdx] = null;
+    this.deltaIndexByItem.set(key, this.queue.length);
+    this.queue.push({
       ...prevNote,
       params: {
         ...prevParams,
-        seq_id: params.seq_id,
+        seq_id: nextSeq,
         timestamp: params.timestamp ?? prevParams.timestamp,
         payload: {
           ...prevPayload,
           delta: mergedDelta,
         },
       },
-    };
+    });
   }
 
   private scheduleFlush(): void {

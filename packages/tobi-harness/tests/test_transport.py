@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tobi_harness.app_server.router import Router
-from tobi_harness.errors import UNAUTHORIZED
+from tobi_harness.errors import THREAD_NOT_FOUND, UNAUTHORIZED
 from tobi_harness.transport import jsonrpc
 from tobi_harness.transport.websocket import OP_TEXT, accept_key, build_frame, read_message
 
@@ -77,3 +77,26 @@ async def test_kernel_handle_envelope_method_not_found(kernel):
     env = jsonrpc.request("nope.method", {}, id=9)
     resp = await kernel.handle_envelope(env)
     assert resp["error"]["code"] == -32601
+
+
+async def test_router_attach_invalid_thread_id_returns_jsonrpc_error(kernel):
+    router = Router(kernel, authenticated=True)
+    resp = await router.handle(
+        jsonrpc.request("thread.attach", {"thread_id": "thr_does_not_exist"}, id=11)
+    )
+    assert resp is not None
+    assert resp["id"] == 11
+    assert "error" in resp
+    assert resp["error"]["code"] == THREAD_NOT_FOUND
+    assert "thr_does_not_exist" not in router._subs
+
+
+async def test_router_attach_missing_thread_id_returns_jsonrpc_error(kernel):
+    router = Router(kernel, authenticated=True)
+    resp = await router.handle(jsonrpc.request("thread.attach", {}, id=12))
+    assert resp is not None
+    assert resp["id"] == 12
+    assert "error" in resp
+    assert resp["error"]["code"] in (THREAD_NOT_FOUND, -32602)
+    assert None not in router._subs
+    assert len(router._subs) == 0

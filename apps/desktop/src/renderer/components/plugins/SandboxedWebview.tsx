@@ -12,10 +12,11 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
-import type { ActivityEvent, PluginUiSlot, RpcMethod } from '../../../rpc/protocol';
+import type { ActivityEvent, PluginPermissions, PluginUiSlot, RpcMethod } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { Button, ConfirmDialog, Icon, cx } from '../ui';
 import {
+  bindWebviewRpcParams,
   buildPluginBridgeScopePrefix,
   collectThemeTokens,
   isAllowedWebviewRpcMethod,
@@ -28,11 +29,38 @@ import {
 // ---------------------------------------------------------------------------
 
 export {
+  bindWebviewRpcParams,
   buildPluginBridgeScopePrefix,
   collectThemeTokens,
   isAllowedWebviewRpcMethod,
   sanitizeActivityEvent,
 };
+
+export const WEBVIEW_RPC_TIMEOUT_MS = 30_000;
+export const DEFAULT_TOKEN_REFRESH_MS = 240_000;
+const TOKEN_REFRESH_BUFFER_MS = 30_000;
+const MIN_TOKEN_REFRESH_MS = 10_000;
+
+/** Computes milliseconds until the scoped WebView token should be proactively refreshed. */
+export function computeTokenRefreshDelayMs(expiresAt?: string | number): number {
+  if (expiresAt === undefined || expiresAt === null) return DEFAULT_TOKEN_REFRESH_MS;
+  let expiresMs: number | null = null;
+  if (typeof expiresAt === 'number' && Number.isFinite(expiresAt)) {
+    // Support both Unix seconds (< 1e12) and Unix milliseconds (>= 1e12).
+    expiresMs = expiresAt < 1e12 ? expiresAt * 1000 : expiresAt;
+  } else if (typeof expiresAt === 'string') {
+    const asNum = Number(expiresAt);
+    if (Number.isFinite(asNum) && expiresAt.trim() !== '') {
+      expiresMs = asNum < 1e12 ? asNum * 1000 : asNum;
+    } else {
+      const parsed = Date.parse(expiresAt);
+      if (Number.isFinite(parsed)) expiresMs = parsed;
+    }
+  }
+  if (expiresMs === null) return DEFAULT_TOKEN_REFRESH_MS;
+  const remaining = expiresMs - Date.now() - TOKEN_REFRESH_BUFFER_MS;
+  return Math.max(MIN_TOKEN_REFRESH_MS, Math.min(remaining, DEFAULT_TOKEN_REFRESH_MS));
+}
 
 export interface SandboxedWebviewProps {
   client: TobiRpcClient;
@@ -67,13 +95,51 @@ export function SandboxedWebview({
 }: SandboxedWebviewProps) {
   const { locale, t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const permissionsRef = useRef<PluginPermissions>({});
+  const mountedRef = useRef(true);
+  const mintGenRef = useRef(0);
+  const iframeGenRef = useRef(0);
+  const refreshTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const rpcTimersRef = useRef<Set<number>>(new Set());
   const [iframeSrc, setIframeSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingExternalUrl, setPendingExternalUrl] = useState<string | null>(null);
 
+  const clearRefreshTimer = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRpcTimers = useCallback(() => {
+    for (const timerId of rpcTimersRef.current) {
+      window.clearTimeout(timerId);
+    }
+    rpcTimersRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      mintGenRef.current += 1;
+      iframeGenRef.current += 1;
+      clearRefreshTimer();
+      clearRpcTimers();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, [clearRefreshTimer, clearRpcTimers]);
+
   const mintToken = useCallback(async () => {
+    clearRefreshTimer();
+    const gen = ++mintGenRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -85,24 +151,44 @@ export function SandboxedWebview({
         }),
         window.tobi?.getStatus?.().catch(() => undefined),
       ]);
+      if (!mountedRef.current || mintGenRef.current !== gen) return;
+      permissionsRef.current = tokenRes.permissions ?? {};
       const resolved = resolveScopedPluginUrl(tokenRes.url, tokenRes.token, status?.endpoint);
       if (!/^https?:\/\//i.test(resolved)) {
         setError(t('pluginUi.httpHostRequired', { url: resolved }));
         setIframeSrc(null);
       } else {
+        iframeGenRef.current += 1;
+        clearRpcTimers();
         setIframeSrc(resolved);
+        const delayMs = computeTokenRefreshDelayMs(tokenRes.expires_at);
+        refreshTimerRef.current = window.setTimeout(() => {
+          refreshTimerRef.current = null;
+          if (mountedRef.current && mintGenRef.current === gen) {
+            void mintToken();
+          }
+        }, delayMs);
       }
     } catch (e) {
+      if (!mountedRef.current || mintGenRef.current !== gen) return;
       setError(e instanceof Error ? e.message : String(e));
       setIframeSrc(null);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && mintGenRef.current === gen) {
+        setLoading(false);
+      }
     }
-  }, [client, pluginId, t, threadId, viewId]);
+  }, [clearRefreshTimer, clearRpcTimers, client, pluginId, t, threadId, viewId]);
 
   useEffect(() => {
     void mintToken();
-  }, [mintToken]);
+    return () => {
+      mintGenRef.current += 1;
+      iframeGenRef.current += 1;
+      clearRefreshTimer();
+      clearRpcTimers();
+    };
+  }, [clearRefreshTimer, clearRpcTimers, mintToken]);
 
   const postToIframe = useCallback((payload: Record<string, unknown>) => {
     const win = iframeRef.current?.contentWindow;
@@ -185,7 +271,11 @@ export function SandboxedWebview({
           onNotify(message, level);
         } else {
           setToast(message);
-          window.setTimeout(() => setToast((cur) => (cur === message ? null : cur)), 4000);
+          if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = window.setTimeout(() => {
+            toastTimerRef.current = null;
+            setToast((cur) => (cur === message ? null : cur));
+          }, 4000);
         }
         return;
       }
@@ -210,24 +300,69 @@ export function SandboxedWebview({
           ? (msg.params as Record<string, unknown>)
           : {};
 
-      if (!isAllowedWebviewRpcMethod(pluginId, method)) {
+      if (!isAllowedWebviewRpcMethod(pluginId, method, permissionsRef.current)) {
         postToIframe({
           type: 'tobi:rpc:response',
           id: reqId,
           error: {
             code: -32012,
-            message: `Method ${String(method)} is outside ${pluginId} bridge scope.`,
+            message: `Method ${String(method)} is outside ${pluginId} bridge scope or permissions.`,
           },
         });
         return;
       }
 
+      const bound = bindWebviewRpcParams(method, params, threadId);
+      if (!bound.ok) {
+        postToIframe({
+          type: 'tobi:rpc:response',
+          id: reqId,
+          error: {
+            code: -32012,
+            message: bound.message,
+          },
+        });
+        return;
+      }
+
+      const rpcGen = iframeGenRef.current;
+      const sourceWin = targetWin;
+      let settled = false;
+
+      const isResponseValid = () =>
+        mountedRef.current &&
+        iframeGenRef.current === rpcGen &&
+        iframeRef.current?.contentWindow === sourceWin;
+
+      const timerId = window.setTimeout(() => {
+        rpcTimersRef.current.delete(timerId);
+        if (settled || !isResponseValid()) return;
+        settled = true;
+        postToIframe({
+          type: 'tobi:rpc:response',
+          id: reqId,
+          error: {
+            code: -32000,
+            message: `RPC request '${String(method)}' timed out after ${WEBVIEW_RPC_TIMEOUT_MS}ms`,
+          },
+        });
+      }, WEBVIEW_RPC_TIMEOUT_MS);
+      rpcTimersRef.current.add(timerId);
+
       void client
-        .call(method as RpcMethod, params as never)
+        .call(method as RpcMethod, bound.params as never)
         .then((result) => {
+          window.clearTimeout(timerId);
+          rpcTimersRef.current.delete(timerId);
+          if (settled || !isResponseValid()) return;
+          settled = true;
           postToIframe({ type: 'tobi:rpc:response', id: reqId, result });
         })
         .catch((e) => {
+          window.clearTimeout(timerId);
+          rpcTimersRef.current.delete(timerId);
+          if (settled || !isResponseValid()) return;
+          settled = true;
           const code =
             e && typeof e === 'object' && 'code' in e && typeof (e as { code: unknown }).code === 'number'
               ? (e as { code: number }).code
@@ -239,7 +374,7 @@ export function SandboxedWebview({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [client, onNotify, pluginId, postToIframe, pushActivity, pushContext, pushTheme]);
+  }, [client, onNotify, pluginId, postToIframe, pushActivity, pushContext, pushTheme, threadId]);
 
   return (
     <div

@@ -4,7 +4,7 @@
  * Uses single-pass `applyEvents` to reduce replayed history in O(N) without
  * quadratic array/index copies.
  */
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { Effort, Telemetry, Thread } from '../../../rpc/protocol';
 import { type OptimisticPromptInput, type StreamState } from '../../state/stream';
@@ -55,6 +55,8 @@ export function useOpenThread({
   setDiffRefresh,
   setTasksRefreshToken,
 }: UseOpenThreadParams) {
+  const requestSeqRef = useRef(0);
+
   return useCallback(
     async (
       threadId: string,
@@ -62,10 +64,13 @@ export function useOpenThread({
       recordHistory = true,
       initialOptimisticPrompt?: OptimisticPromptInput,
     ) => {
+      const reqSeq = ++requestSeqRef.current;
       if (activeThreadIdRef.current && activeThreadIdRef.current !== threadId) {
         await detachCurrentThread();
+        if (reqSeq !== requestSeqRef.current) return;
       }
       const attached = await client.attachThread(threadId, sinceSeq ?? null);
+      if (reqSeq !== requestSeqRef.current) return;
       const { threadSnap, seeded, latestTelemetry } = seedStreamFromAttach(
         attached,
         initialOptimisticPrompt,

@@ -56,6 +56,7 @@ class CompactContextEngine:
         self._ledger: list[dict[str, Any]] = []
         self._turn_metas: list[TurnMeta] = []
         self._turn_msg_counts: dict[int, int] = {}
+        self._turn_entry_counts: list[int] = []
         self._raw_outputs: dict[int, list[str]] = {}
         self._segments: list[ContextSegment] = []
         self._horizon_step = 0
@@ -101,6 +102,7 @@ class CompactContextEngine:
             if isinstance(turn, dict) and isinstance(turn.get("raw_output"), str):
                 self._raw_outputs.setdefault(meta.step, []).append(turn["raw_output"])
             self._turn_metas.append(meta)
+            self._turn_entry_counts.append(count)
             self._last_meta = meta
             self._rendered_cache = None
             self._rendered_steps = None
@@ -119,11 +121,18 @@ class CompactContextEngine:
         # two segments unless the preceding segment was already folded.
         pos = 0
         step_tool_only: dict[int, bool] = {}
-        for m in self._turn_metas:
-            count = self._turn_msg_counts.get(m.step, 1)
+        for i, m in enumerate(self._turn_metas):
+            count = (
+                self._turn_entry_counts[i]
+                if i < len(self._turn_entry_counts)
+                else self._turn_msg_counts.get(m.step, 1)
+            )
             end_pos = min(len(self._ledger), pos + count)
-            step_tool_only[m.step] = end_pos > pos and all(
+            is_tool = end_pos > pos and all(
                 self._ledger[k].get("role") == "tool" for k in range(pos, end_pos)
+            )
+            step_tool_only[m.step] = (
+                step_tool_only[m.step] and is_tool if m.step in step_tool_only else is_tool
             )
             pos = end_pos
 
@@ -295,8 +304,12 @@ class CompactContextEngine:
         """Map ledger-message-index -> step number using turn metas."""
         idx: dict[int, int] = {}
         pos = 0
-        for meta in self._turn_metas:
-            count = self._turn_msg_counts.get(meta.step, 1)
+        for i, meta in enumerate(self._turn_metas):
+            count = (
+                self._turn_entry_counts[i]
+                if i < len(self._turn_entry_counts)
+                else self._turn_msg_counts.get(meta.step, 1)
+            )
             for _ in range(count):
                 if pos < len(self._ledger):
                     idx[pos] = meta.step

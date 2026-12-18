@@ -23,8 +23,11 @@ from tobi_core.types import (
     FileSyncStatus,
 )
 
+from .. import errors as _errors
 from ..errors import INVALID_PARAMS, RpcError
 from .local_session import _uid
+
+SANDBOX_BACKEND_NOT_FOUND = getattr(_errors, "SANDBOX_BACKEND_NOT_FOUND", -32014)
 
 DEFAULT_SYNC_IGNORES: tuple[str, ...] = (
     ".git",
@@ -148,8 +151,13 @@ def _read_local_bytes_sync(fp: Path) -> bytes:
 def _write_local_bytes_sync(fp: Path, data: bytes) -> float:
     fp.parent.mkdir(parents=True, exist_ok=True)
     tmp = fp.with_name(f".{fp.name}.tobi-sync.tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, fp)
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, fp)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
     return float(fp.stat().st_mtime)
 
 
@@ -677,16 +685,44 @@ class WorkspaceFileSyncEngine:
         self.last_sync_at = time.time()
         return mutated
 
+    def _is_session_dead(self) -> bool:
+        return getattr(self._session, "_state", None) in ("destroyed", "error") or (
+            getattr(self._session, "_invalidated_reason", None) is not None
+        )
+
+    def _is_fatal_sync_error(self, exc: Exception) -> bool:
+        if self._is_session_dead():
+            return True
+        code = getattr(exc, "code", None)
+        return code == SANDBOX_BACKEND_NOT_FOUND
+
     async def _watch_loop(self) -> None:
+        consecutive_errors = 0
         try:
             while self.watch and self.state in ("watching", "syncing", "error"):
-                await asyncio.sleep(max(0.1, self.interval_ms / 1000.0))
+                base_delay = max(0.1, self.interval_ms / 1000.0)
+                delay = (
+                    min(30.0, base_delay * (2 ** min(consecutive_errors, 5)))
+                    if consecutive_errors > 0
+                    else base_delay
+                )
+                await asyncio.sleep(delay)
                 if not self.watch:
+                    break
+                if self._is_session_dead():
+                    self.watch = False
+                    self.state = "error"
+                    self.last_error = (
+                        getattr(self._session, "_invalidated_reason", None)
+                        or "Sandbox session is no longer active"
+                    )
+                    self._emit_update()
                     break
                 try:
                     async with self._lock:
                         self.state = "syncing"
                         mutated = await self._sync_pass()
+                        consecutive_errors = 0
                         self.last_error = None
                         self.state = "watching" if self.watch else "idle"
                     if mutated > 0:
@@ -696,6 +732,11 @@ class WorkspaceFileSyncEngine:
                 except Exception as exc:  # noqa: BLE001
                     self.last_error = str(exc)
                     self.state = "error"
+                    if self._is_fatal_sync_error(exc):
+                        self.watch = False
+                        self._emit_update()
+                        break
+                    consecutive_errors += 1
                     self._emit_update()
         except asyncio.CancelledError:
             return
@@ -720,8 +761,12 @@ class WorkspaceFileSyncEngine:
         await self.stop()
 
         async with self._lock:
-            self.local_root = self._resolve_local_root(local_path)
-            self.remote_root = _normalize_remote_subpath(remote_path)
+            new_local_root = self._resolve_local_root(local_path)
+            new_remote_root = _normalize_remote_subpath(remote_path)
+            if new_local_root != self.local_root or new_remote_root != self.remote_root:
+                self._baselines.clear()
+            self.local_root = new_local_root
+            self.remote_root = new_remote_root
             self.direction = direction
             self.conflict = conflict
             self.watch = bool(watch)

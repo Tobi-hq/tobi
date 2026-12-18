@@ -8,8 +8,10 @@ strictly per the plugin manifest's ``[secrets]`` allowlist.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import secrets
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -109,11 +111,30 @@ class PluginSecretStore:
         p = self.path
         p.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-        p.write_text(payload, encoding="utf-8")
+        tmp_path = p.parent / f".{p.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(tmp_path, flags, 0o600)
+        fd_closed = False
         try:
-            os.chmod(p, 0o600)
-        except OSError:
-            pass
+            if os.name == "posix" and hasattr(os, "fchmod"):
+                with contextlib.suppress(OSError):
+                    os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fd_closed = True
+                fh.write(payload)
+            os.replace(tmp_path, p)
+        except BaseException:
+            if not fd_closed:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+            raise
+        if os.name == "posix":
+            with contextlib.suppress(OSError):
+                os.chmod(p, 0o600)
         return p
 
     def _read_plugins_bucket(self, raw: dict[str, Any]) -> dict[str, dict[str, str]]:

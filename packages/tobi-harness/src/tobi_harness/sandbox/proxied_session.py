@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import difflib
 import fnmatch
 import hashlib
@@ -186,8 +187,32 @@ class ProxiedSandboxSession(SandboxSessionProto):
         self._supports_native_checkpoint = info.supports_native_checkpoint
         self._sync_engine: Any = None
         self._sync_update_cb: Any = None
+        self._invalidated_reason: str | None = None
+        if hasattr(self._supervisor, "register_sandbox_session"):
+            with contextlib.suppress(Exception):
+                self._supervisor.register_sandbox_session(self)
+
+    def _ensure_alive(self) -> None:
+        if self._invalidated_reason is not None or self._state == "destroyed":
+            reason = self._invalidated_reason or "session destroyed"
+            raise RpcError(
+                SANDBOX_BACKEND_NOT_FOUND,
+                f"Sandbox session {self.session_id!r} is no longer active ({reason})",
+                {"session_id": self.session_id, "backend_id": self.backend_id},
+            )
+
+    async def invalidate(self, reason: str = "plugin host restarted") -> None:
+        """Mark this session dead after a plugin host crash/restart and stop file sync."""
+        self._invalidated_reason = reason
+        if self._state != "destroyed":
+            self._state = "error"
+        if self._sync_engine is not None:
+            self._sync_engine.last_error = reason
+            with contextlib.suppress(Exception):
+                await self._sync_engine.stop()
 
     async def _call(self, method: str, params: dict[str, Any]) -> Any:
+        self._ensure_alive()
         payload = {"session_id": self.session_id, "backend_id": self.backend_id, **params}
         if hasattr(self._supervisor, "call") and callable(self._supervisor.call):
             res = self._supervisor.call(method, payload)
@@ -222,6 +247,21 @@ class ProxiedSandboxSession(SandboxSessionProto):
 
     # -- lifecycle --------------------------------------------------------
     async def status(self) -> SandboxSessionStatus:
+        if self._invalidated_reason is not None:
+            return SandboxSessionStatus(
+                session_id=self.session_id,
+                backend_id=self.backend_id,
+                thread_id=self.thread_id,
+                state=self._state,
+                kind=self.kind,
+                fs_mode=self.fs_mode,
+                workspace_root=self.workspace_root,
+                workspace_handle=self.workspace_handle,
+                policy=self.policy,
+                supports_port_forward=self._supports_port_forward,
+                supports_file_sync=self._supports_file_sync,
+                health={"error": self._invalidated_reason},
+            )
         if hasattr(self._supervisor, "sandbox_session_status"):
             raw = await self._supervisor.sandbox_session_status(self.session_id)
         else:
@@ -253,17 +293,18 @@ class ProxiedSandboxSession(SandboxSessionProto):
         return st
 
     async def suspend(self) -> SandboxSessionStatus:
-        if self._sync_engine is not None:
-            try:
-                await self._sync_engine.stop()
-            except Exception:  # noqa: BLE001
-                pass
+        self._ensure_alive()
         if not self.info.supports_suspend_resume:
             raise RpcError(
                 INVALID_PARAMS,
                 f"Sandbox backend {self.backend_id!r} does not support suspend/resume",
                 {"backend_id": self.backend_id},
             )
+        if self._sync_engine is not None:
+            try:
+                await self._sync_engine.stop()
+            except Exception:  # noqa: BLE001
+                pass
         if hasattr(self._supervisor, "sandbox_session_suspend"):
             raw = await self._supervisor.sandbox_session_suspend(self.session_id)
         else:
@@ -281,6 +322,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         return st
 
     async def resume(self) -> SandboxSessionStatus:
+        self._ensure_alive()
         if not self.info.supports_suspend_resume:
             raise RpcError(
                 INVALID_PARAMS,
@@ -310,12 +352,16 @@ class ProxiedSandboxSession(SandboxSessionProto):
             except Exception:  # noqa: BLE001
                 pass
         try:
-            if hasattr(self._supervisor, "sandbox_session_destroy"):
-                await self._supervisor.sandbox_session_destroy(self.session_id)
-            else:
-                await self._call("sandbox.session.destroy", {})
+            if self._invalidated_reason is None:
+                if hasattr(self._supervisor, "sandbox_session_destroy"):
+                    await self._supervisor.sandbox_session_destroy(self.session_id)
+                else:
+                    await self._call("sandbox.session.destroy", {})
         finally:
             self._state = "destroyed"
+            if hasattr(self._supervisor, "unregister_sandbox_session"):
+                with contextlib.suppress(Exception):
+                    self._supervisor.unregister_sandbox_session(self)
 
     async def health(self) -> dict[str, Any]:
         st = await self.status()
@@ -333,6 +379,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         on_chunk: Any = None,
         exec_id: str | None = None,
     ) -> dict[str, Any]:
+        self._ensure_alive()
         eid = exec_id or _uid("exec")
         params: dict[str, Any] = {
             "exec_id": eid,
@@ -382,6 +429,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
     async def fs_list(
         self, path: str = ".", *, include_hidden: bool = False, max_depth: int = 4
     ) -> dict[str, Any]:
+        self._ensure_alive()
         if hasattr(self._supervisor, "sandbox_fs_list"):
             raw_entries = await self._supervisor.sandbox_fs_list(self.session_id, path)
         else:
@@ -416,6 +464,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         return {"path": path, "entries": normalized}
 
     async def fs_stat(self, path: str) -> dict[str, Any]:
+        self._ensure_alive()
         if hasattr(self._supervisor, "sandbox_fs_stat"):
             res = dict(await self._supervisor.sandbox_fs_stat(self.session_id, path) or {})
         else:
@@ -442,6 +491,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         max_bytes: int = MAX_READ_BYTES,
         encoding: str = "text",
     ) -> dict[str, Any]:
+        self._ensure_alive()
         if hasattr(self._supervisor, "sandbox_fs_read"):
             raw = await self._supervisor.sandbox_fs_read(
                 self.session_id, path, binary=(encoding == "binary")
@@ -505,10 +555,11 @@ class ProxiedSandboxSession(SandboxSessionProto):
     async def fs_write(
         self, path: str, content: str | bytes, *, encoding: str = "text"
     ) -> dict[str, Any]:
+        self._ensure_alive()
         self._ensure_writable()
-        if isinstance(content, bytes):
-            raw_bytes = content
-            encoded = base64.b64encode(content).decode("ascii")
+        if isinstance(content, (bytes, bytearray)):
+            raw_bytes = bytes(content)
+            encoded = base64.b64encode(raw_bytes).decode("ascii")
             is_binary = True
         elif encoding == "binary":
             encoded = content
@@ -521,7 +572,10 @@ class ProxiedSandboxSession(SandboxSessionProto):
         if hasattr(self._supervisor, "sandbox_fs_write"):
             res = dict(
                 await self._supervisor.sandbox_fs_write(
-                    self.session_id, path, content, binary=is_binary
+                    self.session_id,
+                    path,
+                    raw_bytes if is_binary else content,
+                    binary=is_binary,
                 )
                 or {}
             )
@@ -540,6 +594,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         }
 
     async def fs_delete(self, path: str) -> dict[str, Any]:
+        self._ensure_alive()
         self._ensure_writable()
         if hasattr(self._supervisor, "sandbox_fs_delete"):
             deleted = await self._supervisor.sandbox_fs_delete(self.session_id, path)
@@ -974,6 +1029,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         label: str = "",
         public_preview: bool = False,
     ) -> dict[str, Any]:
+        self._ensure_alive()
         r_port = _validate_port_number(remote_port, "remote_port")
         l_port = _validate_port_number(local_port, "local_port") if local_port is not None else None
         proto = str(protocol or "http").strip().lower() or "http"
@@ -1013,7 +1069,15 @@ class ProxiedSandboxSession(SandboxSessionProto):
                 ) from None
             raise
         self._supports_port_forward = True
-        return _normalize_port_forward_info(dict(raw or {}))
+        raw_dict = dict(raw or {})
+        try:
+            return _normalize_port_forward_info(raw_dict)
+        except Exception:
+            fid = str(raw_dict.get("forward_id") or "").strip()
+            if fid:
+                with contextlib.suppress(Exception):
+                    await self.port_unforward(fid)
+            raise
 
     async def port_unforward(self, forward_id: str) -> bool:
         fid = str(forward_id or "").strip()
@@ -1085,6 +1149,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         interval_ms: int = 1000,
         conflict: str = "newer",
     ) -> dict[str, Any]:
+        self._ensure_alive()
         if self._supports_native_file_sync:
             payload: dict[str, Any] = {
                 "local_path": local_path or self.workspace_root,
@@ -1150,6 +1215,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         *,
         direction: str | None = None,
     ) -> dict[str, Any]:
+        self._ensure_alive()
         if self._supports_native_file_sync and self._sync_engine is None:
             try:
                 if hasattr(self._supervisor, "sandbox_sync_now"):

@@ -188,13 +188,14 @@ export async function applyPluginThemeById(
   }
 
   const res = await client.call('theme.get', { theme_id: themeId });
+  const theme = res.theme ?? (res as unknown as PluginThemeDefinition);
   const merged = {
-    ...(res.theme.tokens ?? {}),
+    ...(theme.tokens ?? {}),
     ...(res.overrides ?? {}),
   };
   const clean = applyThemeTokens(merged, { preserveFontSettings: true });
-  const appearance: ThemeAppearance = res.theme.appearance === 'light' ? 'light' : 'dark';
+  const appearance: ThemeAppearance = theme.appearance === 'light' ? 'light' : 'dark';
   onBaseThemeChange?.(appearance);
-  saveThemeSnapshot({ themeId: res.theme.id || themeId, appearance, tokens: clean });
-  return { applied: res.theme, overrides: sanitizeThemeTokens(res.overrides) };
+  saveThemeSnapshot({ themeId: theme.id || themeId, appearance, tokens: clean });
+  return { applied: theme, overrides: sanitizeThemeTokens(res.overrides) };
 }

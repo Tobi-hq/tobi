@@ -254,6 +254,7 @@ class UiRenderParams(SdkModel):
     view_id: str
     thread_id: str | None = None
     workspace_root: str = ""
+    params: dict[str, Any] = Field(default_factory=dict)
 
 
 class UiActionParams(SdkModel):

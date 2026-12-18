@@ -40,15 +40,30 @@ Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]]
 PluginUiHandler = Callable[[str, str, str, str, str], Any]
 WebhookHandler = Callable[[str, bytes, dict[str, str]], Awaitable[dict[str, Any]]]
 
-PLUGIN_UI_CSP = (
-    "default-src 'self'; "
-    "script-src 'self'; "
-    "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; "
-    "connect-src 'none'; "
-    "object-src 'none'; "
-    "frame-ancestors 'self' http://127.0.0.1:* https://*"
-)
+
+def build_plugin_ui_csp(origin: str | None = None) -> str:
+    """Build strict CSP for sandboxed (opaque ``null``-origin) plugin WebViews.
+
+    Because ``<iframe sandbox="allow-scripts">`` has an opaque ``null`` origin,
+    ``'self'`` does not match the local plugin-ui server. Passing ``origin``
+    (e.g. ``http://127.0.0.1:<port>``) allows the iframe to load its own static
+    assets from that server while keeping ``connect-src 'none'`` and strict
+    ``frame-ancestors`` (no ``https://*`` wildcard).
+    """
+    src = origin.rstrip("/") if origin else "'self'"
+    return (
+        f"default-src {src}; "
+        f"script-src {src}; "
+        f"style-src {src} 'unsafe-inline'; "
+        f"img-src {src} data:; "
+        f"font-src {src} data:; "
+        "connect-src 'none'; "
+        "object-src 'none'; "
+        "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* file:"
+    )
+
+
+PLUGIN_UI_CSP = build_plugin_ui_csp()
 _SLUG_RE = re.compile(r"^[a-z0-9-]+$")
 
 
@@ -288,6 +303,12 @@ class HttpWsServer:
         self._sockets: set[Any] = set()
         self._ready = threading.Event()
 
+    @property
+    def origin(self) -> str:
+        """Return the HTTP origin (``http://<host>:<port>``) of this server."""
+        host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
+        return f"http://{host}:{self.port}"
+
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
@@ -347,7 +368,27 @@ class HttpWsServer:
                 return None
 
             def _handle_plugin_ui(self, parsed: Any) -> None:
-                tok = self._extract_plugin_ui_token(parsed)
+                raw_rel = parsed.path[len("/plugin-ui/") :]
+                if "\\" in raw_rel or "\x00" in raw_rel:
+                    self._send_json(403, {"error": "forbidden path"})
+                    return
+                parts = raw_rel.split("/")
+
+                # Support capability token in URL path prefix:
+                #   /plugin-ui/<token>/<pub>/<name>/<view>/<asset...>
+                # so relative subresources (bridge.js, styles.css) naturally carry
+                # the token without query parameters, while retaining query/header
+                # fallback for legacy callers.
+                first_seg = unquote(parts[0]) if parts else ""
+                if len(parts) >= 4 and (
+                    first_seg.startswith("pui_") or secrets.compare_digest(first_seg, outer.token)
+                ):
+                    tok: str | None = first_seg
+                    route_parts = parts[1:]
+                else:
+                    tok = self._extract_plugin_ui_token(parsed)
+                    route_parts = parts
+
                 if not tok:
                     self._send_json(401, {"error": "missing plugin ui capability token"})
                     return
@@ -358,17 +399,12 @@ class HttpWsServer:
                     )
                     return
 
-                raw_rel = parsed.path[len("/plugin-ui/") :]
-                if "\\" in raw_rel or "\x00" in raw_rel:
-                    self._send_json(403, {"error": "forbidden path"})
-                    return
-                parts = raw_rel.split("/")
-                if len(parts) < 3:
+                if len(route_parts) < 3:
                     self._send_json(404, {"error": "invalid plugin-ui path"})
                     return
-                publisher = unquote(parts[0])
-                name = unquote(parts[1])
-                view_id = unquote(parts[2])
+                publisher = unquote(route_parts[0])
+                name = unquote(route_parts[1])
+                view_id = unquote(route_parts[2])
                 if (
                     not _SLUG_RE.match(publisher)
                     or not _SLUG_RE.match(name)
@@ -379,7 +415,7 @@ class HttpWsServer:
                     self._send_json(403, {"error": "forbidden plugin-ui identifier"})
                     return
 
-                asset_parts = [unquote(p) for p in parts[3:] if p]
+                asset_parts = [unquote(p) for p in route_parts[3:] if p]
                 for seg in asset_parts:
                     if seg in (".", "..") or "/" in seg or "\\" in seg or "\x00" in seg:
                         self._send_json(403, {"error": "path traversal blocked"})
@@ -394,9 +430,10 @@ class HttpWsServer:
                 if inspect.isawaitable(res):
                     res = outer._run_coro(res)
                 status, extra_headers, body = res
+                csp = build_plugin_ui_csp(outer.origin)
                 self.send_response(int(status))
                 headers_out = {
-                    "Content-Security-Policy": PLUGIN_UI_CSP,
+                    "Content-Security-Policy": csp,
                     "X-Content-Type-Options": "nosniff",
                     "Referrer-Policy": "no-referrer",
                     "Cache-Control": "no-store",
@@ -404,7 +441,7 @@ class HttpWsServer:
                 if extra_headers:
                     headers_out.update(extra_headers)
                 # Always enforce our strict CSP even if handler supplied headers.
-                headers_out["Content-Security-Policy"] = PLUGIN_UI_CSP
+                headers_out["Content-Security-Policy"] = csp
                 headers_out["X-Content-Type-Options"] = "nosniff"
                 for hk, hv in headers_out.items():
                     self.send_header(hk, hv)

@@ -35,7 +35,10 @@ from tobi_harness.kernel import ServerKernel  # noqa: E402
 from tobi_harness.sandbox.subproc import run_sync  # noqa: E402
 from tobi_harness.stores.archive_store import ArchiveStore  # noqa: E402
 from tobi_harness.stores.session_store import SessionStore  # noqa: E402
-from tobi_harness.transport.http_ws import PLUGIN_UI_CSP, HttpWsServer  # noqa: E402
+from tobi_harness.transport.http_ws import (  # noqa: E402
+    HttpWsServer,
+    build_plugin_ui_csp,
+)
 
 _CASE_COUNTER = 0
 
@@ -585,7 +588,11 @@ class PluginRpcE2ETests(unittest.IsolatedAsyncioTestCase):
             {"plugin_id": "acme/demo-ext", "view_id": "demo-web", "thread_id": tid_after},
         )
         cap_tok = tok_info["token"]
-        self.assertIn("/plugin-ui/acme/demo-ext/demo-web/index.html?token=", tok_info["url"])
+        self.assertEqual(
+            tok_info["url"],
+            f"/plugin-ui/{cap_tok}/acme/demo-ext/demo-web/index.html",
+        )
+        self.assertIsInstance(tok_info.get("permissions"), dict)
 
         server = HttpWsServer(
             self.kernel.handle_envelope,
@@ -594,22 +601,32 @@ class PluginRpcE2ETests(unittest.IsolatedAsyncioTestCase):
             kernel=self.kernel,
         )
         port = server.start()
+        expected_csp = build_plugin_ui_csp(f"http://127.0.0.1:{port}")
         try:
-            # Valid capability token fetches index.html and app.js with strict CSP
+            # Valid capability token fetches index.html and app.js with strict dynamic CSP
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}{tok_info['url']}", timeout=5
             ) as resp:
                 self.assertEqual(resp.status, 200)
-                self.assertEqual(resp.headers.get("Content-Security-Policy"), PLUGIN_UI_CSP)
+                self.assertEqual(resp.headers.get("Content-Security-Policy"), expected_csp)
                 self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                 self.assertIn(b"Demo Web", resp.read())
 
+            # Relative subresource resolves under path-prefix token without ?token=
             with urllib.request.urlopen(
-                f"http://127.0.0.1:{port}/plugin-ui/acme/demo-ext/demo-web/app.js?token={cap_tok}",
+                f"http://127.0.0.1:{port}/plugin-ui/{cap_tok}/acme/demo-ext/demo-web/app.js",
                 timeout=5,
             ) as resp_js:
                 self.assertEqual(resp_js.status, 200)
                 self.assertIn("javascript", resp_js.headers.get("Content-Type", ""))
+
+            # Legacy query ?token= fallback still works
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/plugin-ui/acme/demo-ext/demo-web/app.js?token={cap_tok}",
+                timeout=5,
+            ) as resp_js_legacy:
+                self.assertEqual(resp_js_legacy.status, 200)
+                self.assertIn("javascript", resp_js_legacy.headers.get("Content-Type", ""))
 
             # Missing token -> 401
             with self.assertRaises(urllib.error.HTTPError) as e_missing:
@@ -1003,7 +1020,10 @@ async def render_settings(ctx):
             {"plugin_id": "acme/appearance-studio", "view_id": "kite-pet"},
         )
         self.assertEqual(pet_tok["slot"], "composer_companion")
-        self.assertIn("/plugin-ui/acme/appearance-studio/kite-pet/pet.html?token=", pet_tok["url"])
+        self.assertEqual(
+            pet_tok["url"],
+            f"/plugin-ui/{pet_tok['token']}/acme/appearance-studio/kite-pet/pet.html",
+        )
 
         # 3. Protected Core Slot rejection (-32012) via plugin.ui.list and manifest install
         with self.assertRaises(errors.RpcError) as cm_core_list:

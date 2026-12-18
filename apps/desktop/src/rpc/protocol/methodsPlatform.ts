@@ -229,11 +229,11 @@ export interface PlatformRpcMethodMap {
   };
   'plugin.secrets.set': {
     params: { plugin_id: string; secrets: Record<string, string> };
-    result: { plugin_id: string; keys: string[]; ok?: boolean };
+    result: { plugin_id: string; updated_keys: string[] };
   };
   'plugin.secrets.delete': {
     params: { plugin_id: string; keys: string[] };
-    result: { plugin_id: string; deleted: string[]; ok?: boolean };
+    result: { plugin_id: string; removed_keys: string[] };
   };
   'plugin.secrets.status': {
     params: { plugin_id: string };
@@ -393,10 +393,20 @@ export interface PlatformRpcMethodMap {
     result: { worktree_id: string; path: string; branch: string };
   };
   'worktree.apply': {
-    params: { worktree_id: string; target_branch?: string; mode?: 'merge' | 'patch' };
-    result: { ok: boolean };
+    params: { worktree_id: string; workspace_root?: string; dry_run?: boolean };
+    result: {
+      applied: boolean;
+      worktree_id: string;
+      patch_bytes: number;
+      dry_run?: boolean;
+      clean?: boolean;
+      message?: string;
+    };
   };
-  'worktree.remove': { params: { worktree_id: string; force?: boolean }; result: { ok: boolean } };
+  'worktree.remove': {
+    params: { worktree_id: string; workspace_root?: string; force?: boolean };
+    result: { removed: boolean; worktree_id: string };
+  };
   'doctor.check': { params: { fix?: boolean }; result: DoctorResult };
   'project.list': {
     params: Record<string, never>;

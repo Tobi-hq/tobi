@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import sys
+import weakref
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._restart_task: asyncio.Task[None] | None = None
         self._write_lock = asyncio.Lock()
         self._lifecycle_lock = asyncio.Lock()
+        self._reload_lock = asyncio.Lock()
         self._id_gen = itertools.count(1)
         self._pending: dict[Any, asyncio.Future[Any]] = {}
         self._in_flight: int = 0
@@ -100,7 +102,27 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._provider_owner: dict[str, str] = {}
         self._protocol_owner: dict[str, str] = {}
         self._provider_stream_listeners: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        self._sandbox_sessions: weakref.WeakSet[Any] = weakref.WeakSet()
         self._stderr_tail: list[str] = []
+
+    def register_sandbox_session(self, session: Any) -> None:
+        """Track an active ``ProxiedSandboxSession`` for invalidation on host restart."""
+        self._sandbox_sessions.add(session)
+
+    def unregister_sandbox_session(self, session: Any) -> None:
+        """Stop tracking a ``ProxiedSandboxSession`` (e.g. after destroy)."""
+        self._sandbox_sessions.discard(session)
+
+    async def _invalidate_sandbox_sessions(self, reason: str) -> None:
+        sessions = list(self._sandbox_sessions)
+        self._sandbox_sessions.clear()
+        for session in sessions:
+            invalidate = getattr(session, "invalidate", None)
+            if callable(invalidate):
+                with contextlib.suppress(Exception):
+                    res = invalidate(reason=reason)
+                    if asyncio.iscoroutine(res):
+                        await res
 
     @property
     def is_running(self) -> bool:
@@ -227,6 +249,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                     require_initialized=False,
                 )
 
+        await self._invalidate_sandbox_sessions("tobi-plugin-host stopped")
         await self._terminate_proc()
         self._initialized = False
         self._clear_loaded_state()
@@ -333,6 +356,9 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                 with contextlib.suppress(Exception):
                     rc = await asyncio.wait_for(proc.wait(), timeout=0.5)
             self._initialized = False
+            await self._invalidate_sandbox_sessions(
+                f"tobi-plugin-host exited unexpectedly (code={rc})"
+            )
             self._fail_pending(
                 RpcError(
                     PLUGIN_HOST_UNAVAILABLE,
@@ -396,6 +422,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                     await self._terminate_proc()
                     self._restart_count += 1
                     await self._spawn_and_handshake()
+                    await self._invalidate_sandbox_sessions("tobi-plugin-host restarted")
                     for spec in list(self._loaded_specs.values()):
                         await self._load_plugin_raw(spec)
                 return
@@ -625,29 +652,30 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
 
     async def reload(self, plugins: Sequence[PluginLoadSpec] | None = None) -> dict[str, Any]:
         """Clean drain + terminate + restart ``tobi-plugin-host`` with fresh state."""
-        # Wait briefly for in-flight RPCs to drain before cycling the worker.
-        if self._in_flight > 0:
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._drained.wait(), timeout=self.drain_timeout_s)
+        async with self._reload_lock:
+            # Wait briefly for in-flight RPCs to drain before cycling the worker.
+            if self._in_flight > 0:
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._drained.wait(), timeout=self.drain_timeout_s)
 
-        specs = list(plugins) if plugins is not None else list(self._loaded_specs.values())
-        await self.stop()
-        self._clear_loaded_state()
+            specs = list(plugins) if plugins is not None else list(self._loaded_specs.values())
+            await self.stop()
+            self._clear_loaded_state()
 
-        await self.start()
-        loaded: list[dict[str, Any]] = []
-        errors: list[dict[str, str]] = []
-        for spec in specs:
-            try:
-                loaded.append(await self._load_plugin_raw(spec))
-            except Exception as exc:  # noqa: BLE001
-                errors.append({"plugin_id": spec.plugin_id, "error": str(exc)})
-        return {
-            "generation": self._generation,
-            "loaded": loaded,
-            "errors": errors,
-            "requires_new_thread": True,
-        }
+            await self.start()
+            loaded: list[dict[str, Any]] = []
+            errors: list[dict[str, str]] = []
+            for spec in specs:
+                try:
+                    loaded.append(await self._load_plugin_raw(spec))
+                except Exception as exc:  # noqa: BLE001
+                    errors.append({"plugin_id": spec.plugin_id, "error": str(exc)})
+            return {
+                "generation": self._generation,
+                "loaded": loaded,
+                "errors": errors,
+                "requires_new_thread": True,
+            }
 
     # -- Metadata inspection ------------------------------------------------
 
@@ -913,6 +941,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         *,
         thread_id: str | None = None,
         workspace_root: str = "",
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return await self.call(
             "ui.render",
@@ -921,6 +950,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                 "view_id": view_id,
                 "thread_id": thread_id,
                 "workspace_root": workspace_root,
+                "params": dict(params or {}),
             },
         )
 

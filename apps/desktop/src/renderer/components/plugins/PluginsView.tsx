@@ -103,7 +103,7 @@ export const PluginsView = memo(function PluginsView({
                 state.setInstallTarget({
                   mode: 'marketplace',
                   plugin_id: detail.id,
-                  source: detail.source_alias,
+                  source: detail.source_alias ?? detail.source,
                   version: detail.latest,
                   detail,
                 });

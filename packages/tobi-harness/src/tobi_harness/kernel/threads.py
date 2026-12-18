@@ -930,6 +930,34 @@ class KernelThreadsMixin:
                 emitted_settings["goal_mode"] = False
             if mode_updates:
                 self.store.update_thread(st.thread_id, **mode_updates)
+        if not st.plan_mode and (st.pending_plan_futures or st.pending_plan_approval):
+            reason = (
+                "Switched to Goal Mode."
+                if st.goal_mode
+                else "Plan Mode disabled via thread configuration."
+            )
+            resolved_ids: set[str] = set()
+            for approval_id, fut in list(st.pending_plan_futures.items()):
+                if not fut.done():
+                    fut.set_result({"decision": "reject", "feedback": reason})
+                resolved_ids.add(approval_id)
+            st.pending_plan_futures.clear()
+            if st.pending_plan_approval:
+                pending_id = str(st.pending_plan_approval.get("approval_id") or "")
+                if pending_id:
+                    resolved_ids.add(pending_id)
+                st.pending_plan_approval = None
+            for approval_id in resolved_ids:
+                self._emit(
+                    st.thread_id,
+                    "plan.approval_resolved",
+                    {
+                        "thread_id": st.thread_id,
+                        "approval_id": approval_id,
+                        "decision": "reject",
+                        "feedback": reason,
+                    },
+                )
         if "llm_auto_approve" in params and params["llm_auto_approve"] is not None:
             st.llm_auto_approve = bool(params["llm_auto_approve"])
             self.store.update_thread(st.thread_id, llm_auto_approve=st.llm_auto_approve)

@@ -10,12 +10,29 @@ import os
 import re
 from pathlib import Path
 
-_UNSAFE_PATH_CHARS_RE = re.compile(r'[<>:"/\\|?*]')
+_UNSAFE_PATH_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
 
 
 def safe_session_dirname(thread_id: str) -> str:
     """Return a filesystem-safe directory name for ``thread_id`` across all OSes."""
-    return _UNSAFE_PATH_CHARS_RE.sub("_", str(thread_id or "").strip()) or "default"
+    cleaned = _UNSAFE_PATH_CHARS_RE.sub("_", str(thread_id or "").strip())
+    cleaned = cleaned.rstrip(". ")
+    if not cleaned or cleaned in {".", ".."} or all(ch == "." for ch in cleaned):
+        return "default"
+    stem = cleaned.split(".", 1)[0].upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        return f"_{cleaned}"
+    return cleaned
 
 
 def tobi_home() -> Path:

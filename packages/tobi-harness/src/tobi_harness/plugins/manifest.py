@@ -194,6 +194,28 @@ class WebviewSlotSpec(_ManifestModel):
     slot_key: str | None = None
     order: int = 100
 
+    @field_validator("assets_dir", "entry_html")
+    @classmethod
+    def _validate_relative_asset_path(cls, value: str, info: Any) -> str:
+        clean = value.strip()
+        if not clean or "\x00" in clean:
+            raise ValueError(f"{info.field_name} must be a non-empty relative path")
+        if (
+            clean.startswith(("/", "\\"))
+            or (len(clean) >= 2 and clean[1] == ":")
+            or PurePosixPath(clean).is_absolute()
+            or PureWindowsPath(clean).is_absolute()
+        ):
+            raise ValueError(
+                f"{info.field_name} must be a relative path inside the plugin directory, got {value!r}"
+            )
+        parts = [p for p in clean.replace("\\", "/").split("/") if p]
+        if ".." in parts:
+            raise ValueError(
+                f"{info.field_name} must not contain '..' path traversal, got {value!r}"
+            )
+        return clean
+
 
 _TUI_FRONTEND_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 

@@ -861,6 +861,7 @@ class SubagentManager:
         timeout_s: float | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        auto_wake_parent: bool | None = None,
     ) -> dict[str, Any]:
         """Spawn a first-class child-thread subagent run."""
         clean_goal = str(goal or "").strip()
@@ -936,7 +937,7 @@ class SubagentManager:
                 except Exception:  # noqa: BLE001
                     pass
 
-        run._task = asyncio.create_task(
+        task = asyncio.create_task(
             self._execute_turn_on_child(
                 child_st,
                 run,
@@ -947,6 +948,8 @@ class SubagentManager:
                 temperature=eff_temperature,
             )
         )
+        run._task = task
+        child_st.active_task = task
         await asyncio.sleep(0)
 
         if not background:
@@ -973,6 +976,7 @@ class SubagentManager:
         timeout_s: float | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        auto_wake_parent: bool | None = None,
     ) -> dict[str, Any]:
         """Continue an existing subagent's child thread with a follow-up turn."""
         clean_msg = str(message or "").strip()
@@ -1018,11 +1022,19 @@ class SubagentManager:
         run.ended_mono = None
         run.started_mono = time.monotonic()
         run.turns_count += 1
-        run._auto_wake_parent = bool(getattr(parent_st, "active_turn_id", None))
+        run._auto_wake_parent = (
+            bool(auto_wake_parent)
+            if auto_wake_parent is not None
+            else (
+                run._auto_wake_parent
+                or bool(getattr(parent_st, "active_turn_id", None))
+                or getattr(parent_st, "turn_index", 0) > 0
+            )
+        )
         run._result_consumed_by_parent = False
         self._notify(run)
 
-        run._task = asyncio.create_task(
+        task = asyncio.create_task(
             self._execute_turn_on_child(
                 child_st,
                 run,
@@ -1033,6 +1045,8 @@ class SubagentManager:
                 temperature=eff_temperature,
             )
         )
+        run._task = task
+        child_st.active_task = task
         await asyncio.sleep(0)
 
         if not background:
@@ -1061,7 +1075,11 @@ class SubagentManager:
             handle = (run.name or _slugify_handle(run.role or run.profile)).lower()
             if handle == sender:
                 continue
-            if run.status == "running":
+            if run.status in ("running", "cancelled"):
+                continue
+            if run.workspace_mode == "worktree" and (
+                not run.worktree_path or not Path(run.worktree_path).exists()
+            ):
                 continue
             if wake_all or handle in mentions:
                 targets.append(run)
@@ -1355,8 +1373,43 @@ class SubagentManager:
             run.status = "failed"
             run.error = f"{type(exc).__name__}: {exc}"
         finally:
-            child_st.active_turn_id = None
+            if child_st.active_turn_id == turn_id:
+                child_st.active_turn_id = None
+            cur_task = asyncio.current_task()
+            if getattr(child_st, "active_task", None) is cur_task:
+                child_st.active_task = None
+            if run._task is cur_task:
+                run._task = None
             run.current_tool = None
+            if final_status != "completed":
+                if store is not None and hasattr(store, "cancel_pending_approvals_for_turn"):
+                    try:
+                        store.cancel_pending_approvals_for_turn(
+                            child_tid,
+                            turn_id,
+                            client_id=(
+                                "subagent_timeout" if run.timed_out else f"subagent_{final_status}"
+                            ),
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                pending_decisions = getattr(child_st, "pending_decisions", None)
+                if isinstance(pending_decisions, dict):
+                    for fut in list(pending_decisions.values()):
+                        if not fut.done():
+                            fut.cancel()
+                    pending_decisions.clear()
+                for fut_attr in ("pending_plan_futures", "pending_question_futures"):
+                    futs = getattr(child_st, fut_attr, None)
+                    if isinstance(futs, dict):
+                        for fut in list(futs.values()):
+                            if not fut.done():
+                                fut.cancel()
+                        futs.clear()
+                if hasattr(child_st, "pending_plan_approval"):
+                    child_st.pending_plan_approval = None
+                if hasattr(child_st, "pending_question"):
+                    child_st.pending_question = None
             head = store.head_seq(child_tid) if store is not None else 0
             if store is not None and hasattr(store, "finish_turn"):
                 try:
@@ -1388,8 +1441,17 @@ class SubagentManager:
                 )
             if hasattr(self.kernel, "_emit_global"):
                 self.kernel._emit_global("thread.updated", {"thread_id": child_tid})
-            if getattr(child_st, "sandbox", None) is not None:
-                await child_st.sandbox.cleanup()
+            sandbox = getattr(child_st, "sandbox", None)
+            if sandbox is not None:
+                await sandbox.cleanup()
+            if final_status != "completed":
+                sandbox_session = getattr(child_st, "sandbox_session", None)
+                if sandbox_session is not None and sandbox_session is not sandbox:
+                    await sandbox_session.cleanup()
+                task_mgr = getattr(self.kernel, "task_manager", None)
+                if task_mgr is not None and hasattr(task_mgr, "cleanup_thread"):
+                    await task_mgr.cleanup_thread(child_tid, include_daemons=False)
+                await self.cleanup_thread(child_tid)
             self._refresh_pending_approvals_locked(child_tid, run)
             run.ended_at = time.time()
             run.ended_mono = time.monotonic()

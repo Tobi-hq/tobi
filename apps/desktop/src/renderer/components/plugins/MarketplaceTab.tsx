@@ -131,7 +131,9 @@ function MarketplacePluginCard({
 
       <div className="flex items-center justify-between border-t border-hairline pt-gutter-xs">
         <div className="flex items-center gap-gutter-xs text-on-surface-variant">
-          <span className="font-code text-code-sm">{plugin.source_alias ?? 'marketplace'}</span>
+          <span className="font-code text-code-sm">
+            {plugin.source_alias ?? plugin.source ?? 'marketplace'}
+          </span>
           {plugin.license && <span className="font-label text-label-sm">· {plugin.license}</span>}
         </div>
         <div className="flex items-center gap-gutter-xs">
@@ -337,7 +339,7 @@ export function MarketplaceTab({
         >
           {marketPlugins.map((c, idx) => (
             <MarketplacePluginCard
-              key={`${c.source_alias ?? 'src'}:${c.id}`}
+              key={`${c.source_alias ?? c.source ?? 'src'}:${c.id}`}
               plugin={c}
               index={idx}
               installedItem={installedById.get(c.id)}

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import binascii
 import json
+import logging
 import re
 import time
 from pathlib import Path
@@ -31,6 +32,8 @@ from .approval_rules import (
     normalize_approval_policy,
 )
 from .state import ThreadState, _iso_now, _uid
+
+_logger = logging.getLogger(__name__)
 
 _IMAGE_MIME_TO_EXT: dict[str, str] = {
     "image/png": "png",
@@ -159,8 +162,34 @@ def _parse_uploaded_file_attachment(item: dict[str, Any]) -> tuple[str, bytes]:
 class KernelTurnsMixin:
     """Turn lifecycle, attachment resolution, approval gating, checkpoints, and telemetry."""
 
+    def _cancelling_thread_counts(self) -> dict[str, int]:
+        counts = getattr(self, "_cancelling_threads", None)
+        if not isinstance(counts, dict):
+            counts = {}
+            self._cancelling_threads = counts
+        return counts
+
+    def _is_thread_cancelling(self, thread_id: str) -> bool:
+        return self._cancelling_thread_counts().get(thread_id, 0) > 0
+
+    def _enter_thread_cancel(self, thread_id: str) -> None:
+        counts = self._cancelling_thread_counts()
+        counts[thread_id] = counts.get(thread_id, 0) + 1
+
+    def _exit_thread_cancel(self, thread_id: str) -> None:
+        counts = self._cancelling_thread_counts()
+        rem = counts.get(thread_id, 0) - 1
+        if rem <= 0:
+            counts.pop(thread_id, None)
+        else:
+            counts[thread_id] = rem
+
     async def _rpc_turn_start(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
+        if self._is_thread_cancelling(st.thread_id):
+            raise RpcError(
+                TURN_ALREADY_RUNNING, "A turn is currently being cancelled on this thread"
+            )
         if st.active_turn_id is not None:
             raise RpcError(TURN_ALREADY_RUNNING, "A turn is already running on this thread")
         prompt = params.get("prompt", "")
@@ -292,6 +321,12 @@ class KernelTurnsMixin:
         source: str | None = None,
     ) -> dict[str, Any]:
         """Persist turn start, emit ``turn.started``, and launch ``_run_turn``."""
+        if self._is_thread_cancelling(st.thread_id):
+            raise RpcError(
+                TURN_ALREADY_RUNNING, "A turn is currently being cancelled on this thread"
+            )
+        if st.active_turn_id is not None:
+            raise RpcError(TURN_ALREADY_RUNNING, "A turn is already running on this thread")
         resolved_attachments = resolved_attachments or []
         image_blocks = image_blocks or []
         if st.plan_mode:
@@ -332,6 +367,12 @@ class KernelTurnsMixin:
             checkpoint = await st.sandbox_session.checkpoint_create(turn_id)
         else:
             checkpoint = await asyncio.to_thread(self._capture_checkpoint, st, turn_id)
+        if self._is_thread_cancelling(st.thread_id):
+            raise RpcError(
+                TURN_ALREADY_RUNNING, "A turn is currently being cancelled on this thread"
+            )
+        if st.active_turn_id is not None:
+            raise RpcError(TURN_ALREADY_RUNNING, "A turn is already running on this thread")
         st.turn_index += 1
         step = st.turn_index
         self.store.create_turn(
@@ -399,6 +440,7 @@ class KernelTurnsMixin:
         if (
             st is None
             or st.active_turn_id is not None
+            or self._is_thread_cancelling(thread_id)
             or not st.pending_subagent_notices
             or st._subagent_wakeup_scheduled
         ):
@@ -411,7 +453,20 @@ class KernelTurnsMixin:
 
         def _kick() -> None:
             task = loop.create_task(self._drain_subagent_notices(thread_id))
-            task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+
+            def _on_done(t: asyncio.Task[Any]) -> None:
+                if t.cancelled():
+                    return
+                exc = t.exception()
+                if exc is not None:
+                    _logger.warning(
+                        "Unhandled error in subagent wakeup drain for thread %s: %s",
+                        thread_id,
+                        exc,
+                        exc_info=exc,
+                    )
+
+            task.add_done_callback(_on_done)
 
         loop.call_soon(_kick)
 
@@ -420,7 +475,11 @@ class KernelTurnsMixin:
         if st is None:
             return
         st._subagent_wakeup_scheduled = False
-        if st.active_turn_id is not None or not st.pending_subagent_notices:
+        if (
+            st.active_turn_id is not None
+            or self._is_thread_cancelling(thread_id)
+            or not st.pending_subagent_notices
+        ):
             return
         notices = list(st.pending_subagent_notices)
         st.pending_subagent_notices.clear()
@@ -472,60 +531,121 @@ class KernelTurnsMixin:
             "(or launch follow-up subagent work if needed).\n"
             "</subagent_notifications>"
         )
-        await self._launch_turn(
-            st,
-            visible_prompt=visible_prompt,
-            llm_prompt=llm_prompt,
-            source="subagent_wakeup",
-        )
+        try:
+            await self._launch_turn(
+                st,
+                visible_prompt=visible_prompt,
+                llm_prompt=llm_prompt,
+                source="subagent_wakeup",
+            )
+        except asyncio.CancelledError:
+            existing_ids = {
+                n.get("run_id") for n in st.pending_subagent_notices if n.get("run_id") is not None
+            }
+            requeue = [
+                n for n in notices if n.get("run_id") is None or n.get("run_id") not in existing_ids
+            ]
+            st.pending_subagent_notices[:0] = requeue
+            raise
+        except Exception as exc:  # noqa: BLE001
+            existing_ids = {
+                n.get("run_id") for n in st.pending_subagent_notices if n.get("run_id") is not None
+            }
+            requeue = [
+                n for n in notices if n.get("run_id") is None or n.get("run_id") not in existing_ids
+            ]
+            st.pending_subagent_notices[:0] = requeue
+            _logger.warning(
+                "Failed to launch subagent wakeup turn for thread %s; re-queued %d notice(s): %s",
+                thread_id,
+                len(requeue),
+                exc,
+                exc_info=True,
+            )
 
     async def _rpc_turn_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
-        turn_id = params.get("turn_id") or st.active_turn_id
-        if not turn_id:
-            row = self.store.get_thread(st.thread_id)
-            if row:
-                turn_id = row.get("active_turn_id")
-        if st.active_task and not st.active_task.done():
-            st.active_task.cancel()
-            try:
-                await st.active_task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-        await st.sandbox.cleanup()
-        if st.sandbox_session is not None and st.sandbox_session is not st.sandbox:
-            await st.sandbox_session.cleanup()
-        await self.task_manager.cleanup_thread(st.thread_id, include_daemons=False)
-        await self.subagent_manager.cleanup_thread(st.thread_id)
-        for pf in list(st.pending_plan_futures.values()):
-            if not pf.done():
-                pf.cancel()
-        st.pending_plan_futures.clear()
-        st.pending_plan_approval = None
-        for qf in list(st.pending_question_futures.values()):
-            if not qf.done():
-                qf.cancel()
-        st.pending_question_futures.clear()
-        st.pending_question = None
-        st.pending_subagent_notices.clear()
-        st._subagent_wakeup_scheduled = False
-        st.plan_steps = []
-        st.plan_goal = ""
-        if turn_id:
-            self.store.finish_turn(turn_id, "cancelled")
-            if hasattr(self.store, "cancel_pending_approvals_for_turn"):
-                self.store.cancel_pending_approvals_for_turn(
-                    st.thread_id, turn_id, client_id="turn_cancel"
-                )
-        st.active_turn_id = None
-        st.active_task = None
-        seq = self._emit(
-            st.thread_id, "turn.cancelled", {"turn_id": turn_id, "thread_id": st.thread_id}
-        )
-        if st.subagent_run_id and hasattr(self, "subagent_manager"):
-            self.subagent_manager.on_child_turn_finished(st, turn_id or "", status="cancelled")
-        self._emit_global("thread.updated", {"thread_id": st.thread_id})
-        return {"cancelled": True, "turn_id": turn_id, "seq_id": seq}
+        if isinstance(st.active_turn_id, str) and st.active_turn_id.startswith("__"):
+            raise RpcError(
+                TURN_ALREADY_RUNNING,
+                "Cannot cancel while a thread lifecycle operation is in progress",
+            )
+        self._enter_thread_cancel(st.thread_id)
+        try:
+            turn_id = params.get("turn_id") or st.active_turn_id
+            if not turn_id:
+                row = self.store.get_thread(st.thread_id)
+                if row:
+                    turn_id = row.get("active_turn_id")
+            cancelling_task = st.active_task
+            if cancelling_task and not cancelling_task.done():
+                cancelling_task.cancel()
+                try:
+                    await cancelling_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+            sub_run = (
+                self.subagent_manager.get_run(st.subagent_run_id)
+                if st.subagent_run_id and hasattr(self, "subagent_manager")
+                else None
+            )
+            if (
+                sub_run is not None
+                and sub_run._task is not None
+                and not sub_run._task.done()
+                and sub_run._task is not cancelling_task
+            ):
+                sub_run._task.cancel()
+                try:
+                    await sub_run._task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+            await st.sandbox.cleanup()
+            if st.sandbox_session is not None and st.sandbox_session is not st.sandbox:
+                await st.sandbox_session.cleanup()
+            await self.task_manager.cleanup_thread(st.thread_id, include_daemons=False)
+            await self.subagent_manager.cleanup_thread(st.thread_id)
+            for pf in list(st.pending_plan_futures.values()):
+                if not pf.done():
+                    pf.cancel()
+            st.pending_plan_futures.clear()
+            st.pending_plan_approval = None
+            for qf in list(st.pending_question_futures.values()):
+                if not qf.done():
+                    qf.cancel()
+            st.pending_question_futures.clear()
+            st.pending_question = None
+            for df in list(st.pending_decisions.values()):
+                if not df.done():
+                    df.cancel()
+            st.pending_decisions.clear()
+            st.pending_subagent_notices.clear()
+            st._subagent_wakeup_scheduled = False
+            st.plan_steps = []
+            st.plan_goal = ""
+            if turn_id:
+                self.store.finish_turn(turn_id, "cancelled")
+                if hasattr(self.store, "cancel_pending_approvals_for_turn"):
+                    self.store.cancel_pending_approvals_for_turn(
+                        st.thread_id, turn_id, client_id="turn_cancel"
+                    )
+            if turn_id is None or st.active_turn_id == turn_id:
+                st.active_turn_id = None
+            if cancelling_task is None or st.active_task is cancelling_task:
+                st.active_task = None
+            seq = self._emit(
+                st.thread_id, "turn.cancelled", {"turn_id": turn_id, "thread_id": st.thread_id}
+            )
+            if st.subagent_run_id and hasattr(self, "subagent_manager"):
+                run = self.subagent_manager.get_run(st.subagent_run_id)
+                if run is not None and run.status == "running":
+                    self.subagent_manager.on_child_turn_finished(
+                        st, turn_id or "", status="cancelled"
+                    )
+            self._emit_global("thread.updated", {"thread_id": st.thread_id})
+            return {"cancelled": True, "turn_id": turn_id, "seq_id": seq}
+        finally:
+            self._exit_thread_cancel(st.thread_id)
 
     async def _resolve_turn_attachments(
         self, st: ThreadState, raw_attachments: list[Any]
@@ -809,6 +929,8 @@ class KernelTurnsMixin:
         finally:
             if st.active_turn_id == turn_id:
                 st.active_turn_id = None
+            if st.active_task is asyncio.current_task():
+                st.active_task = None
             if st.subagent_run_id and hasattr(self, "subagent_manager"):
                 self.subagent_manager.on_child_turn_finished(
                     st, turn_id, status=turn_final_status, error=turn_final_error
@@ -1301,14 +1423,21 @@ class KernelTurnsMixin:
 
             raise invalid_params(f"invalid decision: {decision}")
 
+        ap = self.store.get_approval(approval_id)
+        if ap is None:
+            from ..errors import invalid_params
+
+            raise invalid_params(f"unknown approval_id: {approval_id}")
+        if ap.get("thread_id") != thread_id:
+            from ..errors import invalid_params
+
+            raise invalid_params(f"approval {approval_id} does not belong to thread {thread_id}")
+
         rule_tokens: list[str] | None = None
         rule_tool = "shell"
         if decision == "allow_prefix":
             from ..errors import invalid_params
 
-            ap = self.store.get_approval(approval_id)
-            if ap is None:
-                raise invalid_params(f"unknown approval_id: {approval_id}")
             rule_tool = str(ap.get("tool_name") or "shell")
             if rule_tool != "shell":
                 raise invalid_params("allow_prefix is only supported for shell commands")
@@ -1560,7 +1689,19 @@ class KernelTurnsMixin:
                 "message": "Plan approved by user. Plan Mode is now OFF; proceed with implementation.",
             }
         if decision == "revise":
+            mode_changed = (not st.plan_mode) or bool(st.goal_mode)
             st.plan_mode = True
+            st.goal_mode = False
+            if mode_changed and st.thread_id in self.threads:
+                self.store.update_thread(st.thread_id, plan_mode=True, goal_mode=False)
+                self._emit(
+                    st.thread_id,
+                    "thread.configured",
+                    {
+                        "thread_id": st.thread_id,
+                        "settings": {"plan_mode": True, "goal_mode": False},
+                    },
+                )
             return {
                 "ok": False,
                 "decision": "revise",

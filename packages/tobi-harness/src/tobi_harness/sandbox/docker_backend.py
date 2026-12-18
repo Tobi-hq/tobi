@@ -171,6 +171,34 @@ def _sanitize_container_name(raw: str) -> str:
     return cleaned[:63]
 
 
+def _redact_docker_argv(argv: list[str], *, cmd_argc: int = 0) -> list[str]:
+    """Return a copy of a ``docker run`` argv with ``-e KEY=VALUE`` values redacted."""
+    split_at = len(argv) - cmd_argc if cmd_argc > 0 else len(argv)
+    prefix = argv[:split_at]
+    tail = argv[split_at:]
+    redacted: list[str] = []
+    redact_next = False
+    for part in prefix:
+        if redact_next:
+            redact_next = False
+            if "=" in part:
+                key, _ = part.split("=", 1)
+                redacted.append(f"{key}=<redacted>")
+            else:
+                redacted.append(part)
+            continue
+        if part in ("-e", "--env"):
+            redacted.append(part)
+            redact_next = True
+        elif part.startswith("--env=") and "=" in part[len("--env=") :]:
+            key, _ = part[len("--env=") :].split("=", 1)
+            redacted.append(f"--env={key}=<redacted>")
+        else:
+            redacted.append(part)
+    redacted.extend(tail)
+    return redacted
+
+
 class DockerSandboxSession(SandboxSessionProto):
     """Container-isolated ``SandboxSession`` backed by ``docker run``.
 
@@ -488,9 +516,13 @@ class DockerSandboxSession(SandboxSessionProto):
                 except Exception:  # noqa: BLE001
                     out_b, err_b = b"", b""
             except asyncio.CancelledError:
-                await self._force_remove_container(container_name, binary=binary)
-                if proc is not None and proc.pid:
-                    kill_process_tree(proc.pid)
+                try:
+                    await asyncio.shield(
+                        self._force_remove_container(container_name, binary=binary)
+                    )
+                finally:
+                    if proc is not None and proc.pid:
+                        kill_process_tree(proc.pid)
                 raise
         finally:
             self._active_execs.pop(eid, None)
@@ -499,6 +531,7 @@ class DockerSandboxSession(SandboxSessionProto):
         duration = time.monotonic() - start
         stdout = (out_b or b"").decode("utf-8", errors="replace")
         stderr = (err_b or b"").decode("utf-8", errors="replace")
+        cmd_argc = 3 if isinstance(command, str) else len(command)
         res: dict[str, Any] = {
             "exit_code": proc.returncode
             if (proc is not None and proc.returncode is not None)
@@ -509,7 +542,7 @@ class DockerSandboxSession(SandboxSessionProto):
             "duration_s": duration,
             "policy": self.policy,
             "blocked": False,
-            "argv": argv,
+            "argv": _redact_docker_argv(argv, cmd_argc=cmd_argc),
             "container_name": container_name,
         }
         if stream and on_chunk is not None:

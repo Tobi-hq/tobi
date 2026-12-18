@@ -7,6 +7,7 @@
  */
 import { Suspense, lazy, useCallback, useMemo } from 'react';
 import { isLocalRestartableTransport } from '../../rpc/client';
+import type { PendingApproval } from '../../rpc/protocol';
 import { APP_VERSION } from '../appVersion';
 import { CollapsedRailBar, LeftRail } from './LeftRail';
 import { TobiLogoMark, useDelayedFlag } from './ui';
@@ -18,6 +19,32 @@ import { useAppController } from './app/useAppController';
 const LazyUndoTurnModal = lazy(() =>
   import('./stream/UndoTurnModal').then((m) => ({ default: m.UndoTurnModal })),
 );
+
+/**
+ * Combine primary and secondary split-pane pending approvals into a single
+ * deduplicated list, prioritizing the focused pane's approvals first.
+ */
+export function computeEffectivePending(
+  primaryPending: PendingApproval[],
+  secondaryPending: PendingApproval | null,
+  focusedPane: 'primary' | 'secondary',
+): PendingApproval[] {
+  if (!secondaryPending) return primaryPending;
+  if (primaryPending.length === 0) return [secondaryPending];
+  const seen = new Set<string>();
+  const ordered =
+    focusedPane === 'secondary'
+      ? [secondaryPending, ...primaryPending]
+      : [...primaryPending, secondaryPending];
+  const merged: PendingApproval[] = [];
+  for (const ap of ordered) {
+    if (!seen.has(ap.approval_id)) {
+      seen.add(ap.approval_id);
+      merged.push(ap);
+    }
+  }
+  return merged;
+}
 
 /** Root React application component for Tobi Desktop. */
 export function App() {
@@ -44,6 +71,15 @@ export function App() {
   const openThreadIds = useMemo(
     () => [s.thread?.thread_id, split.secondaryPane?.threadId].filter((id): id is string => Boolean(id)),
     [s.thread?.thread_id, split.secondaryPane?.threadId],
+  );
+  const effectivePending = useMemo(
+    () =>
+      computeEffectivePending(
+        s.pending,
+        split.secondaryPendingApproval,
+        split.focusedPane,
+      ),
+    [s.pending, split.secondaryPendingApproval, split.focusedPane],
   );
   const handleDismissComposerError = useCallback(() => s.setComposerError(null), [s.setComposerError]);
   const handleRequestUndo = useCallback((turnId: string) => void actions.requestUndo(turnId), [actions.requestUndo]);
@@ -170,7 +206,6 @@ export function App() {
 
   const canGoBack = s.navHistory.index > 0;
   const canGoForward = s.navHistory.index < s.navHistory.items.length - 1;
-  const effectivePending = s.pending ?? split.secondaryPendingApproval;
   const primaryActiveThreadId =
     s.thread?.subagent_meta && s.thread.parent_thread_id
       ? s.thread.parent_thread_id
@@ -413,7 +448,7 @@ export function App() {
         thread={
           split.focusedPane === 'secondary' && split.secondaryThread
             ? split.secondaryThread
-            : s.thread
+            : (s.thread ?? (effectivePending.length > 0 ? split.secondaryThread : null))
         }
         activity={derived.activity}
         pending={effectivePending}

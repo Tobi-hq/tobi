@@ -487,7 +487,14 @@ class PluginMethodsMixin:
         await self._ensure_stable_plugins_loaded()
         tid = params.get("thread_id")
         ws = self._require_thread(str(tid)).workspace_root if tid else self.default_workspace
-        raw = await self.plugin_host.render_ui(plugin_id, view_id, thread_id=tid, workspace_root=ws)
+        render_params = params.get("params") if isinstance(params.get("params"), dict) else {}
+        raw = await self.plugin_host.render_ui(
+            plugin_id,
+            view_id,
+            thread_id=tid,
+            workspace_root=ws,
+            params=render_params,
+        )
         if isinstance(raw, dict) and isinstance(raw.get("tree"), dict):
             return {
                 "plugin_id": plugin_id,
@@ -559,7 +566,7 @@ class PluginMethodsMixin:
         minted = self.plugin_ui_tokens.mint(plugin_id, view_id, thread_id=params.get("thread_id"))
         pub, short_name = plugin_id.split("/", 1)
         entry_html = slot_spec.entry_html or "index.html"
-        url = f"/plugin-ui/{pub}/{short_name}/{view_id}/{entry_html}?token={minted['token']}"
+        url = f"/plugin-ui/{minted['token']}/{pub}/{short_name}/{view_id}/{entry_html}"
         return {
             **minted,
             "url": url,
@@ -568,6 +575,7 @@ class PluginMethodsMixin:
             "title": slot_spec.title or slot_spec.id,
             "default_pinned": bool(getattr(slot_spec, "default_pinned", False)),
             "settings_group": getattr(slot_spec, "settings_group", "plugins"),
+            "permissions": manifest.permissions.model_dump() if manifest else {},
         }
 
     # ------------------------------------------------------------------
@@ -589,7 +597,12 @@ class PluginMethodsMixin:
         if not theme_id:
             raise invalid_params("theme_id is required")
         self._sync_themes()
-        return self.theme_registry.get_theme(theme_id)
+        theme = self.theme_registry.get_theme(theme_id)
+        return {
+            **theme,
+            "theme": theme,
+            "overrides": self.theme_registry.get_overrides(),
+        }
 
     async def _rpc_theme_override(self, params: dict[str, Any]) -> dict[str, Any]:
         if params.get("clear"):

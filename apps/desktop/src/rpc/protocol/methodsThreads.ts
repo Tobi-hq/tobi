@@ -147,8 +147,20 @@ export interface ThreadRpcMethodMap {
     params: { btw_id: string };
     result: { cancelled: boolean };
   };
-  'context.pin': { params: ContextPinParams; result: { ok: boolean } };
-  'context.fold': { params: ContextFoldParams; result: { ok: boolean; seq_id?: number } };
+  'context.pin': { params: ContextPinParams; result: { pinned: boolean; count: number; seq_id: number } };
+  'context.fold': {
+    params: ContextFoldParams;
+    result: {
+      action: string;
+      reason: string;
+      segments: string[];
+      horizon_step: number;
+      before_tokens: number;
+      after_tokens: number;
+      saved_tokens: number;
+      telemetry: Record<string, unknown>;
+    };
+  };
   'trace.export': { params: TraceExportParams; result: TraceExportResult };
   'approval.resolve': { params: ApprovalResolveParams; result: ApprovalResolveResult };
   'approval.rules.list': {

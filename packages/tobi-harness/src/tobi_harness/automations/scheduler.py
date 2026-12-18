@@ -211,6 +211,7 @@ class AutomationSchedulerMixin:
                     {
                         "run_id": run_id,
                         "automation_id": defn.id,
+                        "automation_name": defn.name,
                         "thread_id": None,
                         "status": "failed",
                         "needs_review": False,
@@ -244,6 +245,7 @@ class AutomationSchedulerMixin:
                             {
                                 "run_id": run_id,
                                 "automation_id": defn.id,
+                                "automation_name": defn.name,
                                 "thread_id": None,
                                 "status": "failed",
                                 "needs_review": False,
@@ -433,6 +435,7 @@ class AutomationSchedulerMixin:
             {
                 "run_id": run_id,
                 "automation_id": defn.id,
+                "automation_name": defn.name,
                 "thread_id": thread_id,
                 "status": final_status,
                 "needs_review": final_status == "needs_review",

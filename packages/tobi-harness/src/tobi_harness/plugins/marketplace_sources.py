@@ -796,6 +796,7 @@ class MarketplaceSourcesMixin:
                     "icon": self._resolve_marketplace_icon(alias, p, sources_by_alias.get(alias)),
                     "latest": p.get("latest"),
                     "source": alias,
+                    "source_alias": alias,
                     "installed_version": installed.get("version") if installed else None,
                     "enabled": bool(installed.get("enabled")) if installed else False,
                 }
@@ -866,5 +867,6 @@ class MarketplaceSourcesMixin:
             "settings": vmeta.get("settings") or {},
             "secrets": vmeta.get("secrets") or {},
             "source": alias,
+            "source_alias": alias,
             "installed_version": installed.get("version") if installed else None,
         }

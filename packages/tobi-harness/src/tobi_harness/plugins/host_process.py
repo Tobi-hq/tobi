@@ -71,15 +71,43 @@ class PluginLoadSpec:
         )
 
 
+def _load_kernel32() -> Any:
+    """Load kernel32 with explicit 64-bit-safe HANDLE argtypes/restype."""
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+
+    k32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    k32.SetInformationJobObject.restype = wintypes.BOOL
+
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+
+    k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k32.AssignProcessToJobObject.restype = wintypes.BOOL
+
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    return k32
+
+
 class _WindowsJobObject:
     """Best-effort Windows Job Object ensuring child process tree teardown."""
 
     def __init__(self) -> None:
         self._handle: int | None = None
+        self._k32: Any = None
         if sys.platform != "win32":
             return
         try:
-            k32 = ctypes.windll.kernel32
+            k32 = _load_kernel32()
             job = k32.CreateJobObjectW(None, None)
             if not job:
                 return
@@ -128,15 +156,17 @@ class _WindowsJobObject:
             if not ok:
                 k32.CloseHandle(job)
                 return
+            self._k32 = k32
             self._handle = int(job)
         except Exception:  # noqa: BLE001
             self._handle = None
+            self._k32 = None
 
     def assign_pid(self, pid: int) -> bool:
         if sys.platform != "win32" or not self._handle or pid <= 0:
             return False
         try:
-            k32 = ctypes.windll.kernel32
+            k32 = self._k32 or _load_kernel32()
             proc_handle = k32.OpenProcess(0x1F0FFF, False, int(pid))
             if not proc_handle:
                 return False
@@ -151,11 +181,13 @@ class _WindowsJobObject:
         if sys.platform != "win32" or not self._handle:
             return
         try:
-            ctypes.windll.kernel32.CloseHandle(self._handle)
+            k32 = self._k32 or _load_kernel32()
+            k32.CloseHandle(self._handle)
         except Exception:  # noqa: BLE001
             pass
         finally:
             self._handle = None
+            self._k32 = None
 
 
 def _discover_repo_sdk_src() -> Path | None:

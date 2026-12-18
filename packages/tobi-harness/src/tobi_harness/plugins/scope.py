@@ -158,6 +158,10 @@ async def apply_plugin(plugin_module: Any, scope: PluginScope) -> None:
     apply = getattr(plugin_module, "apply", None)
     if apply is None:
         raise TypeError(f"Plugin {scope.plugin_name!r} has no async apply(ctx) entrypoint")
-    result = apply(ctx)
-    if inspect.isawaitable(result):
-        await result
+    try:
+        result = apply(ctx)
+        if inspect.isawaitable(result):
+            await result
+    except BaseException:
+        await scope.aclose()
+        raise

@@ -127,11 +127,18 @@ def _sanitize_assistant_blocks(raw_blocks: list[Any]) -> list[dict[str, Any]]:
     return blocks
 
 
-def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _to_anthropic_messages_with_horizon(
+    messages: list[dict[str, Any]],
+    horizon_idx: int | None = None,
+) -> tuple[list[dict[str, Any]], int | None]:
     out: list[dict[str, Any]] = []
-    for m in messages:
+    mapped_horizon: int | None = None
+    valid_horizon = horizon_idx is not None and 0 <= horizon_idx < len(messages)
+    for orig_idx, m in enumerate(messages):
         role = m.get("role", "user")
         if role == "system":
+            if valid_horizon and orig_idx <= horizon_idx and out:
+                mapped_horizon = len(out) - 1
             continue
         if role == "tool":
             block = {
@@ -140,6 +147,8 @@ def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any
                 "content": str(m.get("content") or ""),
             }
             _append_anthropic_message(out, "user", [block])
+            if valid_horizon and orig_idx <= horizon_idx and out:
+                mapped_horizon = len(out) - 1
             continue
         if role == "assistant":
             blocks: list[dict[str, Any]] = []
@@ -165,13 +174,25 @@ def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any
                     )
             if blocks:
                 _append_anthropic_message(out, "assistant", blocks)
+            if valid_horizon and orig_idx <= horizon_idx and out:
+                mapped_horizon = len(out) - 1
             continue
         content = m.get("content")
         if isinstance(content, list):
             _append_anthropic_message(out, "user", _normalize_anthropic_blocks(content))
         else:
             _append_anthropic_message(out, "user", str(content or ""))
+        if valid_horizon and orig_idx <= horizon_idx and out:
+            mapped_horizon = len(out) - 1
+    return out, mapped_horizon
+
+
+def _to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out, _ = _to_anthropic_messages_with_horizon(messages)
     return out
+
+
+_NON_CACHEABLE_BLOCK_TYPES = frozenset({"thinking", "redacted_thinking"})
 
 
 def _apply_breakpoints(payload: dict[str, Any], *, horizon_idx: int | None = None) -> None:
@@ -202,8 +223,19 @@ def _apply_breakpoints(payload: dict[str, Any], *, horizon_idx: int | None = Non
             m["content"] = [{"type": "text", "text": c, "cache_control": _EPHEMERAL}]
             used += 1
         elif isinstance(c, list) and c:
-            m["content"] = [*c[:-1], {**c[-1], "cache_control": _EPHEMERAL}]
-            used += 1
+            target_blk_idx: int | None = None
+            for b_idx in range(len(c) - 1, -1, -1):
+                blk = c[b_idx]
+                if isinstance(blk, dict) and blk.get("type") not in _NON_CACHEABLE_BLOCK_TYPES:
+                    target_blk_idx = b_idx
+                    break
+            if target_blk_idx is not None:
+                m["content"] = [
+                    *c[:target_blk_idx],
+                    {**c[target_blk_idx], "cache_control": _EPHEMERAL},
+                    *c[target_blk_idx + 1 :],
+                ]
+                used += 1
 
 
 _ANTHROPIC_THINKING_BUDGETS: dict[str, int] = {
@@ -220,7 +252,9 @@ def build_anthropic_payload(
     thinking_budgets: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     model = req.model.split("/", 1)[-1] if req.model.startswith("anthropic/") else req.model
-    msgs = _to_anthropic_messages(req.messages)
+    msgs, mapped_horizon_idx = _to_anthropic_messages_with_horizon(
+        req.messages, horizon_idx=req.horizon_msg_idx
+    )
     if req.prefill_text:
         _append_anthropic_message(msgs, "assistant", req.prefill_text)
     max_toks = int(req.max_tokens)
@@ -246,7 +280,7 @@ def build_anthropic_payload(
         payload["max_tokens"] = max(max_toks, effort_budget + 4096)
     elif req.temperature is not None:
         payload["temperature"] = float(req.temperature)
-    _apply_breakpoints(payload, horizon_idx=req.horizon_msg_idx)
+    _apply_breakpoints(payload, horizon_idx=mapped_horizon_idx)
     return payload
 
 

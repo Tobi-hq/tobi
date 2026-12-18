@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import time
@@ -55,7 +56,6 @@ class KernelThreadContinuationMixin:
                     for dropped in order[pos:]:
                         buckets.pop(dropped, None)
                     del order[pos:]
-                    max_step = max((buckets[t]["step"] for t in order), default=0)
                 continue
             if ev_name == "turn.started":
                 tid = str(payload.get("turn_id") or "")
@@ -292,6 +292,7 @@ class KernelThreadContinuationMixin:
             "thread.reloaded",
             "thread.renamed",
             "thread.configured",
+            "thread.rolled_back",
         }
         copied_events: list[dict[str, Any]] = []
         for ev in parent_events:
@@ -459,7 +460,7 @@ class KernelThreadContinuationMixin:
             target_workspace = wt["path"]
 
         all_turns = self.store.list_turns(parent_id)
-        finished_turns = [t for t in all_turns if t.get("status") != "running"]
+        finished_turns = [t for t in all_turns if t.get("status") not in ("running", "rolled_back")]
         turns = list(finished_turns)
         is_partial = False
         if from_turn:
@@ -613,183 +614,238 @@ class KernelThreadContinuationMixin:
             "copied_turns": len(turns),
         }
 
+    def _get_thread_reload_lock(self) -> asyncio.Lock:
+        lock = getattr(self, "_thread_reload_lock", None)
+        if not isinstance(lock, asyncio.Lock):
+            lock = asyncio.Lock()
+            self._thread_reload_lock = lock
+        return lock
+
     async def _rpc_thread_reload(self, params: dict[str, Any]) -> dict[str, Any]:
         """Reload runtime plugins/static prefix into a seamless continuation thread."""
         parent_id = params["thread_id"]
-        parent = self._require_thread(parent_id)
-        if parent.active_turn_id is not None:
-            raise RpcError(
-                TURN_ALREADY_RUNNING,
-                "Cannot reload thread while a Turn is actively running",
-            )
-
         reload_plugins = bool(params.get("reload_plugins", True))
         reload_static_prefix = bool(params.get("reload_static_prefix", True))
         archive_parent = bool(params.get("archive_parent", True))
 
-        if reload_plugins:
-            await self.plugin_manager.reload_all()
-            self.plugin_scopes = list(self.plugin_manager.scopes)
-            await self._sync_stable_plugins(force_reload=True)
-
-        new_id = _uid("thr")
-        target_workspace = parent.workspace_root
-        all_turns = self.store.list_turns(parent_id)
-        turns = [t for t in all_turns if t.get("status") != "running"]
-        explicit_title = str(params.get("title") or "").strip()
-        reload_title = explicit_title or self._derive_thread_title(parent, all_turns)
-
-        sandbox_session = parent.sandbox_session
-        if reload_plugins and parent.sandbox_backend != "local-os" and sandbox_session is not None:
-            try:
-                await sandbox_session.status()
-            except Exception:  # noqa: BLE001
-                sandbox_session = await self.sandbox_registry.create_session(
-                    parent.sandbox_backend,
-                    new_id,
-                    target_workspace,
-                    policy=parent.sandbox_policy,
+        async with self._get_thread_reload_lock():
+            parent = self._require_thread(parent_id)
+            is_cancelling = getattr(self, "_is_thread_cancelling", None)
+            if parent.active_turn_id is not None or (
+                callable(is_cancelling) and is_cancelling(parent_id)
+            ):
+                raise RpcError(
+                    TURN_ALREADY_RUNNING,
+                    "Cannot reload thread while a Turn is actively running or cancelling",
                 )
-        elif sandbox_session is None:
-            sandbox_session = await self.sandbox_registry.create_session(
-                parent.sandbox_backend,
-                new_id,
-                target_workspace,
-                policy=parent.sandbox_policy,
-            )
 
-        from .threads import _load_workspace_config, _resolve_shell_pref, _resolve_tools_kwargs
+            if reload_plugins:
+                busy_threads = [
+                    t.thread_id
+                    for t in self.threads.values()
+                    if t.active_turn_id is not None
+                    or (callable(is_cancelling) and is_cancelling(t.thread_id))
+                ]
+                if busy_threads:
+                    raise RpcError(
+                        TURN_ALREADY_RUNNING,
+                        "Cannot reload plugins while another thread has an active Turn running or cancelling",
+                        {"active_threads": busy_threads},
+                    )
 
-        toml_cfg = _load_workspace_config(target_workspace)
-        shell_pref = _resolve_shell_pref(toml_cfg)
-        tools_kwargs = _resolve_tools_kwargs(toml_cfg)
-        reload_launcher = SandboxLauncher(
-            workspace_root=target_workspace,
-            policy=parent.sandbox_policy,
-            user_shell_pref=shell_pref,
-        )
-        reg_sandbox = (
-            sandbox_session
-            if getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
-            else reload_launcher
-        )
-        registry = ToolRegistry(
-            target_workspace,
-            archive_store=self.archive,
-            sandbox=reg_sandbox,
-            additional_roots=list(parent.additional_roots),
-            readonly_roots=list(parent.readonly_roots),
-            task_manager=self.task_manager,
-            subagent_manager=self.subagent_manager,
-            thread_id=new_id,
-            session_store=self.store,
-            marketplace=self.marketplace,
-            plan_handler=self,
-            intelligent_ui_mode=getattr(parent.registry, "intelligent_ui_mode", "auto"),
-            **tools_kwargs,
-        )
-        registry.hook.registry = self.hook_registry
-        reload_specs = (
-            list(self.extra_tools)
-            if parent.bare
-            else [
-                *self.extra_tools,
-                *self._collect_plugin_tool_specs(),
-                *self._collect_stable_plugin_tool_specs(
-                    thread_id=new_id, workspace_root=target_workspace
-                ),
-            ]
-        )
-        deferred_catalog = self._populate_registry_with_lazy_tools(
-            registry,
-            reload_specs,
-            workspace_root=target_workspace,
-            bare=parent.bare,
-            write_schemas=not parent.bare,
-        )
-        if reload_static_prefix:
-            new_static_prefix = self._build_static_prefix(
-                target_workspace,
-                bare=parent.bare,
-                append=parent.append_system_prompt,
-                sandbox_policy=parent.sandbox_policy,
-                approval_policy=parent.approval_policy,
-                profile_name=parent.profile_name,
-                model=parent.model,
-                provider=parent.provider,
-                reasoning_effort=parent.reasoning_effort,
-                additional_roots=list(parent.additional_roots),
-                deferred_tools_section=deferred_catalog,
-            )
-        else:
-            new_static_prefix = parent.static_prefix
-        static_prefix_changed = new_static_prefix != parent.static_prefix
-        self._apply_proxied_core_tools(registry, sandbox_session)
-        new_digest = registry.freeze()
-        toolset_changed = new_digest != parent.frozen_toolset_digest
+            reload_sentinel = f"__reload__:{parent_id}"
+            guarded_threads: list[ThreadState] = [parent]
+            parent.active_turn_id = reload_sentinel
+            if reload_plugins:
+                for other in self.threads.values():
+                    if other is not parent and other.active_turn_id is None:
+                        other.active_turn_id = reload_sentinel
+                        guarded_threads.append(other)
 
-        new_state, horizon = self._clone_continuation_history(
-            parent=parent,
-            new_id=new_id,
-            target_workspace=target_workspace,
-            title=reload_title,
-            digest=new_digest,
-            static_prefix=new_static_prefix,
-            registry=registry,
-            sandbox_launcher=reload_launcher,
-            sandbox_session=sandbox_session,
-            turns=turns,
-            is_partial=False,
-        )
-        # Preserve cost/TTL state on the continuation thread for honest KV tracking.
-        new_state.last_usage = parent.last_usage
-        new_state.last_turn_cost_usd = parent.last_turn_cost_usd
-        for attr in ("last_llm_call_ts", "session_cost_usd", "cache_saved_usd"):
-            if hasattr(parent.cost_model, attr) and hasattr(new_state.cost_model, attr):
-                setattr(new_state.cost_model, attr, getattr(parent.cost_model, attr))
+            try:
+                if reload_plugins:
+                    try:
+                        await self.plugin_manager.reload_all()
+                        self.plugin_scopes = list(self.plugin_manager.scopes)
+                        await self._sync_stable_plugins(force_reload=True)
+                    finally:
+                        # Release sibling thread guards once global plugin reload finishes;
+                        # keep parent guarded until new_state takes ownership of sandbox_session.
+                        for other in guarded_threads[1:]:
+                            if other.active_turn_id == reload_sentinel:
+                                other.active_turn_id = None
+                        guarded_threads = [parent]
 
-        ttl_expired = parent.cost_model.ttl_expired(time.time())
-        kv_penalty_free = ttl_expired or (not toolset_changed and not static_prefix_changed)
+                new_id = _uid("thr")
+                target_workspace = parent.workspace_root
+                all_turns = self.store.list_turns(parent_id)
+                turns = [t for t in all_turns if t.get("status") not in ("running", "rolled_back")]
+                explicit_title = str(params.get("title") or "").strip()
+                reload_title = explicit_title or self._derive_thread_title(parent, all_turns)
 
-        archived_parent_id = parent_id if archive_parent else None
-        self._emit(
-            new_id,
-            "thread.reloaded",
-            {
-                "thread_id": new_id,
-                "parent_thread_id": parent_id,
-                "archived_parent_thread_id": archived_parent_id,
-                "horizon_step": horizon,
-                "frozen_toolset_digest": new_digest,
-                "toolset_changed": toolset_changed,
-                "static_prefix_changed": static_prefix_changed,
-                "ttl_expired": ttl_expired,
-                "kv_penalty_free": kv_penalty_free,
-                "sandbox_backend": parent.sandbox_backend,
-                "sandbox_policy": parent.sandbox_policy,
-            },
-        )
-        self._emit_global(
-            "thread.created",
-            {
-                "thread_id": new_id,
-                "workspace_root": target_workspace,
-                "title": reload_title,
-                "model": parent.model,
-                "provider": parent.provider,
-                "parent_thread_id": parent_id,
-            },
-        )
-        return {
-            "thread_id": new_id,
-            "parent_thread_id": parent_id,
-            "archived_parent_thread_id": archived_parent_id,
-            "horizon_step": horizon,
-            "frozen_toolset_digest": new_digest,
-            "toolset_changed": toolset_changed,
-            "static_prefix_changed": static_prefix_changed,
-            "ttl_expired": ttl_expired,
-            "kv_penalty_free": kv_penalty_free,
-            "sandbox_backend": parent.sandbox_backend,
-            "sandbox_policy": parent.sandbox_policy,
-        }
+                sandbox_session = parent.sandbox_session
+                if (
+                    reload_plugins
+                    and parent.sandbox_backend != "local-os"
+                    and sandbox_session is not None
+                ):
+                    try:
+                        await sandbox_session.status()
+                    except Exception:  # noqa: BLE001
+                        sandbox_session = await self.sandbox_registry.create_session(
+                            parent.sandbox_backend,
+                            new_id,
+                            target_workspace,
+                            policy=parent.sandbox_policy,
+                        )
+                elif sandbox_session is None:
+                    sandbox_session = await self.sandbox_registry.create_session(
+                        parent.sandbox_backend,
+                        new_id,
+                        target_workspace,
+                        policy=parent.sandbox_policy,
+                    )
+
+                from .threads import (
+                    _load_workspace_config,
+                    _resolve_shell_pref,
+                    _resolve_tools_kwargs,
+                )
+
+                toml_cfg = _load_workspace_config(target_workspace)
+                shell_pref = _resolve_shell_pref(toml_cfg)
+                tools_kwargs = _resolve_tools_kwargs(toml_cfg)
+                reload_launcher = SandboxLauncher(
+                    workspace_root=target_workspace,
+                    policy=parent.sandbox_policy,
+                    user_shell_pref=shell_pref,
+                )
+                reg_sandbox = (
+                    sandbox_session
+                    if getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
+                    else reload_launcher
+                )
+                registry = ToolRegistry(
+                    target_workspace,
+                    archive_store=self.archive,
+                    sandbox=reg_sandbox,
+                    additional_roots=list(parent.additional_roots),
+                    readonly_roots=list(parent.readonly_roots),
+                    task_manager=self.task_manager,
+                    subagent_manager=self.subagent_manager,
+                    thread_id=new_id,
+                    session_store=self.store,
+                    marketplace=self.marketplace,
+                    plan_handler=self,
+                    intelligent_ui_mode=getattr(parent.registry, "intelligent_ui_mode", "auto"),
+                    **tools_kwargs,
+                )
+                registry.hook.registry = self.hook_registry
+                reload_specs = (
+                    list(self.extra_tools)
+                    if parent.bare
+                    else [
+                        *self.extra_tools,
+                        *self._collect_plugin_tool_specs(),
+                        *self._collect_stable_plugin_tool_specs(
+                            thread_id=new_id, workspace_root=target_workspace
+                        ),
+                    ]
+                )
+                deferred_catalog = self._populate_registry_with_lazy_tools(
+                    registry,
+                    reload_specs,
+                    workspace_root=target_workspace,
+                    bare=parent.bare,
+                    write_schemas=not parent.bare,
+                )
+                if reload_static_prefix:
+                    new_static_prefix = self._build_static_prefix(
+                        target_workspace,
+                        bare=parent.bare,
+                        append=parent.append_system_prompt,
+                        sandbox_policy=parent.sandbox_policy,
+                        approval_policy=parent.approval_policy,
+                        profile_name=parent.profile_name,
+                        model=parent.model,
+                        provider=parent.provider,
+                        reasoning_effort=parent.reasoning_effort,
+                        additional_roots=list(parent.additional_roots),
+                        deferred_tools_section=deferred_catalog,
+                    )
+                else:
+                    new_static_prefix = parent.static_prefix
+                static_prefix_changed = new_static_prefix != parent.static_prefix
+                self._apply_proxied_core_tools(registry, sandbox_session)
+                new_digest = registry.freeze()
+                toolset_changed = new_digest != parent.frozen_toolset_digest
+
+                new_state, horizon = self._clone_continuation_history(
+                    parent=parent,
+                    new_id=new_id,
+                    target_workspace=target_workspace,
+                    title=reload_title,
+                    digest=new_digest,
+                    static_prefix=new_static_prefix,
+                    registry=registry,
+                    sandbox_launcher=reload_launcher,
+                    sandbox_session=sandbox_session,
+                    turns=turns,
+                    is_partial=False,
+                )
+                # Preserve cost/TTL state on the continuation thread for honest KV tracking.
+                new_state.last_usage = parent.last_usage
+                new_state.last_turn_cost_usd = parent.last_turn_cost_usd
+                for attr in ("last_llm_call_ts", "session_cost_usd", "cache_saved_usd"):
+                    if hasattr(parent.cost_model, attr) and hasattr(new_state.cost_model, attr):
+                        setattr(new_state.cost_model, attr, getattr(parent.cost_model, attr))
+
+                ttl_expired = parent.cost_model.ttl_expired(time.time())
+                kv_penalty_free = ttl_expired or (not toolset_changed and not static_prefix_changed)
+
+                archived_parent_id = parent_id if archive_parent else None
+                self._emit(
+                    new_id,
+                    "thread.reloaded",
+                    {
+                        "thread_id": new_id,
+                        "parent_thread_id": parent_id,
+                        "archived_parent_thread_id": archived_parent_id,
+                        "horizon_step": horizon,
+                        "frozen_toolset_digest": new_digest,
+                        "toolset_changed": toolset_changed,
+                        "static_prefix_changed": static_prefix_changed,
+                        "ttl_expired": ttl_expired,
+                        "kv_penalty_free": kv_penalty_free,
+                        "sandbox_backend": parent.sandbox_backend,
+                        "sandbox_policy": parent.sandbox_policy,
+                    },
+                )
+                self._emit_global(
+                    "thread.created",
+                    {
+                        "thread_id": new_id,
+                        "workspace_root": target_workspace,
+                        "title": reload_title,
+                        "model": parent.model,
+                        "provider": parent.provider,
+                        "parent_thread_id": parent_id,
+                    },
+                )
+                return {
+                    "thread_id": new_id,
+                    "parent_thread_id": parent_id,
+                    "archived_parent_thread_id": archived_parent_id,
+                    "horizon_step": horizon,
+                    "frozen_toolset_digest": new_digest,
+                    "toolset_changed": toolset_changed,
+                    "static_prefix_changed": static_prefix_changed,
+                    "ttl_expired": ttl_expired,
+                    "kv_penalty_free": kv_penalty_free,
+                    "sandbox_backend": parent.sandbox_backend,
+                    "sandbox_policy": parent.sandbox_policy,
+                }
+            finally:
+                for guarded in guarded_threads:
+                    if guarded.active_turn_id == reload_sentinel:
+                        guarded.active_turn_id = None

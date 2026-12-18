@@ -723,7 +723,14 @@ class KernelPrefixPluginsMixin:
                 json.dumps({"error": f"webview slot not found: {view_id}"}).encode("utf-8"),
             )
 
-        assets_dir = (plugin_dir / slot_spec.assets_dir).resolve()
+        resolved_plugin_dir = plugin_dir.resolve()
+        assets_dir = (resolved_plugin_dir / slot_spec.assets_dir).resolve()
+        if not assets_dir.is_relative_to(resolved_plugin_dir):
+            return (
+                403,
+                {"Content-Type": "application/json"},
+                json.dumps({"error": "path traversal blocked"}).encode("utf-8"),
+            )
         if not assets_dir.is_dir():
             return (
                 404,

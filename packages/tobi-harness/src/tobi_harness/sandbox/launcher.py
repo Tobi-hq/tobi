@@ -286,7 +286,7 @@ class SandboxLauncher(SandboxLauncherProto):
                         await asyncio.wait_for(proc.wait(), timeout=2.0)
                     except Exception:  # noqa: BLE001
                         pass
-                except asyncio.CancelledError:
+                except BaseException:
                     self._terminate_proc(proc, job)
                     raise
                 stdout_text = "".join(stdout_parts)
@@ -301,7 +301,7 @@ class SandboxLauncher(SandboxLauncherProto):
                         out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=2.0)
                     except Exception:  # noqa: BLE001
                         out_b, err_b = b"", b""
-                except asyncio.CancelledError:
+                except BaseException:
                     self._terminate_proc(proc, job)
                     raise
                 stdout_text = (out_b or b"").decode("utf-8", errors="replace")

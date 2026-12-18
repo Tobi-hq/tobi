@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -157,14 +159,22 @@ class AutomationWorktreeMixin:
             diff_res = run_sync(["git", "-C", wt_path, "diff", "HEAD"], cwd=wt_path, timeout=60)
             patch = diff_res.stdout or ""
             if patch:
-                # Write patch into .git temp file to pass without shell
-                patch_file = Path(ws) / ".git" / f"tobi-apply-{run_id}.patch"
-                patch_file.write_text(patch, encoding="utf-8")
+                # Write patch into a temp file to pass to git apply without shell
+                # (works even when ws is itself a Git worktree where .git is a file).
+                fd, tmp_patch = tempfile.mkstemp(prefix="tobi-apply-", suffix=".patch")
+                patch_file = Path(tmp_patch)
+                fd_closed = False
                 try:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+                        fd_closed = True
+                        fh.write(patch)
                     proc = run_sync(["git", "-C", ws, "apply", str(patch_file)], cwd=ws, timeout=60)
                     if proc.returncode != 0:
                         raise RpcError(INVALID_PARAMS, f"git apply failed: {proc.stderr[:300]}")
                 finally:
+                    if not fd_closed:
+                        with contextlib.suppress(OSError):
+                            os.close(fd)
                     patch_file.unlink(missing_ok=True)
             untracked = run_sync(
                 ["git", "-C", wt_path, "ls-files", "--others", "--exclude-standard"],

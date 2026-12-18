@@ -776,7 +776,12 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
         if (
             not plugin_id
             or local_method
-            not in (self._plugins.get(plugin_id) and self._plugins[plugin_id].app.rpcs or {})
+            not in (
+                self._plugins.get(plugin_id)
+                and self._plugins[plugin_id].app
+                and self._plugins[plugin_id].app.rpcs
+                or {}
+            )
         ) and local_method in self._rpc_routes:
             plugin_id, local_method = self._rpc_routes[local_method]
         loaded = self._resolve_plugin(plugin_id)
@@ -830,7 +835,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             permissions=dict(loaded.permissions),
             host=loaded.host,
         )
-        raw = await invoke_adapted(reg.render_handler, ctx, {})
+        raw = await invoke_adapted(reg.render_handler, ctx, dict(req.params))
         tree = coerce_ui_tree(raw, view_id=req.view_id)
         return tree.model_dump()
 
@@ -862,7 +867,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             thread_id=req.thread_id,
         )
         if reg.action_handler is None:
-            raw = await invoke_adapted(reg.render_handler, ctx, {})
+            raw = await invoke_adapted(reg.render_handler, ctx, dict(req.params))
             tree = coerce_ui_tree(raw, view_id=req.view_id)
             return {"tree": tree.model_dump(), "effects": []}
         raw = await invoke_adapted(reg.action_handler, ctx, ev)

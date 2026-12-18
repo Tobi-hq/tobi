@@ -67,7 +67,7 @@ from tobi_harness.sandbox.session import (  # noqa: E402
 )
 from tobi_harness.stores.archive_store import ArchiveStore  # noqa: E402
 from tobi_harness.stores.session_store import SessionStore  # noqa: E402
-from tobi_harness.transport.http_ws import PLUGIN_UI_CSP, HttpWsServer  # noqa: E402
+from tobi_harness.transport.http_ws import HttpWsServer, build_plugin_ui_csp  # noqa: E402
 from tobi_plugin_sdk import (  # noqa: E402
     CLOSED_UI_NODE_TYPES,
     PLUGIN_API_VERSION,
@@ -756,9 +756,9 @@ class TestGoldenPluginsViaServerKernel(unittest.IsolatedAsyncioTestCase):
                 "thread_id": tid_be,
             },
         )
-        self.assertIn(
-            "/plugin-ui/tobi-golden/golden-ui-webview/topology-canvas/index.html?token=",
+        self.assertEqual(
             tok["url"],
+            f"/plugin-ui/{tok['token']}/tobi-golden/golden-ui-webview/topology-canvas/index.html",
         )
 
         srv = HttpWsServer(
@@ -771,7 +771,10 @@ class TestGoldenPluginsViaServerKernel(unittest.IsolatedAsyncioTestCase):
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}{tok['url']}", timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
-                self.assertEqual(resp.headers.get("Content-Security-Policy"), PLUGIN_UI_CSP)
+                self.assertEqual(
+                    resp.headers.get("Content-Security-Policy"),
+                    build_plugin_ui_csp(srv.origin),
+                )
                 self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                 self.assertIn(b"Golden Topology WebView", resp.read())
 
@@ -1149,7 +1152,10 @@ class TestPhase2ThemeSlotsAndKitePet(unittest.IsolatedAsyncioTestCase):
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}{tok['url']}", timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
-                self.assertEqual(resp.headers.get("Content-Security-Policy"), PLUGIN_UI_CSP)
+                self.assertEqual(
+                    resp.headers.get("Content-Security-Policy"),
+                    build_plugin_ui_csp(srv.origin),
+                )
                 html = resp.read().decode("utf-8")
                 self.assertIn('src="kite.js"', html)
                 self.assertNotIn("<script>", html.lower())

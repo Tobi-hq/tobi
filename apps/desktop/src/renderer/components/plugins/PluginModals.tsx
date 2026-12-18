@@ -7,6 +7,7 @@ import type { TobiRpcClient } from '../../../rpc/client';
 import type {
   MarketplaceSource,
   PermissionDiff,
+  PermissionDiffBucket,
   PluginInspectResult,
   PluginProviderSpec,
   PluginTier,
@@ -22,6 +23,28 @@ import {
   type PendingInstallTarget,
 } from './pluginsHelpers';
 import { PluginLogo } from './PluginLogo';
+
+/** Normalize backend PermissionDiff bucket (`dict[str, Any]` or legacy `string[]`) to display rows. */
+export function formatPermissionDiffEntries(
+  bucket: PermissionDiffBucket | null | undefined,
+): string[] {
+  if (!bucket) return [];
+  if (Array.isArray(bucket)) {
+    return bucket.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
+  }
+  if (typeof bucket !== 'object') return [];
+  const rows: string[] = [];
+  for (const [key, val] of Object.entries(bucket)) {
+    if (val === true) {
+      rows.push(key);
+    } else if (Array.isArray(val) && val.length > 0) {
+      rows.push(`${key}: ${val.join(', ')}`);
+    } else if (val) {
+      rows.push(`${key}: ${String(val)}`);
+    }
+  }
+  return rows;
+}
 
 // ---------------------------------------------------------------------------
 // Primary Exports
@@ -279,28 +302,33 @@ export function InstallPermissionModal({
       )}
 
       {/* Permission Diff (on upgrades) */}
-      {diff && (diff.added.length > 0 || diff.removed.length > 0) && (
-        <div className="flex flex-col gap-gutter-xs">
-          <span className="font-title text-title-sm text-on-surface">
-            {t('plugins.installModal.permChanges', {
-              prev: diff.previous_version ?? t('plugins.installedBadge'),
-              next: diff.target_version ?? target.version ?? '',
-            })}
-          </span>
-          <ul className="divide-y divide-hairline rounded border border-hairline bg-surface-container-lowest">
-            {diff.added.map((perm) => (
-              <li key={`add-${perm}`} className="flex items-center gap-2 bg-diff-add-bg px-3 py-1 font-code text-code-sm text-diff-add">
-                <span>+ {perm}</span>
-              </li>
-            ))}
-            {diff.removed.map((perm) => (
-              <li key={`rem-${perm}`} className="flex items-center gap-2 bg-diff-del-bg px-3 py-1 font-code text-code-sm text-diff-del">
-                <span>- {perm}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {(() => {
+        const addedPerms = formatPermissionDiffEntries(diff?.added);
+        const removedPerms = formatPermissionDiffEntries(diff?.removed);
+        if (!diff || (addedPerms.length === 0 && removedPerms.length === 0)) return null;
+        return (
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-title text-title-sm text-on-surface">
+              {t('plugins.installModal.permChanges', {
+                prev: diff.previous_version ?? t('plugins.installedBadge'),
+                next: diff.target_version ?? target.version ?? '',
+              })}
+            </span>
+            <ul className="divide-y divide-hairline rounded border border-hairline bg-surface-container-lowest">
+              {addedPerms.map((perm) => (
+                <li key={`add-${perm}`} className="flex items-center gap-2 bg-diff-add-bg px-3 py-1 font-code text-code-sm text-diff-add">
+                  <span>+ {perm}</span>
+                </li>
+              ))}
+              {removedPerms.map((perm) => (
+                <li key={`rem-${perm}`} className="flex items-center gap-2 bg-diff-del-bg px-3 py-1 font-code text-code-sm text-diff-del">
+                  <span>- {perm}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
 
       {/* Registered Model Providers */}
       {declaredProviders.length > 0 && (

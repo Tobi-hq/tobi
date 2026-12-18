@@ -230,7 +230,7 @@ export function usePluginActions({
       try {
         const full = await client.call('marketplace.detail', {
           plugin_id: summary.id,
-          source: summary.source_alias,
+          source: summary.source_alias ?? summary.source,
         });
         setDetailPlugin({ ...full, icon: full.icon ?? summary.icon });
         setDetailInstalled(installedById.get(summary.id) ?? null);
@@ -278,15 +278,16 @@ export function usePluginActions({
 
   const beginInstallFromMarketplace = useCallback(
     async (summary: MarketplacePluginSummary) => {
+      const summarySource = summary.source_alias ?? summary.source;
       try {
         const full = await client.call('marketplace.detail', {
           plugin_id: summary.id,
-          source: summary.source_alias,
+          source: summarySource,
         });
         setInstallTarget({
           mode: 'marketplace',
           plugin_id: summary.id,
-          source: summary.source_alias,
+          source: full.source_alias ?? full.source ?? summarySource,
           version: full.latest ?? summary.latest,
           detail: full,
           summary,
@@ -295,7 +296,7 @@ export function usePluginActions({
         setInstallTarget({
           mode: 'marketplace',
           plugin_id: summary.id,
-          source: summary.source_alias,
+          source: summarySource,
           version: summary.latest,
           summary,
         });

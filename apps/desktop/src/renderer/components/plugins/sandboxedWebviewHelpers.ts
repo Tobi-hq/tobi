@@ -2,20 +2,20 @@
  * sandboxedWebviewHelpers — pure security, theme-token collection, URL
  * scoping, and coarse activity sanitization helpers for `SandboxedWebview`.
  */
-import type { ActivityEvent } from '../../../rpc/protocol';
+import type { ActivityEvent, PluginPermissions } from '../../../rpc/protocol';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const READ_ONLY_CORE_RPC_ALLOWLIST = new Set([
-  'fs.list',
-  'fs.read',
-  'git.status',
-  'git.diff',
-  'context.inspect',
-  'sandbox.session.status',
-]);
+const CORE_RPC_REQUIRED_PERMISSION: Readonly<Record<string, 'fs_read' | 'rpc_read_thread'>> = {
+  'fs.list': 'fs_read',
+  'fs.read': 'fs_read',
+  'git.status': 'fs_read',
+  'git.diff': 'fs_read',
+  'context.inspect': 'rpc_read_thread',
+  'sandbox.session.status': 'rpc_read_thread',
+};
 
 const THEME_TOKEN_NAMES = [
   '--primary',
@@ -59,12 +59,44 @@ export function buildPluginBridgeScopePrefix(pluginId: string): string | null {
   return `ext.${parts[0]}.${parts[1]}.`;
 }
 
-/** Verify whether a webview-originated RPC method is within the plugin's bridge scope. */
-export function isAllowedWebviewRpcMethod(pluginId: string, method: unknown): method is string {
+/** Verify whether a webview-originated RPC method is within the plugin's bridge scope and permissions. */
+export function isAllowedWebviewRpcMethod(
+  pluginId: string,
+  method: unknown,
+  permissions?: PluginPermissions | null,
+): method is string {
   if (typeof method !== 'string' || !method.trim()) return false;
-  if (READ_ONLY_CORE_RPC_ALLOWLIST.has(method)) return true;
+  if (Object.prototype.hasOwnProperty.call(CORE_RPC_REQUIRED_PERMISSION, method)) {
+    const required = CORE_RPC_REQUIRED_PERMISSION[method];
+    return Boolean(permissions && permissions[required] === true);
+  }
   const prefix = buildPluginBridgeScopePrefix(pluginId);
   return Boolean(prefix && method.startsWith(prefix) && method.length > prefix.length);
+}
+
+/**
+ * Bind host-owned thread context onto core workspace/thread RPC calls from a WebView,
+ * stripping untrusted `workspace_root` / `thread_id` supplied by the iframe.
+ */
+export function bindWebviewRpcParams(
+  method: string,
+  params: Record<string, unknown>,
+  threadId: string | null | undefined,
+): { ok: true; params: Record<string, unknown> } | { ok: false; message: string } {
+  if (!Object.prototype.hasOwnProperty.call(CORE_RPC_REQUIRED_PERMISSION, method)) {
+    return { ok: true, params };
+  }
+  if (!threadId || !threadId.trim()) {
+    return {
+      ok: false,
+      message: `Method ${method} requires an active host thread.`,
+    };
+  }
+  const { workspace_root: _ignoredWs, thread_id: _ignoredTid, ...rest } = params;
+  return {
+    ok: true,
+    params: { ...rest, thread_id: threadId },
+  };
 }
 
 /** Read computed CSS design tokens from the host document for iframe theming. */
@@ -107,7 +139,10 @@ export function resolveScopedPluginUrl(
   if (!token) return baseUrl;
   try {
     const u = new URL(baseUrl, 'http://127.0.0.1');
-    if (!u.searchParams.has('token')) {
+    const encodedPrefix = `/plugin-ui/${encodeURIComponent(token)}/`;
+    const rawPrefix = `/plugin-ui/${token}/`;
+    const hasPathToken = u.pathname.startsWith(rawPrefix) || u.pathname.startsWith(encodedPrefix);
+    if (!hasPathToken && !u.searchParams.has('token')) {
       u.searchParams.set('token', token);
     }
     return /^https?:\/\//i.test(baseUrl) ? u.toString() : `${u.pathname}${u.search}${u.hash}`;

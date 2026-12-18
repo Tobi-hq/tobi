@@ -129,7 +129,13 @@ def _resolve_shell_uncached(user_pref: str | None, platform_eff: str) -> ShellSp
     if user_pref and not is_blacklisted(user_pref):
         ex = user_pref if Path(user_pref).exists() else shutil.which(user_pref)
         if ex:
-            kind = "git-bash" if "bash" in Path(ex).name.lower() else "pwsh"
+            name = Path(ex).name.lower()
+            if "bash" in name:
+                kind = "git-bash"
+            elif name.startswith("wsl"):
+                kind = "wsl"
+            else:
+                kind = "pwsh"
             prefix = ["-NoProfile", "-NonInteractive", "-Command"] if kind == "pwsh" else []
             return ShellSpec(kind, ex, prefix)
 

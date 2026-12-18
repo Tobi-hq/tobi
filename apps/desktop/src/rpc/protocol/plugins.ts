@@ -100,9 +100,11 @@ export interface MarketplacePluginSummary {
   homepage?: string;
   repository?: string;
   latest: string;
+  source?: string;
   source_alias?: string;
   installed?: boolean;
   installed_version?: string | null;
+  enabled?: boolean;
   permissions?: PluginPermissions;
   providers?: PluginProviderSpec[];
   icon?: string | null;
@@ -117,10 +119,13 @@ export interface MarketplaceVersionMeta {
   permissions?: PluginPermissions;
 }
 
+export type PermissionDiffBucket = Record<string, boolean | string[]> | string[];
+
 export interface PermissionDiff {
-  added: string[];
-  removed: string[];
-  unchanged: string[];
+  added: PermissionDiffBucket;
+  removed: PermissionDiffBucket;
+  unchanged: PermissionDiffBucket;
+  has_escalation?: boolean;
   is_upgrade?: boolean;
   previous_version?: string | null;
   target_version?: string | null;
@@ -145,7 +150,9 @@ export interface MarketplacePluginDetail {
   icon?: string | null;
   latest: string;
   version?: string;
-  versions?: Record<string, MarketplaceVersionMeta>;
+  versions?: string[];
+  version_info?: MarketplaceVersionMeta;
+  source?: string;
   source_alias?: string;
   permissions: PluginPermissions;
   permission_diff?: PermissionDiff | null;
@@ -426,9 +433,10 @@ export interface PluginUiActionResult {
 export interface PluginUiTokenResult {
   token: string;
   url: string;
-  expires_at?: string;
+  expires_at?: string | number;
   plugin_id?: string;
   view_id?: string;
+  permissions?: PluginPermissions;
 }
 
 export type SandboxBackendKind = 'local_os' | 'local_container' | 'docker' | 'remote_cloud';

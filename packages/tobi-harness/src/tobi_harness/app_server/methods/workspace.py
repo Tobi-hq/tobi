@@ -11,6 +11,7 @@ from typing import Any
 
 from ...errors import (
     CHECKPOINT_NOT_FOUND,
+    TURN_ALREADY_RUNNING,
     RpcError,
     invalid_params,
 )
@@ -21,6 +22,48 @@ from ...tools.core import resolve_within
 
 class WorkspaceMethodsMixin:
     """JSON-RPC handlers for workspace filesystem, Git status/diff, archive, rollback, and PTY."""
+
+    def _authorized_workspace_roots(self) -> list[Path]:
+        """Collect resolved workspace roots authorized for threadless ``fs.list`` calls."""
+        roots: list[Path] = []
+        seen: set[str] = set()
+
+        def _add(raw: Any) -> None:
+            text = str(raw or "").strip()
+            if not text:
+                return
+            try:
+                resolved = Path(text).resolve()
+            except OSError:
+                return
+            key = str(resolved)
+            if key not in seen:
+                seen.add(key)
+                roots.append(resolved)
+
+        _add(getattr(self, "default_workspace", ""))
+        threads = getattr(self, "threads", None)
+        if isinstance(threads, dict):
+            for st in threads.values():
+                _add(getattr(st, "workspace_root", ""))
+                for extra in getattr(st, "additional_roots", ()) or ():
+                    _add(extra)
+        store = getattr(self, "store", None)
+        if store is not None and hasattr(store, "list_projects"):
+            try:
+                for proj in store.list_projects() or []:
+                    if not isinstance(proj, dict):
+                        continue
+                    _add(proj.get("primary_path"))
+                    _add(proj.get("workspace_root"))
+                    for folder in proj.get("folders") or []:
+                        if isinstance(folder, dict):
+                            _add(folder.get("path"))
+                        elif isinstance(folder, str):
+                            _add(folder)
+            except Exception:  # noqa: BLE001
+                pass
+        return roots
 
     # ------------------------------------------------------------------
     # §6 fs.*
@@ -53,9 +96,20 @@ class WorkspaceMethodsMixin:
             ws_root = st.workspace_root
             extra_roots = list(st.additional_roots)
         else:
-            ws_root = str(params.get("workspace_root") or self.default_workspace or "").strip()
-            if not ws_root:
-                raise invalid_params("thread_id or workspace_root is required")
+            authorized_roots = self._authorized_workspace_roots()
+            requested_raw = str(params.get("workspace_root") or "").strip()
+            if requested_raw:
+                try:
+                    requested_path = Path(requested_raw).resolve()
+                except OSError as exc:
+                    raise invalid_params(f"invalid workspace_root: {exc}") from exc
+                if not any(requested_path.is_relative_to(ar) for ar in authorized_roots):
+                    raise invalid_params("workspace_root is outside authorized workspace roots")
+                ws_root = str(requested_path)
+            else:
+                ws_root = str(self.default_workspace or "").strip()
+                if not ws_root:
+                    raise invalid_params("thread_id or workspace_root is required")
             extra_roots = []
 
         target = resolve_within(ws_root, rel, extra_roots=extra_roots)
@@ -348,12 +402,28 @@ class WorkspaceMethodsMixin:
             return tracked_paths
         return None
 
+    def _get_rollback_lock(self, thread_id: str) -> asyncio.Lock:
+        locks = getattr(self, "_rollback_locks", None)
+        if not isinstance(locks, dict):
+            locks = {}
+            self._rollback_locks = locks
+        lock = locks.get(thread_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[thread_id] = lock
+        return lock
+
     async def _rpc_turn_rollback_preview(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
         target_turn = params["target_turn_id"]
         turn = self.store.get_turn(target_turn)
         if turn is None:
             raise RpcError(CHECKPOINT_NOT_FOUND, f"unknown turn: {target_turn}")
+        if turn.get("thread_id") != st.thread_id:
+            raise invalid_params(
+                f"turn {target_turn} does not belong to thread {st.thread_id}",
+                {"thread_id": st.thread_id, "target_turn_id": target_turn},
+            )
         checkpoint = str(turn.get("checkpoint_ref") or "")
         prompt_text = str(turn.get("prompt") or "")
         if (
@@ -386,73 +456,147 @@ class WorkspaceMethodsMixin:
         turn = self.store.get_turn(target_turn)
         if turn is None:
             raise RpcError(CHECKPOINT_NOT_FOUND, f"unknown turn: {target_turn}")
-        if st.active_turn_id is not None:
-            await self._rpc_turn_cancel({"thread_id": st.thread_id})
+        if turn.get("thread_id") != st.thread_id:
+            raise invalid_params(
+                f"turn {target_turn} does not belong to thread {st.thread_id}",
+                {"thread_id": st.thread_id, "target_turn_id": target_turn},
+            )
 
-        checkpoint = str(turn.get("checkpoint_ref") or "")
-        prompt_text = str(turn.get("prompt") or "")
-        restore = bool(params.get("restore_workspace", False))
-        if restore:
-            if (
-                st.sandbox_session is not None
-                and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
-            ):
-                if not checkpoint:
-                    raise RpcError(CHECKPOINT_NOT_FOUND, "no checkpoint ref")
-                restored = await st.sandbox_session.checkpoint_restore(checkpoint)
-                if not restored:
-                    raise RpcError(
-                        CHECKPOINT_NOT_FOUND,
-                        f"checkpoint restore failed: {checkpoint}",
-                    )
-            else:
-                from ...sandbox.local_session import restore_git_checkpoint
+        rollback_lock = self._get_rollback_lock(st.thread_id)
+        async with rollback_lock:
+            turn = self.store.get_turn(target_turn)
+            if turn is None or turn.get("thread_id") != st.thread_id:
+                raise RpcError(CHECKPOINT_NOT_FOUND, f"unknown turn: {target_turn}")
+            if turn.get("status") == "rolled_back":
+                raise RpcError(CHECKPOINT_NOT_FOUND, f"turn already rolled back: {target_turn}")
 
-                allowed_remove = self._collect_turn_added_path_filter(st.thread_id, turn)
-                await asyncio.to_thread(
-                    restore_git_checkpoint,
-                    st.workspace_root,
-                    checkpoint,
-                    allowed_remove_paths=allowed_remove,
+            is_cancelling = getattr(self, "_is_thread_cancelling", None)
+            if callable(is_cancelling) and is_cancelling(st.thread_id):
+                raise RpcError(
+                    TURN_ALREADY_RUNNING,
+                    "Cannot rollback thread while turn cancellation cleanup is in progress",
                 )
 
-        seq = self._emit(
-            st.thread_id,
-            "thread.rolled_back",
-            {
-                "thread_id": st.thread_id,
-                "target_turn_id": target_turn,
-                "restore_workspace": restore,
-                "restored_prompt": prompt_text,
-            },
-        )
-        # Rewind in-memory LLM ContextEngine ledger from append-only events so future turns
-        # never see the rolled-back messages/tool results.
-        fresh_engine = CompactContextEngine(
-            config=st.engine.config,
-            cost_model=st.cost_model,
-            summarize_fn=st.engine.summarize_fn,
-        )
-        events = self.store.events_since(st.thread_id, 0)
-        turns = self.store.list_turns(st.thread_id)
-        st.turn_index = self._replay_events_into_engine(fresh_engine, events, turns)
-        st.engine = fresh_engine
-        st.pending_plan_approval = None
-        for qf in list(st.pending_question_futures.values()):
-            if not qf.done():
-                qf.cancel()
-        st.pending_question_futures.clear()
-        st.pending_question = None
-        st.plan_steps = []
-        st.plan_goal = ""
-        self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
-        return {
-            "rolled_back": True,
-            "target_turn_id": target_turn,
-            "restore_workspace": restore,
-            "restored_prompt": prompt_text,
-            "seq_id": seq,
-        }
+            if st.active_turn_id is not None:
+                if str(st.active_turn_id).startswith("__"):
+                    raise RpcError(
+                        TURN_ALREADY_RUNNING,
+                        "Cannot rollback thread while another lifecycle operation is in progress",
+                    )
+                await self._rpc_turn_cancel({"thread_id": st.thread_id})
+
+            if st.active_turn_id is not None or (
+                callable(is_cancelling) and is_cancelling(st.thread_id)
+            ):
+                raise RpcError(
+                    TURN_ALREADY_RUNNING,
+                    "A turn started or is cancelling concurrently while preparing rollback",
+                )
+
+            rollback_sentinel = f"__rollback__:{target_turn}"
+            st.active_turn_id = rollback_sentinel
+            try:
+                checkpoint = str(turn.get("checkpoint_ref") or "")
+                prompt_text = str(turn.get("prompt") or "")
+                restore = bool(params.get("restore_workspace", False))
+                if restore:
+                    if (
+                        st.sandbox_session is not None
+                        and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+                    ):
+                        if not checkpoint:
+                            raise RpcError(CHECKPOINT_NOT_FOUND, "no checkpoint ref")
+                        restored = await st.sandbox_session.checkpoint_restore(checkpoint)
+                        if not restored:
+                            raise RpcError(
+                                CHECKPOINT_NOT_FOUND,
+                                f"checkpoint restore failed: {checkpoint}",
+                            )
+                    else:
+                        from ...sandbox.local_session import restore_git_checkpoint
+
+                        allowed_remove = self._collect_turn_added_path_filter(st.thread_id, turn)
+                        await asyncio.to_thread(
+                            restore_git_checkpoint,
+                            st.workspace_root,
+                            checkpoint,
+                            allowed_remove_paths=allowed_remove,
+                        )
+
+                # Mark rolled-back turns in SQLite so fork/reload never resurrect them.
+                self.store.mark_turns_rolled_back(st.thread_id, target_turn)
+
+                seq = self._emit(
+                    st.thread_id,
+                    "thread.rolled_back",
+                    {
+                        "thread_id": st.thread_id,
+                        "target_turn_id": target_turn,
+                        "restore_workspace": restore,
+                        "restored_prompt": prompt_text,
+                    },
+                )
+                # Rewind in-memory LLM ContextEngine ledger from append-only events so future turns
+                # never see the rolled-back messages/tool results, while preserving monotonic
+                # horizon_step, committed folded prefix blocks, and ArchiveStore step numbering.
+                prev_engine = st.engine
+                prev_horizon = prev_engine.horizon_step
+                prev_turn_index = st.turn_index
+                prev_compaction_totals = dict(prev_engine.compaction_totals)
+                prev_folded = {
+                    (s.start_step, s.end_step): s.model_copy(deep=True)
+                    for s in prev_engine.segments()
+                    if s.folded
+                }
+
+                fresh_engine = CompactContextEngine(
+                    config=prev_engine.config,
+                    cost_model=st.cost_model,
+                    summarize_fn=prev_engine.summarize_fn,
+                )
+                events = self.store.events_since(st.thread_id, 0)
+                turns = self.store.list_turns(st.thread_id)
+                replayed_max_step = self._replay_events_into_engine(fresh_engine, events, turns)
+
+                if prev_folded:
+                    for seg in fresh_engine._segments:
+                        prev_seg = prev_folded.get((seg.start_step, seg.end_step))
+                        if prev_seg is not None:
+                            seg.folded = True
+                            seg.summary = prev_seg.summary
+                            seg.summary_tokens = prev_seg.summary_tokens
+                            seg.pinned = prev_seg.pinned
+                fresh_engine.compaction_totals = prev_compaction_totals
+                fresh_engine._horizon_step = max(prev_horizon, fresh_engine.horizon_step)
+                fresh_engine._rendered_cache = None
+                fresh_engine._rendered_steps = None
+
+                st.turn_index = max(prev_turn_index, replayed_max_step)
+                st.engine = fresh_engine
+
+                for pf in list(st.pending_plan_futures.values()):
+                    if not pf.done():
+                        pf.cancel()
+                st.pending_plan_futures.clear()
+                st.pending_plan_approval = None
+                for qf in list(st.pending_question_futures.values()):
+                    if not qf.done():
+                        qf.cancel()
+                st.pending_question_futures.clear()
+                st.pending_question = None
+                st.plan_steps = []
+                st.plan_goal = ""
+                self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
+                return {
+                    "rolled_back": True,
+                    "target_turn_id": target_turn,
+                    "restore_workspace": restore,
+                    "restored_prompt": prompt_text,
+                    "seq_id": seq,
+                }
+            finally:
+                if st.active_turn_id == rollback_sentinel:
+                    st.active_turn_id = None
 
     # ------------------------------------------------------------------
     # §7.5 terminal.* (Interactive ConPTY / POSIX PTY sessions)

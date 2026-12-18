@@ -155,6 +155,8 @@ export class TobiRpcClient {
   private bridge: TobiBridge;
   private nextId = 1;
   private lastSeq = new Map<string, number>();
+  private attachInFlightCount = new Map<string, number>();
+  private attachBuffers = new Map<string, ThreadEventParams[]>();
   private threadListeners = new Set<ThreadEventListener>();
   private threadBatchListeners = new Set<ThreadEventBatchListener>();
   private notificationListeners = new Set<ServerNotificationListener>();
@@ -193,6 +195,8 @@ export class TobiRpcClient {
     this.threadListeners.clear();
     this.threadBatchListeners.clear();
     this.notificationListeners.clear();
+    this.attachInFlightCount.clear();
+    this.attachBuffers.clear();
   }
 
   /** Typed method call. Throws TobiRpcError on JSON-RPC error responses. */
@@ -228,14 +232,77 @@ export class TobiRpcClient {
 
   /**
    * Attach to a thread with optional `since_seq` replay (PROTOCOL.md §3.3).
-   * Resets the per-thread seq watermark so replayed events are accepted.
+   * Buffers live `thread.event` notifications arriving while the attach RPC is
+   * in flight, then merges any events with `seq_id > max(replay/head_seq)` into
+   * the returned snapshot in ascending `seq_id` order so live events are never
+   * dropped or overwritten by replay seeding.
    */
-  async attachThread(threadId: string, sinceSeq?: number | null) {
+  async attachThread(threadId: string, sinceSeq?: number | null): Promise<RpcResult<'thread.attach'>> {
     this.lastSeq.delete(threadId);
     if (typeof sinceSeq === 'number' && sinceSeq > 0) {
       this.lastSeq.set(threadId, sinceSeq);
     }
-    return this.call('thread.attach', { thread_id: threadId, since_seq: sinceSeq ?? null });
+    const prevCount = this.attachInFlightCount.get(threadId) ?? 0;
+    this.attachInFlightCount.set(threadId, prevCount + 1);
+    if (!this.attachBuffers.has(threadId)) {
+      this.attachBuffers.set(threadId, []);
+    }
+
+    try {
+      const attached = await this.call('thread.attach', {
+        thread_id: threadId,
+        since_seq: sinceSeq ?? null,
+      });
+
+      const replayEvents: ThreadEventParams[] = Array.isArray(attached.replay_events)
+        ? attached.replay_events
+        : [];
+      let maxSeq = Math.max(
+        typeof sinceSeq === 'number' && sinceSeq > 0 ? sinceSeq : 0,
+        typeof attached.head_seq === 'number' ? attached.head_seq : 0,
+        'thread' in attached && typeof attached.thread?.head_seq === 'number'
+          ? attached.thread.head_seq
+          : 0,
+      );
+      for (let i = 0; i < replayEvents.length; i += 1) {
+        if (replayEvents[i].seq_id > maxSeq) {
+          maxSeq = replayEvents[i].seq_id;
+        }
+      }
+
+      const buffered = this.attachBuffers.get(threadId) ?? [];
+      const newerBySeq = new Map<number, ThreadEventParams>();
+      for (let i = 0; i < buffered.length; i += 1) {
+        const evt = buffered[i];
+        if (evt.seq_id > maxSeq && !newerBySeq.has(evt.seq_id)) {
+          newerBySeq.set(evt.seq_id, evt);
+        }
+      }
+      const mergedLive = Array.from(newerBySeq.values()).sort((a, b) => a.seq_id - b.seq_id);
+
+      const finalHeadSeq =
+        mergedLive.length > 0 ? mergedLive[mergedLive.length - 1].seq_id : maxSeq;
+      if (finalHeadSeq > 0) {
+        this.advanceSeq(threadId, finalHeadSeq);
+      }
+
+      if (mergedLive.length > 0) {
+        return {
+          ...attached,
+          head_seq: finalHeadSeq,
+          replay_events: [...replayEvents, ...mergedLive],
+        };
+      }
+      return attached;
+    } finally {
+      const remaining = (this.attachInFlightCount.get(threadId) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.attachInFlightCount.delete(threadId);
+        this.attachBuffers.delete(threadId);
+      } else {
+        this.attachInFlightCount.set(threadId, remaining);
+      }
+    }
   }
 
   /** Advance seq watermark after replay seeding so live events continue cleanly. */
@@ -308,6 +375,11 @@ export class TobiRpcClient {
       params = parseThreadEventNotification(msg);
     } catch (e) {
       console.error('[tobi-rpc] dropped malformed thread.event', e);
+      return null;
+    }
+    const attachBuffer = this.attachBuffers.get(params.thread_id);
+    if (attachBuffer) {
+      attachBuffer.push(params);
       return null;
     }
     const last = this.lastSeq.get(params.thread_id) ?? 0;

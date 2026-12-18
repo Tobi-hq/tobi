@@ -172,11 +172,14 @@ class CloudApiCostModel:
         self.model = model
         self._rates, self.pricing_source = self.resolver.resolve(model, self.billing_mode)
 
+    def _resolve_rates(self, model: str | None = None) -> tuple[CloudCostRates, PricingSource]:
+        if model and model != self.model:
+            return self.resolver.resolve(model, self.billing_mode)
+        return self._rates, self.pricing_source
+
     def rates(self, model: str | None = None) -> CloudCostRates:
         """Return resolved per-MTok rates for ``model`` (or the active thread model)."""
-        if model and model != self.model:
-            return self.resolver.resolve(model, self.billing_mode)[0]
-        return self._rates
+        return self._resolve_rates(model)[0]
 
     def _apply_long_context(self, rates: CloudCostRates, tokens: int) -> CloudCostRates:
         if rates.long_context_threshold and tokens > rates.long_context_threshold:
@@ -193,9 +196,9 @@ class CloudApiCostModel:
 
     def turn_cost(self, usage: TokenUsage, model: str | None = None) -> float | None:
         """Return USD cost for this turn, or ``None`` for estimated_ratio."""
-        if self.pricing_source == "estimated_ratio":
+        rates, source = self._resolve_rates(model)
+        if source == "estimated_ratio":
             return None
-        rates = self.rates(model)
         total_tokens = usage.prompt_tokens + usage.completion_tokens
         m = (
             rates.long_context_multiplier
@@ -217,9 +220,9 @@ class CloudApiCostModel:
 
     def savings(self, usage: TokenUsage, model: str | None = None) -> float | None:
         """USD saved by serving ``cached_tokens`` from cache vs uncached price."""
-        if self.pricing_source == "estimated_ratio":
+        rates, source = self._resolve_rates(model)
+        if source == "estimated_ratio":
             return None
-        rates = self.rates(model)
         saved = usage.cached_tokens * (rates.p_uncached - rates.p_cached) / MTok
         self.cache_saved_usd += saved
         return saved

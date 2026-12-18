@@ -12,7 +12,7 @@ import asyncio
 import inspect
 from typing import Any
 
-from ..errors import UNAUTHORIZED, RpcError
+from ..errors import INVALID_PARAMS, UNAUTHORIZED, RpcError
 from ..kernel import ServerKernel
 from ..transport import jsonrpc
 from ..transport.stdio import StdioTransport
@@ -70,15 +70,15 @@ class Router:
                 return jsonrpc.success(req_id, {"authenticated": True})
             return jsonrpc.error(req_id, UNAUTHORIZED, "Unauthorized")
 
-        # Special: attach installs a live subscription before returning replay.
-        if method == "thread.attach":
-            return await self._handle_attach(req_id, params)
-        if method == "thread.detach":
-            return await self._handle_detach(req_id, params)
-        if method == "trace.export":
-            return await self._handle_trace_export(req_id, params)
-
         try:
+            # Special: attach installs a live subscription before returning replay.
+            if method == "thread.attach":
+                return await self._handle_attach(req_id, params)
+            if method == "thread.detach":
+                return await self._handle_detach(req_id, params)
+            if method == "trace.export":
+                return await self._handle_trace_export(req_id, params)
+
             result = await self.kernel.handle_rpc(method, params)
         except RpcError as exc:
             return jsonrpc.error(req_id, exc.code, exc.message, exc.data)
@@ -90,6 +90,8 @@ class Router:
 
     async def _handle_attach(self, req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
         thread_id = params.get("thread_id")
+        if not isinstance(thread_id, str) or not thread_id.strip():
+            raise RpcError(INVALID_PARAMS, "thread_id is required")
         snapshot = await self.kernel.handle_rpc("thread.attach", params)
         # Install subscription (Kernel.subscribe) so live events stream.
         if thread_id not in self._subs:

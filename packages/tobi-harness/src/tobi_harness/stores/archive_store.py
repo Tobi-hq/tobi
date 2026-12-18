@@ -7,9 +7,11 @@ inflating the live LLM prompt. Append-only, reversible, never mutates ledger.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
+import tempfile
 from ast import literal_eval
 from pathlib import Path
 from typing import Any
@@ -42,12 +44,15 @@ class ArchiveStore(ArchiveStoreProto):
             self._known_dirs.add(key)
         return d
 
-    def _session_dir(self, thread_id: str) -> Path:
-        d = (
+    def _session_path(self, thread_id: str) -> Path:
+        return (
             session_dir(thread_id)
             if self._home is None
             else (self._home / "sessions" / safe_session_dirname(thread_id))
         )
+
+    def _session_dir(self, thread_id: str) -> Path:
+        d = self._session_path(thread_id)
         key = str(d)
         if key not in self._known_dirs:
             d.mkdir(parents=True, exist_ok=True)
@@ -72,10 +77,10 @@ class ArchiveStore(ArchiveStoreProto):
         )
         content = header + (raw or "")
         try:
-            path.write_text(content, encoding="utf-8")
+            _atomic_write_text(path, content)
         except FileNotFoundError:
             d.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+            _atomic_write_text(path, content)
         return str(path)
 
     # -- read --------------------------------------------------------------
@@ -161,16 +166,19 @@ class ArchiveStore(ArchiveStoreProto):
         return sorted(steps)
 
     def write_meta(self, thread_id: str, data: dict[str, Any]) -> None:
-        """Write thread-level session metadata JSON."""
-        (self._session_dir(thread_id) / "meta.json").write_text(
-            json.dumps(data, indent=2), encoding="utf-8"
-        )
+        """Write thread-level session metadata JSON atomically."""
+        d = self._session_dir(thread_id)
+        path = d / "meta.json"
+        content = json.dumps(data, indent=2)
+        try:
+            _atomic_write_text(path, content)
+        except FileNotFoundError:
+            d.mkdir(parents=True, exist_ok=True)
+            _atomic_write_text(path, content)
 
     def read_meta(self, thread_id: str) -> dict[str, Any]:
         """Read thread-level session metadata JSON, or ``{}`` if missing/corrupt."""
-        p = (
-            session_dir(thread_id) if self._home is None else (self._home / "sessions" / thread_id)
-        ) / "meta.json"
+        p = self._session_path(thread_id) / "meta.json"
         try:
             with open(p, encoding="utf-8") as fh:
                 return json.loads(fh.read())
@@ -181,11 +189,7 @@ class ArchiveStore(ArchiveStoreProto):
         self, src_thread_id: str, dst_thread_id: str, *, max_step: int | None = None
     ) -> int:
         """Copy archived step files from ``src_thread_id`` to ``dst_thread_id``."""
-        src_dir = (
-            steps_dir(src_thread_id)
-            if self._home is None
-            else (self._home / "sessions" / src_thread_id / "steps")
-        )
+        src_dir = self._steps_path(src_thread_id)
         if not src_dir.exists():
             return 0
         dst_dir: Path | None = None
@@ -202,6 +206,28 @@ class ArchiveStore(ArchiveStoreProto):
             shutil.copy2(p, dst_dir / p.name)
             copied += 1
         return copied
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Atomically write UTF-8 text to ``path`` via a sibling temp file + ``os.replace``."""
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent),
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+    )
+    fd_closed = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fd_closed = True
+            fh.write(content)
+        os.replace(tmp_name, path)
+    except BaseException:
+        if not fd_closed:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def _parse_list(s: str) -> list[str]:

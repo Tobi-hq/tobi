@@ -38,6 +38,8 @@ def run_sync(
     env: dict[str, str] | None = None,
     timeout: float | None = None,
     text: bool = True,
+    encoding: str | None = None,
+    errors: str | None = None,
     stdin: Any = subprocess.DEVNULL,
     retries: int = 1,
 ) -> subprocess.CompletedProcess[Any]:
@@ -48,6 +50,14 @@ def run_sync(
         "timeout": timeout,
         "stdin": stdin,
     }
+    if text:
+        kwargs["encoding"] = "utf-8" if encoding is None else encoding
+        kwargs["errors"] = "replace" if errors is None else errors
+    else:
+        if encoding is not None:
+            kwargs["encoding"] = encoding
+        if errors is not None:
+            kwargs["errors"] = errors
     if cwd is not None:
         kwargs["cwd"] = cwd
     if env is not None:

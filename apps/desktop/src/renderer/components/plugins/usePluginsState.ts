@@ -134,7 +134,7 @@ export function usePluginsState({
           })
           .catch(() => ({ skills: [] as InstalledSkillRecord[] })),
         client.call('plugin.ui.list', { slot: 'settings_panel' }).catch(() => ({ views: [] })),
-        client.call('plugin.ui.list', { slot: 'sidebar_view' }).catch(() => ({ views: [] })),
+        client.call('plugin.ui.list', { slot: 'left_rail_view' }).catch(() => ({ views: [] })),
       ]);
       const pList = Array.isArray(pRes) ? pRes : (pRes.plugins ?? []);
       const mList = Array.isArray(mRes) ? mRes : (mRes.servers ?? []);

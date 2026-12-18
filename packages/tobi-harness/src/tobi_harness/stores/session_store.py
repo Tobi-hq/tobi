@@ -29,22 +29,42 @@ from .session_schema import (
     _row_to_thread,
 )
 
+_KERNEL32: Any = None
+
+
+def _get_kernel32() -> Any:
+    """Return a cached kernel32 handle with Win64-safe HANDLE argtypes/restype."""
+    global _KERNEL32
+    if _KERNEL32 is not None:
+        return _KERNEL32
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    _KERNEL32 = k32
+    return k32
+
 
 def _is_pid_alive(pid: int) -> bool:
     """Return True if an OS process with ``pid`` is currently running."""
     if pid <= 0:
         return False
     if sys.platform == "win32":
-        kernel32 = getattr(ctypes, "windll", None)
-        if kernel32 is None:
+        try:
+            k32 = _get_kernel32()
+        except Exception:  # noqa: BLE001
             return False
-        k32 = kernel32.kernel32
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         ERROR_ACCESS_DENIED = 5
         STILL_ACTIVE = 259
         handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
         if not handle:
-            err = k32.GetLastError()
+            err = ctypes.get_last_error()
             return err == ERROR_ACCESS_DENIED
         try:
             exit_code = ctypes.c_ulong()
@@ -430,12 +450,45 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
                 )
                 self._conn.commit()
 
-    def list_turns(self, thread_id: str) -> list[dict[str, Any]]:
+    def list_turns(
+        self, thread_id: str, *, include_rolled_back: bool = False
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            if include_rolled_back:
+                rows = self._conn.execute(
+                    "SELECT * FROM turns WHERE thread_id=? ORDER BY created_at ASC, rowid ASC",
+                    (thread_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM turns WHERE thread_id=? AND status != 'rolled_back' "
+                    "ORDER BY created_at ASC, rowid ASC",
+                    (thread_id,),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_turns_rolled_back(self, thread_id: str, target_turn_id: str) -> list[str]:
+        """Mark ``target_turn_id`` and all subsequent turns on ``thread_id`` as ``rolled_back``."""
+        now = time.time()
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM turns WHERE thread_id=? ORDER BY created_at ASC", (thread_id,)
+                "SELECT turn_id FROM turns WHERE thread_id=? AND status != 'rolled_back' "
+                "ORDER BY created_at ASC, rowid ASC",
+                (thread_id,),
             ).fetchall()
-        return [dict(r) for r in rows]
+            ids = [str(r["turn_id"]) for r in rows]
+            if target_turn_id not in ids:
+                return []
+            pos = ids.index(target_turn_id)
+            to_mark = ids[pos:]
+            placeholders = ",".join("?" for _ in to_mark)
+            self._conn.execute(
+                f"UPDATE turns SET status='rolled_back', updated_at=? "
+                f"WHERE thread_id=? AND turn_id IN ({placeholders})",
+                [now, thread_id, *to_mark],
+            )
+            self._conn.commit()
+            return to_mark
 
     # -- seq / events ------------------------------------------------------
     def next_seq(self, thread_id: str) -> int:

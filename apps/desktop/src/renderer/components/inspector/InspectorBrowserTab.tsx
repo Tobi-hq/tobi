@@ -10,6 +10,27 @@ function isLocalhostHttp(url: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url.trim());
 }
 
+/**
+ * Returns the iframe `sandbox` attribute for a localhost preview URL.
+ * Never grants `allow-same-origin` when the target URL shares the renderer's
+ * origin (e.g. Vite dev server on `http://localhost:5173`), preventing a
+ * same-origin `allow-scripts allow-same-origin` sandbox escape to `window.parent.tobi`.
+ */
+export function resolvePreviewSandbox(
+  url: string,
+  hostOrigin: string = typeof window !== 'undefined' ? window.location.origin : '',
+): string {
+  try {
+    const targetOrigin = new URL(url.trim()).origin;
+    if (hostOrigin && hostOrigin !== 'null' && targetOrigin === hostOrigin) {
+      return 'allow-scripts allow-forms';
+    }
+    return 'allow-scripts allow-forms allow-same-origin';
+  } catch {
+    return 'allow-scripts allow-forms';
+  }
+}
+
 export interface InspectorBrowserTabProps {
   browserDraft: string;
   browserUrl: string;
@@ -64,7 +85,7 @@ export const InspectorBrowserTab = memo(function InspectorBrowserTab({
           key={`${browserUrl}-${browserNonce}`}
           src={browserUrl}
           title="Localhost preview"
-          sandbox="allow-scripts allow-forms allow-same-origin"
+          sandbox={resolvePreviewSandbox(browserUrl)}
           className={cx('min-h-0 flex-1 w-full border-0 bg-white', resizing && 'pointer-events-none')}
         />
       ) : (

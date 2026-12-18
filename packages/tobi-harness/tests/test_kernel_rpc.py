@@ -175,6 +175,78 @@ async def test_approval_first_writer_wins_via_rpc(kernel, workspace):
             break
 
 
+async def test_approval_resolve_rejects_mismatched_thread_id(kernel, workspace):
+    """Resolving an approval with the wrong thread_id must fail without consuming CAS or deadlocking."""
+    from tobi_harness.errors import INVALID_PARAMS
+
+    (workspace / "f.txt").write_text("hello", encoding="utf-8")
+    r_a = await _create(
+        kernel, workspace, approval_policy="always-ask", sandbox_policy="workspace-write"
+    )
+    tid_a = r_a["thread_id"]
+    r_b = await _create(kernel, workspace)
+    tid_b = r_b["thread_id"]
+
+    async def runner(**kw):
+        res = await kw["kernel"]._execute_tool(
+            kw["thread"], kw["turn_id"], "read_file", {"path": "f.txt"}
+        )
+        return {
+            "assistant_text": "ok",
+            "tool_calls": [
+                {"name": "read_file", "args": {"path": "f.txt"}, "result": res.to_dict()}
+            ],
+            "usage": {},
+        }
+
+    kernel.agent_runner = runner
+    await kernel.handle_rpc("turn.start", {"thread_id": tid_a, "prompt": "read"})
+
+    apr = None
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        pend = (await kernel.handle_rpc("thread.attach", {"thread_id": tid_a, "since_seq": 0}))[
+            "pending_approvals"
+        ]
+        if pend:
+            apr = pend[0]["approval_id"]
+            break
+    assert apr is not None
+
+    # Wrong thread_id must raise INVALID_PARAMS and leave the approval pending.
+    with pytest.raises(RpcError) as ei:
+        await kernel.handle_rpc(
+            "approval.resolve",
+            {"thread_id": tid_b, "approval_id": apr, "decision": "allow_once", "client_id": "a"},
+        )
+    assert ei.value.code == INVALID_PARAMS
+
+    pend_after_wrong = (
+        await kernel.handle_rpc("thread.attach", {"thread_id": tid_a, "since_seq": 0})
+    )["pending_approvals"]
+    assert len(pend_after_wrong) == 1
+    assert pend_after_wrong[0]["approval_id"] == apr
+
+    events_b = kernel.store.events_since(tid_b, 0)
+    assert not any(e.get("event") == "approval.resolved" for e in events_b)
+
+    # Correct thread_id still resolves cleanly and unblocks Thread A.
+    ok = await kernel.handle_rpc(
+        "approval.resolve",
+        {"thread_id": tid_a, "approval_id": apr, "decision": "allow_once", "client_id": "a"},
+    )
+    assert ok["accepted"] is True
+
+    finished = False
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        snap = await kernel.handle_rpc("thread.attach", {"thread_id": tid_a, "since_seq": 0})
+        if not snap["active_turn_id"]:
+            finished = True
+            break
+    assert finished is True
+
+
 async def test_thread_configure_rejects_midturn_sandbox(kernel, workspace):
     r = await _create(kernel, workspace)
     tid = r["thread_id"]

@@ -47,7 +47,7 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
     setErrors((e) => ({ ...e, [approval.approval_id]: '' }));
     try {
       const res = await client.call('approval.resolve', {
-        thread_id: threadId,
+        thread_id: approval.thread_id || threadId,
         approval_id: approval.approval_id,
         decision,
         prefix: prefix || undefined,

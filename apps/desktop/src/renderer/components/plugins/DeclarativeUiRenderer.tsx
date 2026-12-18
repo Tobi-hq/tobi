@@ -6,7 +6,7 @@
  * reactive `plugin.ui.updated` notifications over `TobiRpcClient`. Never
  * accesses Node `fs`, `child_process`, or injects raw HTML.
  */
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { PluginUiEffect, PluginUiTree } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
@@ -62,6 +62,9 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
 }: DeclarativeUiRendererProps) {
   const { t } = useI18n();
   const { toast } = useFeedback();
+  const mountedRef = useRef(true);
+  const loadGenRef = useRef(0);
+  const scopeGenRef = useRef(0);
   const [tree, setTree] = useState<PluginUiTree | null>(initialTree);
   const [loading, setLoading] = useState<boolean>(!initialTree);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -72,7 +75,21 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
   );
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadGenRef.current += 1;
+      scopeGenRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    scopeGenRef.current += 1;
+  }, [pluginId, threadId, viewId]);
+
+  useEffect(() => {
     if (!initialTree) return;
+    loadGenRef.current += 1;
     setTree(initialTree);
     setValues((prev) => ({
       ...collectInitialValues(normalizeRootNode(initialTree)),
@@ -82,6 +99,7 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
   }, [initialTree]);
 
   const loadTree = useCallback(async () => {
+    const gen = ++loadGenRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -91,6 +109,7 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
         thread_id: threadId ?? undefined,
         params: renderParams,
       });
+      if (!mountedRef.current || loadGenRef.current !== gen) return;
       const nextTree: PluginUiTree | undefined =
         res && typeof res === 'object' && res.tree && typeof res.tree === 'object'
           ? res.tree
@@ -104,15 +123,21 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
         ...prev,
       }));
     } catch (e) {
+      if (!mountedRef.current || loadGenRef.current !== gen) return;
       setError(e instanceof Error ? e.message : String(e));
       onUnhandled?.();
     } finally {
-      setLoading(false);
+      if (mountedRef.current && loadGenRef.current === gen) {
+        setLoading(false);
+      }
     }
   }, [client, onUnhandled, pluginId, renderParams, threadId, viewId]);
 
   useEffect(() => {
     if (!initialTree) void loadTree();
+    return () => {
+      loadGenRef.current += 1;
+    };
   }, [initialTree, loadTree]);
 
   useEffect(() => {
@@ -177,6 +202,7 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
   const dispatchAction = useCallback(
     async (actionId: string, overrideValues?: Record<string, unknown>) => {
       if (!actionId) return;
+      const scopeGen = scopeGenRef.current;
       setBusyAction(actionId);
       setError(null);
       const nextValues = overrideValues ? { ...values, ...overrideValues } : values;
@@ -188,6 +214,7 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
           values: nextValues,
           thread_id: threadId ?? undefined,
         });
+        if (!mountedRef.current || scopeGenRef.current !== scopeGen) return;
         if (res.tree) {
           setTree(res.tree);
           setValues((prev) => ({
@@ -197,9 +224,12 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
         }
         applyEffects(res.effects);
       } catch (e) {
+        if (!mountedRef.current || scopeGenRef.current !== scopeGen) return;
         setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setBusyAction(null);
+        if (mountedRef.current && scopeGenRef.current === scopeGen) {
+          setBusyAction(null);
+        }
       }
     },
     [applyEffects, client, pluginId, threadId, values, viewId],
