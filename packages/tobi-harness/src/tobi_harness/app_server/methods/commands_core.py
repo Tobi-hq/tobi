@@ -560,12 +560,24 @@ class CommandCoreMethodsMixin:
             {"thread_id": st.thread_id, "instructions": instructions}
         )
         segs = res.get("segments") or []
+        before_t = int(res.get("before_tokens") or 0)
+        after_t = int(res.get("after_tokens") or 0)
+        saved_t = int(res.get("saved_tokens") or 0)
+        if res["action"] != "HOLD" and segs:
+            output = (
+                f"Compacted {len(segs)} segment(s): "
+                f"{before_t:,} → {after_t:,} tokens (saved {saved_t:,}, "
+                f"horizon_step={res['horizon_step']})."
+            )
+        else:
+            reason = res.get("reason") or "no_eligible_segments"
+            output = (
+                f"Nothing to compact ({reason}; active {after_t:,} tokens, "
+                f"horizon_step={res['horizon_step']})."
+            )
         return {
             "kind": "message",
-            "output": (
-                f"Context compaction: action={res['action']} "
-                f"segments={len(segs)} horizon_step={res['horizon_step']}"
-            ),
+            "output": output,
             **res,
         }
 

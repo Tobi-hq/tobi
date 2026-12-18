@@ -1,7 +1,10 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { EventEnvelope, ToolCallItem } from '../src/rpc/protocol';
 import { InlineComposerEditor } from '../src/renderer/components/InlineComposerEditor';
+import { DeclarativeUiRenderer } from '../src/renderer/components/plugins/DeclarativeUiRenderer';
+import { AssistantMessage } from '../src/renderer/components/stream/AssistantMessage';
 import { PromptBubble } from '../src/renderer/components/stream/PromptBubble';
 import { ToolRow } from '../src/renderer/components/stream/ToolRow';
 import { groupDisplayBlocks } from '../src/renderer/components/stream/displayGrouping';
@@ -194,5 +197,75 @@ describe('Stream & Composer UX improvements', () => {
     expect(banner).not.toBeNull();
     expect(screen.getByText('Subagent update')).toBeInTheDocument();
     expect(screen.getByText('@architect, @reviewer')).toBeInTheDocument();
+  });
+
+  it('opens relative, absolute, and file:// Markdown links via onOpenLocalLink while keeping javascript: inert', async () => {
+    const user = userEvent.setup();
+    const onOpenLocalLink = vi.fn();
+    renderWithI18n(
+      <AssistantMessage
+        text={[
+          '- [安装与使用文档](docs/USAGE.md#L12-L30)',
+          '- [绝对路径](/Users/demo/project/README.md#L5)',
+          '- [File URI](file:///Users/demo/project/SPEC.md#L1)',
+          '- [危险链接](javascript:alert(1))',
+        ].join('\n')}
+        streaming={false}
+        onOpenLocalLink={onOpenLocalLink}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '安装与使用文档' }));
+    await user.click(screen.getByRole('button', { name: '绝对路径' }));
+    await user.click(screen.getByRole('button', { name: 'File URI' }));
+
+    expect(onOpenLocalLink).toHaveBeenNthCalledWith(1, 'docs/USAGE.md');
+    expect(onOpenLocalLink).toHaveBeenNthCalledWith(2, '/Users/demo/project/README.md');
+    expect(onOpenLocalLink).toHaveBeenNthCalledWith(3, '/Users/demo/project/SPEC.md');
+    expect(screen.queryByRole('button', { name: '危险链接' })).not.toBeInTheDocument();
+  });
+
+  it('renders DeclarativeUiRenderer for both wrapped { tree } and bare UiTree responses', async () => {
+    const { client: wrappedClient } = createMockClient((method) => {
+      if (method === 'plugin.ui.render') {
+        return {
+          plugin_id: 'acme/instabox',
+          view_id: 'instabox-fleet',
+          tree: {
+            view_id: 'instabox-fleet',
+            root: { type: 'text', text: 'Wrapped Instabox View' },
+          },
+        };
+      }
+      return {};
+    });
+    (wrappedClient as unknown as Record<string, unknown>).onThreadEvent = vi.fn(() => () => {});
+    renderWithI18n(
+      <DeclarativeUiRenderer
+        client={wrappedClient}
+        pluginId="acme/instabox"
+        viewId="instabox-fleet"
+      />,
+    );
+    expect(await screen.findByText('Wrapped Instabox View')).toBeInTheDocument();
+
+    const { client: bareClient } = createMockClient((method) => {
+      if (method === 'plugin.ui.render') {
+        return {
+          view_id: 'instabox-fleet',
+          root: { type: 'text', text: 'Bare Legacy Instabox View' },
+        };
+      }
+      return {};
+    });
+    (bareClient as unknown as Record<string, unknown>).onThreadEvent = vi.fn(() => () => {});
+    renderWithI18n(
+      <DeclarativeUiRenderer
+        client={bareClient}
+        pluginId="acme/instabox"
+        viewId="instabox-fleet"
+      />,
+    );
+    expect(await screen.findByText('Bare Legacy Instabox View')).toBeInTheDocument();
   });
 });

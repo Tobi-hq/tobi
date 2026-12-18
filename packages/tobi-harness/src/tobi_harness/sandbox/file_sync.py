@@ -86,7 +86,10 @@ def _should_ignore(rel_posix: str, patterns: list[str]) -> bool:
     parts = norm.split("/")
     name = parts[-1]
     for pat in patterns:
-        p = str(pat or "").strip().replace("\\", "/").lstrip("./")
+        p = str(pat or "").strip().replace("\\", "/")
+        while p.startswith("./"):
+            p = p[2:]
+        p = p.lstrip("/")
         if not p:
             continue
         base_dir = p[:-3] if p.endswith("/**") else p

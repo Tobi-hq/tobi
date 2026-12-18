@@ -436,13 +436,19 @@ class ContextMethodsMixin:
         return {"pinned": pinned, "count": count, "seq_id": seq}
 
     async def _rpc_context_fold(self, params: dict[str, Any]) -> dict[str, Any]:
+        from tobi_core.types import TokenUsage
+
         st = self._require_thread(params["thread_id"])
         instructions = params.get("instructions")
+        before_tokens = int(st.engine.telemetry().est_active_tokens)
         plan = st.engine.decide(
             force=True,
             instructions=str(instructions).strip() if instructions else None,
         )
-        st.engine.commit_fold(plan)
+        if plan.action != "HOLD" and plan.segments:
+            await asyncio.to_thread(st.engine.commit_fold, plan)
+        after_tokens = int(st.engine.telemetry().est_active_tokens)
+        saved_tokens = max(0, before_tokens - after_tokens)
         for sid in plan.segments:
             seg = next((s for s in st.engine.segments() if s.id == sid), None)
             if seg:
@@ -457,10 +463,28 @@ class ContextMethodsMixin:
                         "segment": self._segment_dict(st, seg),
                     },
                 )
+        tel = self._build_telemetry(st, TokenUsage())
+        if plan.action != "HOLD" and plan.segments:
+            self._emit(
+                st.thread_id,
+                "item.completed",
+                {
+                    "turn_id": st.active_turn_id,
+                    "item_id": f"itm_tel_fold_{uuid.uuid4().hex[:10]}",
+                    "kind": "telemetry",
+                    "status": "completed",
+                    "telemetry": tel,
+                },
+            )
         return {
             "action": plan.action,
+            "reason": plan.reason,
             "segments": plan.segments,
             "horizon_step": st.engine.horizon_step,
+            "before_tokens": before_tokens,
+            "after_tokens": after_tokens,
+            "saved_tokens": saved_tokens,
+            "telemetry": tel,
         }
 
     async def _rpc_trace_export(self, params: dict[str, Any]) -> dict[str, Any]:

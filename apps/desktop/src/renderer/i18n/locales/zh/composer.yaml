@@ -99,6 +99,7 @@ composer.downloadImage: 下载图片
 composer.zoomIn: 放大
 composer.zoomOut: 缩小
 composer.resetZoom: 重置缩放
+composer.compactingContext: 正在压缩上下文…
 
 # ---- mention (32) ----
 mention.hint: ↑↓ 选择 · Enter 确认 · Backspace 返回 · Esc 关闭

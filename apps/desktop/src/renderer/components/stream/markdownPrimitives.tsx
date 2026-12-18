@@ -19,6 +19,56 @@ export const LocalLinkContext = createContext<((href: string) => void) | null>(n
 // Pure Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Normalizes a safe local/workspace file link (`docs/README.md`, `./a.ts#L10`,
+ * `/abs/path.md`, or `file:///abs/path.md#L10-L20`) into a clean path suitable
+ * for `fs.read` RPC, rejecting dangerous schemes (`javascript:`, `data:`, etc.).
+ */
+export function normalizeLocalFileHref(url: string): string | null {
+  const clean = url.trim();
+  if (!clean || clean.startsWith('#')) return null;
+  const low = clean.toLowerCase();
+  if (
+    low.startsWith('javascript:') ||
+    low.startsWith('vbscript:') ||
+    low.startsWith('data:') ||
+    low.startsWith('mailto:') ||
+    low.startsWith('http://') ||
+    low.startsWith('https://')
+  ) {
+    return null;
+  }
+
+  let pathPart = clean;
+  if (low.startsWith('file://')) {
+    pathPart = clean.slice('file://'.length);
+    if (pathPart.toLowerCase().startsWith('localhost/')) {
+      pathPart = pathPart.slice('localhost'.length);
+    }
+    // Strip leading slash before Windows drive letter: `/C:/foo` -> `C:/foo`
+    if (/^\/[a-zA-Z]:[\\/]/.test(pathPart)) {
+      pathPart = pathPart.slice(1);
+    }
+  } else if (clean.includes('://') || low.startsWith('file:')) {
+    return null;
+  }
+
+  // Strip fragment (#L10-L20) and query string before passing to fs.read.
+  const hashIdx = pathPart.indexOf('#');
+  if (hashIdx >= 0) pathPart = pathPart.slice(0, hashIdx);
+  const queryIdx = pathPart.indexOf('?');
+  if (queryIdx >= 0) pathPart = pathPart.slice(0, queryIdx);
+
+  try {
+    pathPart = decodeURIComponent(pathPart);
+  } catch {
+    // Keep raw path if percent-encoding is malformed.
+  }
+
+  const trimmed = pathPart.trim();
+  return trimmed ? trimmed : null;
+}
+
 /** Returns true for safe workspace-relative paths (rejecting scheme/protocol injections). */
 export function isSafeRelativeWorkspaceLink(url: string): boolean {
   const clean = url.trim();
@@ -149,7 +199,7 @@ export const MarkdownImage = memo(function MarkdownImage({
   );
 });
 
-/** Renders a workspace-relative clickable link when a local-link handler is present. */
+/** Renders a workspace/local clickable link when a local-link handler is present. */
 export const LocalOrStaticLink = memo(function LocalOrStaticLink({
   url,
   title,
@@ -160,12 +210,13 @@ export const LocalOrStaticLink = memo(function LocalOrStaticLink({
   children: ReactNode;
 }) {
   const onOpenLocalLink = useContext(LocalLinkContext);
-  if (onOpenLocalLink && isSafeRelativeWorkspaceLink(url)) {
+  const normalizedTarget = onOpenLocalLink ? normalizeLocalFileHref(url) : null;
+  if (onOpenLocalLink && normalizedTarget) {
     return (
       <button
         type="button"
-        title={title || url}
-        onClick={() => onOpenLocalLink(url)}
+        title={title || normalizedTarget}
+        onClick={() => onOpenLocalLink(normalizedTarget)}
         className={cx('inline p-0 text-left', LINK_CLS)}
       >
         {children}

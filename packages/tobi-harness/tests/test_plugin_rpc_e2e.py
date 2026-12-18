@@ -561,6 +561,9 @@ class PluginRpcE2ETests(unittest.IsolatedAsyncioTestCase):
             {"plugin_id": "acme/demo-ext", "view_id": "demo-panel", "thread_id": tid_after},
         )
         self.assertEqual(tree["schema_version"], "1")
+        self.assertEqual(tree["tree"]["schema_version"], "1")
+        self.assertEqual(tree["plugin_id"], "acme/demo-ext")
+        self.assertEqual(tree["view_id"], "demo-panel")
         acted = await self.kernel.handle_rpc(
             "plugin.ui.action",
             {

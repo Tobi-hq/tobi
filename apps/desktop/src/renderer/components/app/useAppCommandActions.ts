@@ -296,6 +296,9 @@ export function useAppCommandActions({
 
   const handleCommandResult = useCallback(
     (text: string, res?: CommandExecuteResult, command?: string) => {
+      if (res?.telemetry) {
+        setTelemetry(res.telemetry);
+      }
       if (res?.export_json) {
         const fileName = `tobi-export-${thread?.thread_id ?? 'thread'}.json`;
         try {
@@ -355,7 +358,7 @@ export function useAppCommandActions({
 
       toast(text, { tone: 'info' });
     },
-    [setCommandOutputModal, setStream, t, thread?.thread_id, toast, view],
+    [setCommandOutputModal, setStream, setTelemetry, t, thread?.thread_id, toast, view],
   );
 
   const runSlashCommand = useCallback(
@@ -368,6 +371,9 @@ export function useAppCommandActions({
         }
         openInspectorTab('btw', parsed.args.trim() || undefined, undefined, Boolean(parsed.args.trim()));
         return;
+      }
+      if (parsed?.name === 'compact' && thread?.thread_id) {
+        toast(t('composer.compactingContext'), { tone: 'info' });
       }
       await executeSlashCommand({
         rawInput,

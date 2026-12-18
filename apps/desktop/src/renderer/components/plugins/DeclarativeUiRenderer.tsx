@@ -83,10 +83,16 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
         thread_id: threadId ?? undefined,
         params: renderParams,
       });
-      if (res.tree?.handled === false) onUnhandled?.();
-      setTree(res.tree);
+      const nextTree: PluginUiTree | undefined =
+        res && typeof res === 'object' && res.tree && typeof res.tree === 'object'
+          ? res.tree
+          : res && typeof res === 'object' && ('root' in res || 'children' in res || 'nodes' in res)
+            ? (res as unknown as PluginUiTree)
+            : undefined;
+      if (nextTree?.handled === false) onUnhandled?.();
+      setTree(nextTree ?? null);
       setValues((prev) => ({
-        ...collectInitialValues(normalizeRootNode(res.tree)),
+        ...collectInitialValues(normalizeRootNode(nextTree)),
         ...prev,
       }));
     } catch (e) {

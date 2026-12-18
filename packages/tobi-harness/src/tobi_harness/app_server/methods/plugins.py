@@ -482,9 +482,21 @@ class PluginMethodsMixin:
         await self._ensure_stable_plugins_loaded()
         tid = params.get("thread_id")
         ws = self._require_thread(str(tid)).workspace_root if tid else self.default_workspace
-        return await self.plugin_host.render_ui(
-            plugin_id, view_id, thread_id=tid, workspace_root=ws
-        )
+        raw = await self.plugin_host.render_ui(plugin_id, view_id, thread_id=tid, workspace_root=ws)
+        if isinstance(raw, dict) and isinstance(raw.get("tree"), dict):
+            return {
+                "plugin_id": plugin_id,
+                "view_id": view_id,
+                **raw,
+            }
+        if isinstance(raw, dict):
+            return {
+                **raw,
+                "plugin_id": plugin_id,
+                "view_id": view_id,
+                "tree": raw,
+            }
+        return {"plugin_id": plugin_id, "view_id": view_id, "tree": raw}
 
     async def _rpc_plugin_ui_action(self, params: dict[str, Any]) -> dict[str, Any]:
         plugin_id = str(params.get("plugin_id") or "").strip()

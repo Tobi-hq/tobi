@@ -99,6 +99,7 @@ composer.downloadImage: Download image
 composer.zoomIn: Zoom in
 composer.zoomOut: Zoom out
 composer.resetZoom: Reset zoom
+composer.compactingContext: Compacting context…
 
 # ---- mention (32) ----
 mention.hint: ↑↓ navigate · Enter select · Backspace back · Esc close

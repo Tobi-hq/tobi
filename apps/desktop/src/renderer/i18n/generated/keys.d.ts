@@ -351,6 +351,7 @@ export type MsgKey =
   | 'composer.agentMode'
   | 'composer.autoModel'
   | 'composer.closePreview'
+  | 'composer.compactingContext'
   | 'composer.context'
   | 'composer.copiedImage'
   | 'composer.copyImage'

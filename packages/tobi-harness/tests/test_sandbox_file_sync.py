@@ -400,3 +400,22 @@ def test_proxied_backend_info_advertises_file_sync() -> None:
         ),
     )
     assert b.info.supports_file_sync is True
+
+
+def test_default_sync_ignores_match_dot_directories_and_files() -> None:
+    from tobi_harness.sandbox.file_sync import DEFAULT_SYNC_IGNORES, _should_ignore
+
+    patterns = list(DEFAULT_SYNC_IGNORES)
+    assert _should_ignore(".git", patterns) is True
+    assert _should_ignore(".git/HEAD", patterns) is True
+    assert _should_ignore(".git/objects/ab/1234", patterns) is True
+    assert _should_ignore("nested/.git/config", patterns) is True
+    assert _should_ignore(".venv", patterns) is True
+    assert _should_ignore(".venv/bin/python", patterns) is True
+    assert _should_ignore(".DS_Store", patterns) is True
+    assert _should_ignore("sub/.DS_Store", patterns) is True
+    assert _should_ignore("node_modules/pkg/index.js", patterns) is True
+    # Must NOT accidentally strip leading '.' and ignore non-dot paths named 'git' or 'venv'.
+    assert _should_ignore("src/git.py", patterns) is False
+    assert _should_ignore("git/helper.py", patterns) is False
+    assert _should_ignore("README.md", patterns) is False

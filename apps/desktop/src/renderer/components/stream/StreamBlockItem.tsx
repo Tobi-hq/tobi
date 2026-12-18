@@ -176,6 +176,7 @@ export const StreamBlockItem = memo(function StreamBlockItem({
           onFork={onFork ? handleFork : undefined}
           onRetry={isFinal && onRetry && turnPrompt.trim() ? handleRetry : undefined}
           onContextMenu={handleAssistantMenu}
+          onOpenLocalLink={onOpenFile}
         />
       );
       break;
