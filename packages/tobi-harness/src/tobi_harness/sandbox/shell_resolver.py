@@ -52,9 +52,14 @@ class ShellSpec:
         return [self.executable, "-c", command]
 
 
+def _basename_lower(path_str: str) -> str:
+    """Extract lowercase executable basename across both POSIX and Windows separators."""
+    return path_str.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+
+
 def is_blacklisted(executable: str) -> bool:
     """Return True if ``executable`` names a forbidden legacy Windows shell."""
-    return Path(executable).name.lower() in BLACKLIST
+    return _basename_lower(executable) in BLACKLIST
 
 
 def _pwsh_version(exe: str) -> tuple[int, ...] | None:
@@ -129,7 +134,7 @@ def _resolve_shell_uncached(user_pref: str | None, platform_eff: str) -> ShellSp
     if user_pref and not is_blacklisted(user_pref):
         ex = user_pref if Path(user_pref).exists() else shutil.which(user_pref)
         if ex:
-            name = Path(ex).name.lower()
+            name = _basename_lower(ex)
             if "bash" in name:
                 kind = "git-bash"
             elif name.startswith("wsl"):
