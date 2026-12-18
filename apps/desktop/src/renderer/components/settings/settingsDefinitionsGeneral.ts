@@ -86,6 +86,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     control: { type: 'switch' },
     keywords: ['title', 'auto', 'rename', 'summary', 'naming'],
   },
+  {
+    key: 'ui.inspector_keep_alive_limit',
+    category: 'general',
+    section: 'Appearance',
+    label: 'Kept sidebar sessions',
+    hint: 'Maximum number of threads whose side panel (terminals, files, tabs) stays alive when switching conversations.',
+    applies: 'immediate',
+    control: { type: 'number', min: 1, max: 24, step: 1 },
+    keywords: ['inspector', 'sidebar', 'terminal', 'keep alive', 'cache', 'tabs', 'lru'],
+  },
 
   // ---- General › Startup & Security ----------------------------------------
   {

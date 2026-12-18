@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ...errors import (
+    SANDBOX_BACKEND_NOT_FOUND,
     TURN_ALREADY_RUNNING,
     RpcError,
     invalid_params,
@@ -729,6 +730,36 @@ class PluginMethodsMixin:
             if default_config:
                 out["default_config"] = default_config
         return out
+
+    async def _rpc_sandbox_backend_targets(self, params: dict[str, Any]) -> dict[str, Any]:
+        await self._ensure_stable_plugins_loaded()
+        backend_id = str(params.get("backend_id") or "").strip()
+        if not backend_id:
+            raise RpcError(-32602, "backend_id is required")
+        ws_root = str(params.get("workspace_root") or "").strip() or None
+        backends = {b.backend_id: b for b in self.sandbox_registry.list_backends()}
+        info = backends.get(backend_id)
+        if info is None:
+            raise RpcError(SANDBOX_BACKEND_NOT_FOUND, f"Unknown sandbox backend: {backend_id!r}")
+        if not info.plugin_id or not info.supports_targets:
+            return {
+                "backend_id": backend_id,
+                "supports_targets": False,
+                "targets": [],
+            }
+        host = getattr(self, "plugin_host", None)
+        if host is None or not host.is_running:
+            return {
+                "backend_id": backend_id,
+                "supports_targets": True,
+                "targets": [],
+            }
+        res = await host.sandbox_backend_targets(backend_id, workspace_root=ws_root)
+        return {
+            "backend_id": backend_id,
+            "supports_targets": bool(res.get("supports_targets", True)),
+            "targets": list(res.get("targets") or []),
+        }
 
     async def _rpc_sandbox_session_status(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])

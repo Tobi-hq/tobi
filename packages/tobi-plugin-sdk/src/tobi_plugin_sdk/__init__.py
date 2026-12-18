@@ -117,6 +117,7 @@ if TYPE_CHECKING:
         SandboxCapabilities,
         SandboxSession,
         SandboxSessionInfo,
+        SandboxTarget,
         SessionCreateRequest,
         SessionState,
     )
@@ -237,6 +238,7 @@ _EXPORT_MODULES: dict[str, str] = {
     "PortForwardInfo": ".sandbox",
     "PtyInfo": ".sandbox",
     "PtyOpenRequest": ".sandbox",
+    "SandboxTarget": ".sandbox",
     "PortForwardRequest": ".sandbox",
     "PortForwardState": ".sandbox",
     "PortProtocol": ".sandbox",
@@ -376,6 +378,7 @@ __all__ = [
     "PortForwardInfo",
     "PtyInfo",
     "PtyOpenRequest",
+    "SandboxTarget",
     "FileSyncDirection",
     "FileSyncState",
     "FileSyncConflictPolicy",

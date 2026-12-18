@@ -24,6 +24,7 @@ export interface ThreadHeaderProps {
   title: string;
   client: TobiRpcClient;
   threadId: string;
+  sandboxBackend?: string | null;
   parentThreadId?: string | null;
   parentThreadTitle?: string;
   subagentMeta?: SubagentThreadMeta | null;
@@ -107,6 +108,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   title,
   client,
   threadId,
+  sandboxBackend,
   parentThreadId,
   parentThreadTitle,
   subagentMeta,
@@ -241,6 +243,18 @@ export const ThreadHeader = memo(function ThreadHeader({
               >
                 <OverflowTooltip text={title} side="bottom" className="max-w-full" />
               </button>
+            )}
+            {sandboxBackend && sandboxBackend !== 'local-os' && (
+              <span
+                title={sandboxBackend}
+                className="app-no-drag inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-surface-container-low px-2 py-0 leading-5 font-label text-label-sm text-on-surface-variant"
+              >
+                <Icon
+                  name={sandboxBackend === 'docker' ? 'deployed_code' : 'cloud'}
+                  size={12}
+                />
+                <span className="max-w-[96px] truncate">{sandboxBackend}</span>
+              </span>
             )}
           </>
         )}

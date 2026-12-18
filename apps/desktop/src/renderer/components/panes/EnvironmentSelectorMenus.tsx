@@ -3,7 +3,7 @@
  * and sandbox backend dropdown menus for `NewConversationView`.
  */
 import { useMemo, type CSSProperties } from 'react';
-import type { SandboxBackendInfo } from '../../../rpc/protocol';
+import type { SandboxBackendInfo, SandboxTargetInfo } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import {
   ENVS,
@@ -268,6 +268,123 @@ export function SandboxBackendMenu({
                     {b.supports_suspend_resume ? ` · ${t('newConv.sandboxSuspendResume')}` : ''}
                     {b.supports_native_checkpoint ? ` · ${t('newConv.sandboxNativeSnapshot')}` : ''}
                   </div>
+                </div>
+                {selected && (
+                  <span className="inline-flex h-5 shrink-0 items-center">
+                    <Icon name="check" size={15} className="text-on-surface" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Dropdown selecting a specific target instance/profile for a SandboxBackend supporting `list_targets`. */
+export function SandboxTargetMenu({
+  targets,
+  selectedTargetId,
+  loading,
+  open,
+  onToggle,
+  onClose,
+  onSelectTarget,
+}: {
+  targets: SandboxTargetInfo[];
+  selectedTargetId?: string;
+  loading?: boolean;
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onSelectTarget: (targetId: string | undefined) => void;
+}) {
+  const { t } = useI18n();
+  const ref = useDismiss(open, onClose);
+  const activeTarget = selectedTargetId
+    ? targets.find((x) => x.target_id === selectedTargetId)
+    : undefined;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={onToggle}
+        className={cx(
+          'inline-flex h-8 max-w-[200px] items-center gap-1 rounded-md px-2 text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container',
+          open && 'bg-surface-container',
+        )}
+      >
+        <Icon name="cloud" size={15} className="shrink-0 text-on-surface-variant" />
+        <span className="truncate font-label text-label-md">
+          {loading
+            ? t('newConv.sandboxTargetLoading')
+            : (activeTarget?.label ?? t('newConv.sandboxTargetDefault'))}
+        </span>
+        <Icon name="keyboard_arrow_down" size={14} className="shrink-0 text-on-surface-variant/70" />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label={t('automations.modal.sandboxTarget')}
+          style={{ '--tobi-origin': 'top left', '--tobi-enter-y': '-6px' } as CSSProperties}
+          className="tobi-popover-in absolute left-0 top-9 z-20 max-h-72 w-72 overflow-y-auto rounded-lg border border-hairline bg-surface-container-lowest p-gutter-2xs shadow-popover"
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={!selectedTargetId}
+            onClick={() => {
+              onSelectTarget(undefined);
+              onClose();
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-md px-gutter-xs py-1 text-left transition-colors hover:bg-surface-container"
+          >
+            <div className="min-w-0">
+              <div className="font-label text-label-md text-on-surface">
+                {t('newConv.sandboxTargetDefault')}
+              </div>
+              <div className="font-body text-body-xs text-on-surface-variant">
+                {t('newConv.sandboxTargetDefaultDesc')}
+              </div>
+            </div>
+            {!selectedTargetId && <Icon name="check" size={15} className="shrink-0 text-on-surface" />}
+          </button>
+          {targets.length === 0 && !loading && (
+            <div className="px-gutter-xs py-2 font-body text-body-xs text-on-surface-variant">
+              {t('newConv.sandboxTargetEmpty')}
+            </div>
+          )}
+          {targets.map((item) => {
+            const selected = item.target_id === selectedTargetId;
+            return (
+              <button
+                key={item.target_id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onSelectTarget(item.target_id);
+                  onClose();
+                }}
+                className="flex w-full items-start justify-between gap-2 rounded-md px-gutter-xs py-1 text-left transition-colors hover:bg-surface-container"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="truncate font-label text-label-md text-on-surface">
+                      {item.label}
+                    </span>
+                    {item.status && <Tag>{item.status}</Tag>}
+                  </div>
+                  {item.description && (
+                    <div className="truncate font-body text-body-xs text-on-surface-variant">
+                      {item.description}
+                    </div>
+                  )}
                 </div>
                 {selected && (
                   <span className="inline-flex h-5 shrink-0 items-center">

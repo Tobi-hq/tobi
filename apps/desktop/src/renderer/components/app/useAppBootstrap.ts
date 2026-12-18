@@ -39,6 +39,7 @@ export interface UseAppBootstrapParams {
   setTheme: Dispatch<SetStateAction<Theme>>;
   setVimMode: Dispatch<SetStateAction<boolean>>;
   setSendShortcut: Dispatch<SetStateAction<'enter' | 'ctrl-enter'>>;
+  setInspectorKeepAliveLimit: Dispatch<SetStateAction<number>>;
   setTier: Dispatch<SetStateAction<SecurityTier>>;
   setLlmAutoApprove: Dispatch<SetStateAction<boolean>>;
   setApproverModelLabel: Dispatch<SetStateAction<string>>;
@@ -76,6 +77,7 @@ export function useAppBootstrap({
   setTheme,
   setVimMode,
   setSendShortcut,
+  setInspectorKeepAliveLimit,
   setTier,
   setLlmAutoApprove,
   setApproverModelLabel,
@@ -107,6 +109,10 @@ export function useAppBootstrap({
       if (vals['ui.language'] !== undefined) setLocale(resolveLocaleFromSetting(vals['ui.language']));
       setVimMode(Boolean(vals['keyboard.vim']));
       setSendShortcut(vals['keyboard.send_shortcut'] === 'Ctrl + Enter' ? 'ctrl-enter' : 'enter');
+      const rawKeepAlive = Number(vals['ui.inspector_keep_alive_limit'] ?? 6);
+      if (Number.isFinite(rawKeepAlive)) {
+        setInspectorKeepAliveLimit(Math.min(24, Math.max(1, Math.round(rawKeepAlive))));
+      }
       if (!activeThreadIdRef.current) {
         setTier(tierFromSetting(vals['security.default_tier']));
         setLlmAutoApprove(Boolean(vals['security.llm_auto_approve']));
@@ -130,6 +136,7 @@ export function useAppBootstrap({
       setLlmAutoApprove,
       setLocale,
       setSendShortcut,
+      setInspectorKeepAliveLimit,
       setTheme,
       setTier,
       setVimMode,

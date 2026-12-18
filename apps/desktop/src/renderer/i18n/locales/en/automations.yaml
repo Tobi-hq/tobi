@@ -161,6 +161,8 @@ automations.modal.policyReadOnly: Read-Only
 automations.modal.policyWorkspaceWrite: Workspace Write (Sandbox Auto)
 automations.modal.policyFullAccess: Full Access
 automations.modal.sandboxBackend: Sandbox backend
+automations.modal.sandboxTarget: Sandbox target
+automations.modal.targetDefault: Default target
 automations.modal.backendDefault: Default OS Sandbox
 automations.modal.worktreeIsolation: Worktree isolation
 automations.modal.worktreeRequired: Required (auto/* branch)

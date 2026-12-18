@@ -93,6 +93,8 @@ class SandboxBackendRegistry:
                 supports_file_sync=bool(
                     caps.supports_file_sync or d.get("fs_mode", "proxied") == "proxied"
                 ),
+                supports_pty=caps.supports_pty,
+                supports_targets=caps.supports_targets,
                 configured=is_configured,
                 capabilities=caps,
             )

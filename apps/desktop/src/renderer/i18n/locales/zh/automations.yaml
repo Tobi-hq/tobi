@@ -161,6 +161,8 @@ automations.modal.policyReadOnly: 只读 (Read-Only)
 automations.modal.policyWorkspaceWrite: 工作区写入 (Sandbox Auto)
 automations.modal.policyFullAccess: 完全访问 (Full Access)
 automations.modal.sandboxBackend: 沙箱后端
+automations.modal.sandboxTarget: 沙箱实例
+automations.modal.targetDefault: 默认实例
 automations.modal.backendDefault: 默认本地 OS 沙箱
 automations.modal.worktreeIsolation: 工作树隔离
 automations.modal.worktreeRequired: 强制隔离（auto/* 分支）

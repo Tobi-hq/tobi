@@ -120,6 +120,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     pendingQuote,
     vimMode,
     sendShortcut,
+    inspectorKeepAliveLimit = 6,
     allCommands,
     slotEntries,
     slotConflicts,
@@ -328,7 +329,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1">
-        {view === 'plugins' ? (
+        {view === 'plugins' && (
           <div key="view:plugins" className="tobi-view-in flex min-w-0 flex-1">
             <Suspense fallback={null}>
               <LazyPluginsView
@@ -360,7 +361,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
               />
             </Suspense>
           </div>
-        ) : view === 'plugin_view' && activePluginView ? (
+        )}
+        {view === 'plugin_view' && activePluginView && (
           <AppPluginViewPane
             client={client}
             activePluginView={activePluginView}
@@ -368,7 +370,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
             railControls={railControls}
             onPluginNotify={handlePluginNotify}
           />
-        ) : view === 'automations' ? (
+        )}
+        {view === 'automations' && (
           <div key="view:automations" className="tobi-view-in flex min-w-0 flex-1">
             <Suspense fallback={null}>
               <LazyAutomationsView
@@ -381,8 +384,17 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
               />
             </Suspense>
           </div>
-        ) : (
-          <>
+        )}
+        <div
+          className={cx(
+            'flex min-h-0 min-w-0 flex-1',
+            (view === 'plugins' ||
+              view === 'automations' ||
+              view === 'settings' ||
+              (view === 'plugin_view' && Boolean(activePluginView))) &&
+              'hidden',
+          )}
+        >
             <div
               ref={split.containerRef}
               onDragOver={handleConversationDragOver}
@@ -417,6 +429,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     streamStore={streamStore}
                     client={client}
                     threadId={thread.thread_id}
+                    sandboxBackend={thread.sandbox_backend}
                     parentThreadId={parentIsArchived ? null : (thread.parent_thread_id ?? null)}
                     parentThreadTitle={
                       !parentIsArchived && thread.parent_thread_id
@@ -712,13 +725,20 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
 
             {inspectorThread && (
               <AppInspectorSlot
-                open={inspectorOpen}
+                open={
+                  inspectorOpen &&
+                  view !== 'plugins' &&
+                  view !== 'automations' &&
+                  view !== 'settings' &&
+                  !(view === 'plugin_view' && Boolean(activePluginView))
+                }
                 client={client}
                 thread={inspectorThread}
                 providers={providers}
                 selectedProvider={selectedProvider}
                 selectedModel={selectedModel}
                 sendShortcut={sendShortcut}
+                maxKept={inspectorKeepAliveLimit}
                 vimMode={vimMode}
                 streamStore={inspectorStreamStore}
                 onClose={() => setInspectorOpen(false)}
@@ -731,8 +751,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 onSendWidgetPrompt={inspectorSendWidgetPrompt}
               />
             )}
-          </>
-        )}
+        </div>
       </div>
     </div>
   );

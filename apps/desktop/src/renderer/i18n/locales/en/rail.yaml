@@ -121,6 +121,10 @@ newConv.configureRemote: Configure remote endpoint…
 newConv.sandboxDefault: "Sandbox: Default"
 newConv.sandboxDefaultTitle: Default OS Sandbox
 newConv.sandboxDefaultDesc: Uses server default local sandbox backend
+newConv.sandboxTargetDefault: Default target
+newConv.sandboxTargetDefaultDesc: Uses plugin or project default instance
+newConv.sandboxTargetLoading: Loading targets…
+newConv.sandboxTargetEmpty: No selectable targets returned
 newConv.sandboxUnconfigured: unconfigured
 newConv.sandboxNoPolicy: no {policy}
 newConv.sandboxSuspendResume: suspend/resume

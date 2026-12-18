@@ -110,6 +110,7 @@ export const ThreadView = memo(function ThreadView({
   streamStore,
   client,
   threadId,
+  sandboxBackend,
   parentThreadId,
   parentThreadTitle,
   subagentMeta,
@@ -280,6 +281,7 @@ export const ThreadView = memo(function ThreadView({
         title={title}
         client={client}
         threadId={threadId}
+        sandboxBackend={sandboxBackend}
         parentThreadId={parentThreadId}
         parentThreadTitle={parentThreadTitle}
         subagentMeta={subagentMeta}

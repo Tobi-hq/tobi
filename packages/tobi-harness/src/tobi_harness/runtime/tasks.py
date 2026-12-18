@@ -64,6 +64,9 @@ class BackgroundTask:
     _reader_tasks: list[asyncio.Task[Any]] = field(default_factory=list)
     _wait_task: asyncio.Task[Any] | None = None
     _job: WindowsJobObject | None = None
+    _sandbox: Any = None
+    _exec_id: str | None = None
+    _streamed_any: bool = False
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
 
     def duration_s(self) -> float:
@@ -161,27 +164,45 @@ class BackgroundTaskManager:
         if not cmd:
             return {"ok": False, "blocked": True, "exit_code": 2, "error": "empty command"}
 
-        # Reject background host spawns when running under container or remote/proxied
-        # sandboxes so background tasks can never escape isolation onto the bare host.
+        # Route container / remote / proxied sandboxes natively through
+        # `sandbox.exec(..., stream=True, exec_id=...)` so background tasks run
+        # inside the isolated sandbox instead of escaping onto the host.
         sandbox_kind = getattr(sandbox, "kind", None)
         sandbox_fs_mode = getattr(sandbox, "fs_mode", None)
         sandbox_backend_id = str(getattr(sandbox, "backend_id", "") or "")
-        if (
+        is_isolated_sandbox = (
             sandbox_fs_mode == "proxied"
             or sandbox_kind in ("local_container", "remote_cloud", "remote_container", "cloud_vm")
             or (sandbox_backend_id and sandbox_backend_id != "local-os")
-        ):
-            backend_label = sandbox_backend_id or str(sandbox_kind or sandbox_fs_mode or "isolated")
-            return {
-                "ok": False,
-                "blocked": True,
-                "exit_code": 126,
-                "error": (
-                    f"background shell tasks are not supported under sandbox backend "
-                    f"{backend_label!r} (would bypass container/remote isolation); "
-                    "run the command in the foreground without background/wait_ms"
-                ),
-            }
+        )
+        if is_isolated_sandbox:
+            if not callable(getattr(sandbox, "exec", None)):
+                backend_label = sandbox_backend_id or str(
+                    sandbox_kind or sandbox_fs_mode or "isolated"
+                )
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "exit_code": 126,
+                    "error": (
+                        f"background shell tasks are not supported under sandbox backend "
+                        f"{backend_label!r} (no sandbox.exec implementation)"
+                    ),
+                }
+            if hasattr(sandbox, "command_allowed"):
+                allowed, reason = sandbox.command_allowed(cmd)
+                if not allowed:
+                    return {"ok": False, "blocked": True, "exit_code": 126, "error": reason}
+            return await self._start_sandbox_task(
+                thread_id,
+                cmd,
+                sandbox=sandbox,
+                cwd=cwd,
+                is_daemon=is_daemon,
+                wait_ms=wait_ms,
+                label=label,
+                env=env,
+            )
 
         # Check sandbox policy on both SandboxLauncher and SandboxSession.
         if hasattr(sandbox, "command_allowed"):
@@ -302,6 +323,141 @@ class BackgroundTaskManager:
             "output": "",
         }
 
+    async def _start_sandbox_task(
+        self,
+        thread_id: str,
+        cmd: str,
+        *,
+        sandbox: Any,
+        cwd: str | None,
+        is_daemon: bool,
+        wait_ms: int | None,
+        label: str | None,
+        env: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        """Run a background task natively inside a container/remote ``SandboxSession``."""
+        task_id = _task_uid()
+        exec_id = f"bg_{task_id}"
+        work_dir = cwd or str(getattr(sandbox, "workspace_root", None) or "")
+        policy = str(getattr(sandbox, "policy", "workspace-write"))
+        task = BackgroundTask(
+            task_id=task_id,
+            thread_id=thread_id,
+            command=cmd,
+            cwd=work_dir,
+            policy=policy,
+            label=label.strip() if isinstance(label, str) and label.strip() else None,
+            is_daemon=bool(is_daemon),
+            _sandbox=sandbox,
+            _exec_id=exec_id,
+        )
+        self._tasks[task.task_id] = task
+        task._wait_task = asyncio.create_task(
+            self._run_sandbox_exec(task, sandbox, cmd, cwd=cwd, env=env)
+        )
+        self._notify(task)
+
+        if wait_ms is not None and int(wait_ms) > 0:
+            wait_sec = max(0.05, float(wait_ms) / 1000.0)
+            try:
+                await asyncio.wait_for(task.done_event.wait(), timeout=wait_sec)
+            except TimeoutError:
+                logs = task.format_logs(tail_lines=40)
+                return {
+                    "ok": True,
+                    "backgrounded": True,
+                    "exit_code": 0,
+                    "task": task.to_dict(),
+                    "output": logs["output"],
+                }
+            logs = task.format_logs(tail_lines=200)
+            return {
+                "ok": task.status == "completed",
+                "backgrounded": False,
+                "exit_code": task.exit_code if task.exit_code is not None else 0,
+                "task": task.to_dict(),
+                "output": logs["output"],
+                "error": task.error,
+            }
+
+        return {
+            "ok": True,
+            "backgrounded": True,
+            "exit_code": 0,
+            "task": task.to_dict(),
+            "output": "",
+        }
+
+    async def _run_sandbox_exec(
+        self,
+        task: BackgroundTask,
+        sandbox: Any,
+        cmd: str,
+        *,
+        cwd: str | None,
+        env: dict[str, str] | None,
+    ) -> None:
+        def _append_chunk(stream_name: str, chunk: str) -> None:
+            if not chunk:
+                return
+            task._streamed_any = True
+            for ln in chunk.splitlines():
+                task.append_line(stream_name, ln)
+
+        def _on_chunk(*args: Any) -> None:
+            if len(args) == 1 and isinstance(args[0], dict):
+                payload = args[0]
+                stream_name = str(payload.get("stream") or "stdout")
+                chunk = str(payload.get("chunk") or "")
+                _append_chunk(stream_name, chunk)
+            elif len(args) >= 2:
+                _append_chunk(str(args[0] or "stdout"), str(args[1] or ""))
+            elif len(args) == 1:
+                _append_chunk("stdout", str(args[0] or ""))
+
+        try:
+            res = await sandbox.exec(
+                cmd,
+                cwd=cwd,
+                env=env,
+                timeout_s=None,
+                stream=True,
+                on_chunk=_on_chunk,
+                exec_id=task._exec_id,
+            )
+            res_dict = res if isinstance(res, dict) else {}
+            if not task._streamed_any:
+                for stream_name in ("stdout", "stderr"):
+                    chunk = str(res_dict.get(stream_name) or "")
+                    if chunk:
+                        for ln in chunk.splitlines():
+                            task.append_line(stream_name, ln)
+            rc = int(res_dict.get("exit_code", 0) or 0)
+            task.exit_code = rc
+            if task.status != "killed":
+                if res_dict.get("blocked"):
+                    task.status = "failed"
+                    task.error = str(res_dict.get("stderr") or "blocked by sandbox policy")
+                else:
+                    task.status = "completed" if rc == 0 else "failed"
+                    if rc != 0 and not task.error:
+                        task.error = (
+                            str(res_dict.get("stderr") or "").strip()
+                            or f"process exited with code {rc}"
+                        )
+        except asyncio.CancelledError:
+            if task.status == "running":
+                task.status = "killed"
+        except Exception as exc:  # noqa: BLE001
+            if task.status != "killed":
+                task.status = "failed"
+                task.error = str(exc)
+        finally:
+            task.ended_at = time.time()
+            task.ended_mono = time.monotonic()
+            task.done_event.set()
+            self._notify(task)
+
     async def _pump_stream(
         self,
         task: BackgroundTask,
@@ -399,6 +555,13 @@ class BackgroundTaskManager:
         task = self._tasks.get(task_id)
         if task is None:
             raise KeyError(f"unknown task_id: {task_id}")
+        if task._sandbox is not None:
+            return {
+                "ok": False,
+                "error": (
+                    f"stdin input is not supported for remote/container background task {task_id}"
+                ),
+            }
         proc = task.process
         if task.status != "running" or proc is None or proc.stdin is None:
             return {"ok": False, "error": f"task {task_id} is not running or has closed stdin"}
@@ -416,6 +579,11 @@ class BackgroundTaskManager:
             raise KeyError(f"unknown task_id: {task_id}")
         if task.status == "running":
             task.status = "killed"
+            if task._sandbox is not None and callable(getattr(task._sandbox, "cancel", None)):
+                try:
+                    await task._sandbox.cancel(task._exec_id)
+                except Exception:  # noqa: BLE001
+                    pass
             if task._job is not None:
                 task._job.terminate(1)
             if task.pid is not None:

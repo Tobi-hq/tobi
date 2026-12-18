@@ -2,7 +2,7 @@
  * NewConversationView — centred empty state with project selector (+ Open folder…),
  * environment/sandbox selectors, and floating Composer with model/tier controls.
  */
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type {
   ActivityEvent,
   CommandDescriptor,
@@ -10,6 +10,7 @@ import type {
   PluginUiViewDescriptor,
   ProviderSummary,
   SandboxBackendInfo,
+  SandboxTargetInfo,
   SlotConflict,
   Telemetry,
   TurnAttachment,
@@ -18,7 +19,17 @@ import type { TobiRpcClient } from '../../rpc/client';
 import { useI18n } from '../i18n';
 import { Composer, type AgentMode, type ExecEnv, type SecurityTier } from './Composer';
 import { pickNewConvGreetingKey } from './newConvGreeting';
-import { EnvSelectorMenu, SandboxBackendMenu } from './panes/EnvironmentSelectorMenus';
+import {
+  EnvSelectorMenu,
+  SandboxBackendMenu,
+  SandboxTargetMenu,
+} from './panes/EnvironmentSelectorMenus';
+import {
+  WORKSPACE_SANDBOX_TARGET_KEY,
+  loadStringRecord,
+  normalizeWorkspaceKey,
+  persistStringRecord,
+} from './app/storage';
 import { WorkspaceSelectorMenu } from './panes/WorkspaceSelectorMenu';
 import { TobiLogoEasterEgg } from './TobiLogoEasterEgg';
 import { ScrollArea } from './ui';
@@ -53,7 +64,11 @@ interface Props {
   reasoningEffort?: Effort | 'default';
   onSelectReasoningEffort?: (effort: Effort | 'default') => void;
   telemetry?: Telemetry | null;
-  onSend: (prompt: string, attachments?: TurnAttachment[]) => void;
+  onSend: (
+    prompt: string,
+    attachments?: TurnAttachment[],
+    sandboxConfig?: Record<string, unknown>,
+  ) => void;
   onAttach?: () => void;
   onOpenPlugins?: () => void;
   onOpenTiboPlugin?: () => void;
@@ -134,6 +149,74 @@ export const NewConversationView = memo(function NewConversationView({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [envMenuOpen, setEnvMenuOpen] = useState(false);
   const [backendMenuOpen, setBackendMenuOpen] = useState(false);
+  const [targetMenuOpen, setTargetMenuOpen] = useState(false);
+  const [targets, setTargets] = useState<SandboxTargetInfo[]>([]);
+  const [targetsLoading, setTargetsLoading] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState<string | undefined>(undefined);
+
+  const activeBackendObj = useMemo(
+    () => (sandboxBackend ? sandboxBackends.find((b) => b.backend_id === sandboxBackend) : undefined),
+    [sandboxBackend, sandboxBackends],
+  );
+  const supportsTargets = Boolean(activeBackendObj?.supports_targets && activeBackendObj.configured);
+  const targetStorageKey = useMemo(() => {
+    if (!sandboxBackend) return '';
+    const wsKey = activeWorkspaceRoot ? normalizeWorkspaceKey(activeWorkspaceRoot) : '__default__';
+    return `${wsKey}::${sandboxBackend}`;
+  }, [activeWorkspaceRoot, sandboxBackend]);
+
+  useEffect(() => {
+    if (!supportsTargets || !client || !sandboxBackend) {
+      setTargets([]);
+      setTargetsLoading(false);
+      setSelectedTargetId(undefined);
+      return;
+    }
+    let cancelled = false;
+    setTargetsLoading(true);
+    const savedMap = loadStringRecord(WORKSPACE_SANDBOX_TARGET_KEY);
+    const savedId = targetStorageKey ? savedMap[targetStorageKey] : undefined;
+    void client
+      .call('sandbox.backend.targets', {
+        backend_id: sandboxBackend,
+        ...(activeWorkspaceRoot ? { workspace_root: activeWorkspaceRoot } : {}),
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res.targets) ? res.targets : [];
+        setTargets(list);
+        if (savedId && list.some((x) => x.target_id === savedId)) {
+          setSelectedTargetId(savedId);
+        } else {
+          const def = list.find((x) => x.is_default);
+          setSelectedTargetId(def?.target_id);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTargets([]);
+          setSelectedTargetId(undefined);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTargetsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspaceRoot, client, sandboxBackend, supportsTargets, targetStorageKey]);
+
+  const handleSelectTarget = (nextId: string | undefined) => {
+    setSelectedTargetId(nextId);
+    if (!targetStorageKey) return;
+    const map = { ...loadStringRecord(WORKSPACE_SANDBOX_TARGET_KEY) };
+    if (nextId) {
+      map[targetStorageKey] = nextId;
+    } else {
+      delete map[targetStorageKey];
+    }
+    persistStringRecord(WORKSPACE_SANDBOX_TARGET_KEY, map);
+  };
 
   return (
     <ScrollArea
@@ -194,10 +277,28 @@ export const NewConversationView = memo(function NewConversationView({
                 onToggle={() => {
                   setProjectMenuOpen(false);
                   setEnvMenuOpen(false);
+                  setTargetMenuOpen(false);
                   setBackendMenuOpen((v) => !v);
                 }}
                 onClose={() => setBackendMenuOpen(false)}
                 onSandboxBackendChange={onSandboxBackendChange}
+              />
+            )}
+
+            {supportsTargets && (
+              <SandboxTargetMenu
+                targets={targets}
+                selectedTargetId={selectedTargetId}
+                loading={targetsLoading}
+                open={targetMenuOpen}
+                onToggle={() => {
+                  setProjectMenuOpen(false);
+                  setEnvMenuOpen(false);
+                  setBackendMenuOpen(false);
+                  setTargetMenuOpen((v) => !v);
+                }}
+                onClose={() => setTargetMenuOpen(false)}
+                onSelectTarget={handleSelectTarget}
               />
             )}
           </div>
@@ -210,7 +311,10 @@ export const NewConversationView = memo(function NewConversationView({
                 const text = promptText ?? prompt;
                 if (!text.trim() && (!atts || atts.length === 0)) return;
                 setPrompt('');
-                onSend(text, atts);
+                const activeTarget = selectedTargetId
+                  ? targets.find((x) => x.target_id === selectedTargetId)
+                  : undefined;
+                onSend(text, atts, activeTarget?.config);
               }}
               rows={3}
               focusTrigger={focusTrigger}

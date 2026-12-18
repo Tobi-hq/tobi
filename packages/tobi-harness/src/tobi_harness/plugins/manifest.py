@@ -90,6 +90,8 @@ class SandboxCapSpec(_ManifestModel):
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
     supports_file_sync: bool = False
+    supports_pty: bool = False
+    supports_targets: bool = False
 
 
 CANONICAL_SLOTS: frozenset[str] = frozenset(

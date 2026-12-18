@@ -121,6 +121,10 @@ newConv.configureRemote: 配置远程服务器地址…
 newConv.sandboxDefault: 沙箱：默认
 newConv.sandboxDefaultTitle: 默认本地沙箱
 newConv.sandboxDefaultDesc: 使用服务端默认本地沙箱后端
+newConv.sandboxTargetDefault: 默认实例
+newConv.sandboxTargetDefaultDesc: 使用插件或项目配置的默认沙箱实例
+newConv.sandboxTargetLoading: 加载实例中…
+newConv.sandboxTargetEmpty: 暂无可选沙箱实例
 newConv.sandboxUnconfigured: 未配置
 newConv.sandboxNoPolicy: 不支持 {policy}
 newConv.sandboxSuspendResume: 支持休眠/恢复

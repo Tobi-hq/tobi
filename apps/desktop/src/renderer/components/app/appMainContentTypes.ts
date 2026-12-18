@@ -140,6 +140,7 @@ export interface AppMainContentProps {
   pendingQuote: { nonce: number; text: string } | null;
   vimMode: boolean;
   sendShortcut: 'enter' | 'ctrl-enter';
+  inspectorKeepAliveLimit?: number;
   allCommands: CommandDescriptor[];
   slotEntries: PluginUiViewDescriptor[];
   slotConflicts: SlotConflict[];

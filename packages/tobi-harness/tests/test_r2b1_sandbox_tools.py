@@ -157,24 +157,90 @@ def test_proxied_sandbox_set_policy_rejects_live_switch(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_background_task_rejects_docker_and_proxied_sandboxes(tmp_path: Path) -> None:
+async def test_background_task_routes_isolated_sandboxes_natively(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Isolated container/remote sandboxes execute background tasks via sandbox.exec, never host spawn."""
+    import asyncio
+
+    import tobi_harness.runtime.tasks as tasks_mod
+
+    host_spawned = {"called": False}
+
+    async def _forbid_host_spawn(*args: Any, **kwargs: Any) -> Any:
+        host_spawned["called"] = True
+        raise AssertionError("host spawn_async must never be called for isolated sandboxes")
+
+    monkeypatch.setattr(tasks_mod, "spawn_async", _forbid_host_spawn)
     mgr = BackgroundTaskManager()
 
-    docker_sess = DockerSandboxSession(
-        thread_id="thr_1",
-        workspace_root=str(tmp_path),
-        policy="workspace-write",
-    )
-    res_dkr = await mgr.start("thr_1", "echo hi", sandbox=docker_sess)
-    assert res_dkr["ok"] is False
-    assert res_dkr["blocked"] is True
-    assert res_dkr["exit_code"] == 126
+    # 1. Proxied remote sandbox executes via sandbox.exec + supports cancel via sandbox.cancel.
+    exec_calls: list[dict[str, Any]] = []
+    cancel_calls: list[str | None] = []
+    release_evt = asyncio.Event()
 
-    proxied_sess = _make_proxied_session(tmp_path, policy="workspace-write")
-    res_prx = await mgr.start("thr_1", "echo hi", sandbox=proxied_sess)
-    assert res_prx["ok"] is False
-    assert res_prx["blocked"] is True
-    assert res_prx["exit_code"] == 126
+    class _FakeRemoteSandbox:
+        kind = "remote_cloud"
+        fs_mode = "proxied"
+        backend_id = "instabox"
+        policy = "workspace-write"
+        workspace_root = "/data/workspace"
+
+        def command_allowed(self, cmd: str) -> tuple[bool, str]:
+            return True, ""
+
+        async def exec(
+            self,
+            command: str,
+            *,
+            cwd: str | None = None,
+            env: dict[str, str] | None = None,
+            timeout_s: float | None = None,
+            stream: bool = False,
+            on_chunk: Any = None,
+            exec_id: str | None = None,
+        ) -> dict[str, Any]:
+            exec_calls.append({"command": command, "stream": stream, "exec_id": exec_id})
+            if on_chunk is not None:
+                on_chunk({"exec_id": exec_id, "stream": "stdout", "chunk": "from-remote-vm\n"})
+            if "sleep" in command:
+                await release_evt.wait()
+            return {"exit_code": 0, "stdout": "from-remote-vm\n", "stderr": ""}
+
+        async def cancel(self, exec_id: str | None = None) -> bool:
+            cancel_calls.append(exec_id)
+            release_evt.set()
+            return True
+
+    remote = _FakeRemoteSandbox()
+    res_fast = await mgr.start("thr_1", "uname -a", sandbox=remote, wait_ms=1000)
+    assert res_fast["ok"] is True
+    assert res_fast["backgrounded"] is False
+    assert "from-remote-vm" in res_fast["output"]
+    assert host_spawned["called"] is False
+
+    res_bg = await mgr.start("thr_1", "sleep 60", sandbox=remote)
+    assert res_bg["ok"] is True
+    assert res_bg["backgrounded"] is True
+    tid = res_bg["task"]["task_id"]
+    kill_res = await mgr.kill_task(tid)
+    assert kill_res["ok"] is True
+    assert len(cancel_calls) == 1
+    assert cancel_calls[0] == f"bg_{tid}"
+    assert host_spawned["called"] is False
+
+    # 2. An isolated sandbox without an exec method is still rejected (never falls back to host).
+    class _BrokenIsolatedSandbox:
+        kind = "remote_cloud"
+        fs_mode = "proxied"
+        backend_id = "broken-cloud"
+        policy = "workspace-write"
+
+    res_broken = await mgr.start("thr_1", "echo hi", sandbox=_BrokenIsolatedSandbox())
+    assert res_broken["ok"] is False
+    assert res_broken["blocked"] is True
+    assert res_broken["exit_code"] == 126
+    assert host_spawned["called"] is False
 
 
 @pytest.mark.asyncio

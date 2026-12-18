@@ -2,11 +2,13 @@
  * AutomationExecutionFields — Execution, Sandbox, Worktree Isolation, Approval
  * Policy, and Model Override fieldset inside `AutomationEditorModal`.
  */
+import { useEffect, useMemo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type {
   OnApprovalRequiredPolicy,
   SandboxBackendInfo,
   SandboxPolicy,
+  SandboxTargetInfo,
   WorktreeIsolationMode,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
@@ -37,6 +39,42 @@ export function AutomationExecutionFields({
   onPatch,
 }: AutomationExecutionFieldsProps) {
   const { t } = useI18n();
+  const [targets, setTargets] = useState<SandboxTargetInfo[]>([]);
+
+  const selectedBackendObj = useMemo(
+    () => (form.sandboxBackend ? sandboxBackends.find((b) => b.backend_id === form.sandboxBackend) : undefined),
+    [form.sandboxBackend, sandboxBackends],
+  );
+  const supportsTargets = Boolean(selectedBackendObj?.supports_targets && selectedBackendObj.configured);
+
+  useEffect(() => {
+    if (!supportsTargets || !form.sandboxBackend) {
+      setTargets([]);
+      return;
+    }
+    let cancelled = false;
+    void client
+      .call('sandbox.backend.targets', {
+        backend_id: form.sandboxBackend,
+        ...(form.workspaceRoot ? { workspace_root: form.workspaceRoot } : {}),
+      })
+      .then((res) => {
+        if (!cancelled) setTargets(Array.isArray(res.targets) ? res.targets : []);
+      })
+      .catch(() => {
+        if (!cancelled) setTargets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, form.sandboxBackend, form.workspaceRoot, supportsTargets]);
+
+  const activeTargetId = useMemo(() => {
+    if (!form.sandboxConfig || Object.keys(form.sandboxConfig).length === 0) return '';
+    const serialized = JSON.stringify(form.sandboxConfig);
+    const hit = targets.find((x) => JSON.stringify(x.config) === serialized);
+    return hit?.target_id ?? '';
+  }, [form.sandboxConfig, targets]);
 
   return (
     <fieldset className="flex flex-col gap-gutter-xs rounded border border-hairline bg-surface-container-low/50 p-3">
@@ -104,7 +142,7 @@ export function AutomationExecutionFields({
           <Select<string>
             label={t('automations.modal.sandboxBackend')}
             value={form.sandboxBackend}
-            onChange={(sandboxBackend) => onPatch({ sandboxBackend })}
+            onChange={(sandboxBackend) => onPatch({ sandboxBackend, sandboxConfig: {} })}
             align="left"
             buttonClassName="w-full max-w-none bg-surface-container-lowest"
             options={[
@@ -116,6 +154,31 @@ export function AutomationExecutionFields({
             ]}
           />
         </div>
+
+        {supportsTargets && (
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-label-sm text-on-surface-variant">
+              {t('automations.modal.sandboxTarget')}
+            </span>
+            <Select<string>
+              label={t('automations.modal.sandboxTarget')}
+              value={activeTargetId}
+              onChange={(targetId) => {
+                const picked = targetId ? targets.find((x) => x.target_id === targetId) : undefined;
+                onPatch({ sandboxConfig: picked ? { ...picked.config } : {} });
+              }}
+              align="left"
+              buttonClassName="w-full max-w-none bg-surface-container-lowest"
+              options={[
+                { value: '', label: t('automations.modal.targetDefault') },
+                ...targets.map((item) => ({
+                  value: item.target_id,
+                  label: item.status ? `${item.label} (${item.status})` : item.label,
+                })),
+              ]}
+            />
+          </div>
+        )}
 
         <div className="flex flex-col gap-1">
           <span className="font-label text-label-sm text-on-surface-variant">

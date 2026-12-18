@@ -144,66 +144,7 @@ export function App() {
     );
   }
 
-  if (s.view === 'settings') {
-    return (
-      <AppSettingsScreen
-        client={s.client}
-        resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
-        projects={derived.projects}
-        workspaceOptions={derived.workspaceOptions}
-        managedProjects={s.managedProjects}
-        visibleWorkspaces={derived.visibleWorkspaces}
-        settingsProjectKey={s.settingsProjectKey}
-        settingsScope={s.settingsScope}
-        settingsInitialCategory={s.settingsInitialCategory}
-        settingsInitialProviderName={s.settingsInitialProviderName}
-        transportStatus={s.transportStatus}
-        restartingServer={s.restartingServer}
-        slotEntries={s.slotEntries}
-        slotConflicts={s.slotConflicts}
-        archivedThreads={derived.archivedThreadItems}
-        onOpenArchivedThread={(id) => {
-          s.setSettingsInitialCategory(null);
-          s.setSettingsInitialProviderName(null);
-          s.setView('conversation');
-          void workspace.resumeThread(id);
-        }}
-        onUnarchiveThread={actions.unarchiveThread}
-        onDeleteThread={actions.deleteThread}
-        onRestoreAllArchived={actions.unarchiveAllThreads}
-        onDeleteAllArchived={actions.deleteAllArchivedThreads}
-        setSettingsInitialCategory={s.setSettingsInitialCategory}
-        setSettingsInitialProviderName={s.setSettingsInitialProviderName}
-        onOpenProviderPlugins={() => {
-          s.setPluginsFocus({
-            tab: 'marketplace',
-            capabilityFilter: 'providers',
-            nonce: Date.now(),
-          });
-          s.setView('plugins');
-        }}
-        onOpenPluginDetail={(pluginId) => {
-          s.setPluginsFocus({
-            tab: 'installed',
-            pluginId,
-            nonce: Date.now(),
-          });
-          s.setView('plugins');
-        }}
-        setView={s.setView}
-        setActiveWorkspaceRoot={s.setActiveWorkspaceRoot}
-        setActiveProjectId={s.setActiveProjectId}
-        setTheme={s.setTheme}
-        applySettingsValues={bootstrap.applySettingsValues}
-        refreshProjects={bootstrap.refreshProjects}
-        refreshRecentThreads={bootstrap.refreshRecentThreads}
-        refreshProviders={bootstrap.refreshProviders}
-        refreshExtensions={bootstrap.refreshExtensions}
-        restartBackend={restartBackend}
-      />
-    );
-  }
-
+  const isSettingsView = s.view === 'settings';
   const canGoBack = s.navHistory.index > 0;
   const canGoForward = s.navHistory.index < s.navHistory.items.length - 1;
   const primaryActiveThreadId =
@@ -226,7 +167,66 @@ export function App() {
   ) : undefined;
 
   return (
-    <div className="flex h-full min-h-0">
+    <>
+      {isSettingsView && (
+        <AppSettingsScreen
+          client={s.client}
+          resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
+          projects={derived.projects}
+          workspaceOptions={derived.workspaceOptions}
+          managedProjects={s.managedProjects}
+          visibleWorkspaces={derived.visibleWorkspaces}
+          settingsProjectKey={s.settingsProjectKey}
+          settingsScope={s.settingsScope}
+          settingsInitialCategory={s.settingsInitialCategory}
+          settingsInitialProviderName={s.settingsInitialProviderName}
+          transportStatus={s.transportStatus}
+          restartingServer={s.restartingServer}
+          slotEntries={s.slotEntries}
+          slotConflicts={s.slotConflicts}
+          archivedThreads={derived.archivedThreadItems}
+          onOpenArchivedThread={(id) => {
+            s.setSettingsInitialCategory(null);
+            s.setSettingsInitialProviderName(null);
+            s.setView('conversation');
+            void workspace.resumeThread(id);
+          }}
+          onUnarchiveThread={actions.unarchiveThread}
+          onDeleteThread={actions.deleteThread}
+          onRestoreAllArchived={actions.unarchiveAllThreads}
+          onDeleteAllArchived={actions.deleteAllArchivedThreads}
+          setSettingsInitialCategory={s.setSettingsInitialCategory}
+          setSettingsInitialProviderName={s.setSettingsInitialProviderName}
+          onOpenProviderPlugins={() => {
+            s.setPluginsFocus({
+              tab: 'marketplace',
+              capabilityFilter: 'providers',
+              nonce: Date.now(),
+            });
+            s.setView('plugins');
+          }}
+          onOpenPluginDetail={(pluginId) => {
+            s.setPluginsFocus({
+              tab: 'installed',
+              pluginId,
+              nonce: Date.now(),
+            });
+            s.setView('plugins');
+          }}
+          setView={s.setView}
+          setActiveWorkspaceRoot={s.setActiveWorkspaceRoot}
+          setActiveProjectId={s.setActiveProjectId}
+          setTheme={s.setTheme}
+          applySettingsValues={bootstrap.applySettingsValues}
+          refreshProjects={bootstrap.refreshProjects}
+          refreshRecentThreads={bootstrap.refreshRecentThreads}
+          refreshProviders={bootstrap.refreshProviders}
+          refreshExtensions={bootstrap.refreshExtensions}
+          restartBackend={restartBackend}
+        />
+      )}
+
+      <div className={isSettingsView ? 'hidden' : 'flex h-full min-h-0'}>
       <LeftRail
         activeView={s.view}
         onNavigate={(v) => {
@@ -414,6 +414,7 @@ export function App() {
         pendingQuote={s.pendingQuote}
         vimMode={s.vimMode}
         sendShortcut={s.sendShortcut}
+        inspectorKeepAliveLimit={s.inspectorKeepAliveLimit}
         allCommands={actions.allCommands}
         slotEntries={s.slotEntries}
         slotConflicts={s.slotConflicts}
@@ -503,6 +504,7 @@ export function App() {
           />
         </Suspense>
       )}
-    </div>
+      </div>
+    </>
   );
 }

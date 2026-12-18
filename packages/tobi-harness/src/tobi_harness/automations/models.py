@@ -91,6 +91,7 @@ class ExecutionSpec(_AutomationModel):
     profile: ProfileName | None = None
     billing_mode: BillingMode | None = None
     sandbox_backend: str = "local-os"
+    sandbox_config: dict[str, Any] = Field(default_factory=dict)
     sandbox_policy: SandboxPolicy = "workspace-write"
     approval_policy: ApprovalPolicy = "on-request"
     worktree_isolation: WorktreeIsolation = "required"

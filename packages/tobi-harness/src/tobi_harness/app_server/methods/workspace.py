@@ -658,6 +658,7 @@ class WorkspaceMethodsMixin:
                     rows=rows,
                     cwd=getattr(sb_session, "workspace_handle", None) or None,
                     shell=requested_str or None,
+                    env={"TERM": "xterm-256color", "COLORTERM": "truecolor"},
                 )
                 pty_id = str(pty_info.get("pty_id") or "")
                 if pty_id:

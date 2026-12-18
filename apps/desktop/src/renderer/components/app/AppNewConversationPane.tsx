@@ -87,6 +87,12 @@ export interface AppNewConversationPaneProps {
     initialPrompt?: string,
     projectIdOverride?: string | null,
     initialAttachments?: TurnAttachment[],
+    opts?: {
+      displayPrompt?: string;
+      planMode?: boolean;
+      goalMode?: boolean;
+      sandboxConfig?: Record<string, unknown>;
+    },
   ) => Promise<void>;
   pickFolder: () => Promise<string | null>;
   setView: Dispatch<SetStateAction<NavView>>;
@@ -286,18 +292,30 @@ export function AppNewConversationPane({
           onSelectReasoningEffort={(eff) => void selectReasoningEffort(eff)}
           telemetry={telemetry}
           focusTrigger={newConvFocusSeq}
-          onSend={(text, atts) => {
+          onSend={(text, atts, sandboxConfig) => {
             if (text.trim().startsWith('/')) {
               void runSlashCommand(text.trim());
               return;
             }
             if (resolvedWorkspaceRoot) {
-              void openWorkspace(resolvedWorkspaceRoot, text, activeManagedProject?.project_id, atts);
+              void openWorkspace(
+                resolvedWorkspaceRoot,
+                text,
+                activeManagedProject?.project_id,
+                atts,
+                sandboxConfig ? { sandboxConfig } : undefined,
+              );
             } else {
               void (async () => {
                 const chosen = await pickFolder();
                 if (chosen) {
-                  await openWorkspace(chosen, text, undefined, atts);
+                  await openWorkspace(
+                    chosen,
+                    text,
+                    undefined,
+                    atts,
+                    sandboxConfig ? { sandboxConfig } : undefined,
+                  );
                 } else {
                   cancelPendingFlight();
                 }

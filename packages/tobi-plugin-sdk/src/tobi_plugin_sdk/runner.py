@@ -377,6 +377,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             "sandbox.pty.write": self._sandbox_pty_write,
             "sandbox.pty.resize": self._sandbox_pty_resize,
             "sandbox.pty.close": self._sandbox_pty_close,
+            "sandbox.backend.targets": self._sandbox_backend_targets,
             "ui.render": self._ui_render,
             "ui.action": self._ui_action,
             "sink.deliver": self._sink_deliver,

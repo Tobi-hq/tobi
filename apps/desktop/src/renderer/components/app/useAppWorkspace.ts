@@ -214,7 +214,12 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
       initialPrompt?: string,
       projectIdOverride?: string | null,
       initialAttachments?: TurnAttachment[],
-      opts?: { displayPrompt?: string; planMode?: boolean; goalMode?: boolean },
+      opts?: {
+        displayPrompt?: string;
+        planMode?: boolean;
+        goalMode?: boolean;
+        sandboxConfig?: Record<string, unknown>;
+      },
     ) => {
       const flightId = claimPendingFlight();
       const target = workspaceRoot.trim();
@@ -257,6 +262,9 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
           provider: selectedProvider,
           model: selectedModel,
           sandbox_backend: selectedSandboxBackend,
+          ...(opts?.sandboxConfig && Object.keys(opts.sandboxConfig).length > 0
+            ? { sandbox_config: opts.sandboxConfig }
+            : {}),
           plan_mode: opts?.planMode ?? modeFlags.plan_mode,
           goal_mode: opts?.goalMode ?? modeFlags.goal_mode,
           llm_auto_approve: llmAutoApprove,

@@ -276,6 +276,11 @@ class SandboxPtyCloseParams(SdkModel):
     pty_id: str
 
 
+class SandboxBackendTargetsParams(SdkModel):
+    backend_id: str
+    workspace_root: str | None = None
+
+
 class UiRenderParams(SdkModel):
     plugin_id: str
     view_id: str

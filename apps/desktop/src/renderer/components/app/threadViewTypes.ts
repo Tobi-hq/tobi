@@ -35,6 +35,7 @@ export interface ThreadViewProps {
   streamStore?: StreamStore;
   client: TobiRpcClient;
   threadId: string;
+  sandboxBackend?: string | null;
   parentThreadId?: string | null;
   parentThreadTitle?: string;
   subagentMeta?: SubagentThreadMeta | null;

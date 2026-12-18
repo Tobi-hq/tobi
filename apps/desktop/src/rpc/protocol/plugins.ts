@@ -508,9 +508,20 @@ export interface SandboxBackendInfo {
   supports_suspend_resume: boolean;
   supports_port_forward?: boolean;
   supports_file_sync?: boolean;
+  supports_pty?: boolean;
+  supports_targets?: boolean;
   configured: boolean;
   missing_secrets?: string[];
   sandbox_enforcement?: SandboxEnforcementInfo;
+}
+
+export interface SandboxTargetInfo {
+  target_id: string;
+  label: string;
+  description?: string | null;
+  status?: string | null;
+  config: Record<string, unknown>;
+  is_default?: boolean;
 }
 
 export interface SandboxSessionStatus {

@@ -118,6 +118,17 @@ export const ThreadRow = memo(function ThreadRow({
         {pinned && (
           <Icon name="push_pin" size={12} className="shrink-0 text-on-surface-variant" />
         )}
+        {thread.sandbox_backend && thread.sandbox_backend !== 'local-os' && (
+          <span
+            title={thread.sandbox_backend}
+            className="inline-flex shrink-0 items-center text-on-surface-variant"
+          >
+            <Icon
+              name={thread.sandbox_backend === 'docker' ? 'deployed_code' : 'cloud'}
+              size={13}
+            />
+          </span>
+        )}
         <OverflowTooltip
           text={thread.title || t('nav.untitledSession')}
           className={cx(

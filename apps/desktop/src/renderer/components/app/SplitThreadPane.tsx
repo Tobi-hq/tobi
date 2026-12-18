@@ -266,6 +266,7 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       streamStore={sp.streamStore}
       client={client}
       threadId={sp.thread.thread_id}
+      sandboxBackend={sp.thread.sandbox_backend}
       parentThreadId={parentIsArchived ? null : (sp.thread.parent_thread_id ?? null)}
       parentThreadTitle={
         !parentIsArchived && sp.thread.parent_thread_id

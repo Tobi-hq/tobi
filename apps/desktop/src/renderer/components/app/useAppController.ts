@@ -2,7 +2,7 @@
  * Root controller hook composing bootstrap, workspace, effects, actions,
  * queue, agents, derived state, commands, and keybindings for `App.tsx`.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CliPathStatus } from '../../../rpc/client';
 import { useI18n } from '../../i18n';
 import type { PlanDocument } from '../inspector/FilesPanes';
@@ -102,6 +102,7 @@ export function useAppController() {
     setTheme: s.setTheme,
     setVimMode: s.setVimMode,
     setSendShortcut: s.setSendShortcut,
+    setInspectorKeepAliveLimit: s.setInspectorKeepAliveLimit,
     setTier: s.setTier,
     setLlmAutoApprove: s.setLlmAutoApprove,
     setApproverModelLabel: s.setApproverModelLabel,
@@ -310,6 +311,17 @@ export function useAppController() {
     refreshExtensions: bootstrap.refreshExtensions,
     refreshBackgroundCount: workspace.refreshBackgroundCount,
   });
+
+  const activeDraftScope = s.thread?.thread_id ?? '__new__';
+  const prevDraftScopeRef = useRef(activeDraftScope);
+  useLayoutEffect(() => {
+    s.promptStore.setScope(activeDraftScope);
+    if (prevDraftScopeRef.current !== activeDraftScope) {
+      prevDraftScopeRef.current = activeDraftScope;
+      s.setComposerError(null);
+      s.setPendingQuote(null);
+    }
+  }, [activeDraftScope, s.promptStore, s.setComposerError, s.setPendingQuote]);
 
   const actions = useAppActions({
     client: s.client,

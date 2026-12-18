@@ -10,6 +10,7 @@ from .protocol import (
     METHOD_NOT_FOUND,
     SANDBOX_BACKEND_NOT_FOUND,
     ProtocolError,
+    SandboxBackendTargetsParams,
     SandboxCheckpointCreateParams,
     SandboxCheckpointRestoreParams,
     SandboxCreateParams,
@@ -50,6 +51,35 @@ class SandboxWorkerMixin:
     """Mixin implementing ``sandbox.*`` JSON-RPC handlers for ``PluginHostWorker``."""
 
     # -- Sandbox dispatch ----------------------------------------------------
+
+    async def _sandbox_backend_targets(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxBackendTargetsParams.model_validate(params)
+        entry = self._backends.get(req.backend_id)
+        if entry is None:
+            raise ProtocolError(
+                SANDBOX_BACKEND_NOT_FOUND,
+                f"Unknown sandbox backend: {req.backend_id!r}",
+            )
+        _plugin_id, backend = entry
+        caps = backend.capabilities()
+        if not caps.supports_targets:
+            return {
+                "backend_id": req.backend_id,
+                "supports_targets": False,
+                "targets": [],
+            }
+        raw_targets = await backend.list_targets(workspace_root=req.workspace_root)
+        targets: list[dict[str, Any]] = []
+        for item in raw_targets or []:
+            if hasattr(item, "model_dump"):
+                targets.append(item.model_dump())
+            elif isinstance(item, dict):
+                targets.append(dict(item))
+        return {
+            "backend_id": req.backend_id,
+            "supports_targets": True,
+            "targets": targets,
+        }
 
     async def _sandbox_session_create(self, params: dict[str, Any]) -> dict[str, Any]:
         req = SandboxCreateParams.model_validate(params)

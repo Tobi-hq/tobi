@@ -44,6 +44,7 @@ import type {
   PluginUiViewDescriptor,
   SandboxBackendInfo,
   SandboxSessionStatus,
+  SandboxTargetInfo,
   SlotConflict,
 } from './plugins';
 
@@ -319,6 +320,14 @@ export interface PlatformRpcMethodMap {
       backends: SandboxBackendInfo[];
       default_backend?: string;
       default_config?: Record<string, unknown>;
+    };
+  };
+  'sandbox.backend.targets': {
+    params: { backend_id: string; workspace_root?: string };
+    result: {
+      backend_id: string;
+      supports_targets: boolean;
+      targets: SandboxTargetInfo[];
     };
   };
   'memory.list': {

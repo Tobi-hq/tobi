@@ -52,6 +52,7 @@ export interface AutomationFormState {
   eventType: string;
   sandboxPolicy: SandboxPolicy;
   sandboxBackend: string;
+  sandboxConfig: Record<string, unknown>;
   worktreeIsolation: WorktreeIsolationMode;
   onApproval: OnApprovalRequiredPolicy;
   profile: string;
@@ -145,6 +146,7 @@ export function buildInitialFormState({
     eventType: trig?.event_type ?? triggerContribs[0]?.event_type ?? '',
     sandboxPolicy: exec?.sandbox_policy ?? defaults.sandboxPolicy,
     sandboxBackend: exec?.sandbox_backend ?? '',
+    sandboxConfig: exec?.sandbox_config ? { ...exec.sandbox_config } : {},
     worktreeIsolation: exec?.worktree_isolation ?? defaults.worktreeIsolation,
     onApproval: exec?.on_approval_required ?? defaults.onApproval,
     profile: exec?.profile ? String(exec.profile) : '',
@@ -216,6 +218,9 @@ export function buildAutomationPayload(form: AutomationFormState) {
     worktree_isolation: form.worktreeIsolation,
     on_approval_required: form.onApproval,
     ...(form.sandboxBackend.trim() ? { sandbox_backend: form.sandboxBackend.trim() } : {}),
+    ...(form.sandboxConfig && Object.keys(form.sandboxConfig).length > 0
+      ? { sandbox_config: form.sandboxConfig }
+      : {}),
     ...(form.profile.trim() ? { profile: form.profile.trim() } : {}),
     ...(form.providerOverride.trim() ? { provider: form.providerOverride.trim() } : {}),
     ...(form.modelOverride.trim() ? { model: form.modelOverride.trim() } : {}),

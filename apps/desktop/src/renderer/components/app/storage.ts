@@ -19,6 +19,7 @@ export const UNREAD_THREADS_KEY = 'tobi.desktop.unreadThreads';
 export const ARCHIVED_THREADS_KEY = 'tobi.desktop.archivedThreads';
 export const DELETED_THREADS_KEY = 'tobi.desktop.deletedThreads';
 export const WORKSPACE_SANDBOX_KEY = 'tobi.desktop.workspaceSandbox.v1';
+export const WORKSPACE_SANDBOX_TARGET_KEY = 'tobi.desktop.workspaceSandboxTarget.v1';
 export const ONBOARDED_KEY = 'tobi.desktop.onboarded';
 
 const MAX_RECENT_WORKSPACES = 12;

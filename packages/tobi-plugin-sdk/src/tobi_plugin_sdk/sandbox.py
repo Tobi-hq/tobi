@@ -108,6 +108,7 @@ class SandboxCapabilities(SdkModel):
     supports_port_forward: bool = False
     supports_file_sync: bool = False
     supports_pty: bool = False
+    supports_targets: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -130,6 +131,7 @@ class SandboxSessionInfo(SdkModel):
     supports_port_forward: bool = False
     supports_file_sync: bool = False
     supports_pty: bool = False
+    supports_targets: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -150,6 +152,17 @@ class PtyInfo(SdkModel):
     cwd: str = ""
     cols: int = 80
     rows: int = 24
+
+
+class SandboxTarget(SdkModel):
+    """Selectable target instance/profile advertised by a :class:`SandboxBackend`."""
+
+    target_id: str
+    label: str
+    description: str | None = None
+    status: str | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+    is_default: bool = False
 
 
 class ExecRequest(SdkModel):
@@ -399,6 +412,7 @@ class SandboxBackend:
     supports_port_forward: bool = False
     supports_file_sync: bool = False
     supports_pty: bool = False
+    supports_targets: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -417,6 +431,9 @@ class SandboxBackend:
         self.host: HostClient | None = host
 
     def capabilities(self) -> SandboxCapabilities:
+        detected_targets = bool(
+            self.supports_targets or type(self).list_targets is not SandboxBackend.list_targets
+        )
         return SandboxCapabilities(
             backend_id=self.backend_id,
             kind=self.kind,
@@ -429,10 +446,18 @@ class SandboxBackend:
             supports_port_forward=self.supports_port_forward,
             supports_file_sync=self.supports_file_sync,
             supports_pty=self.supports_pty,
+            supports_targets=detected_targets,
             supports_grep=self.supports_grep,
             supports_glob=self.supports_glob,
             supports_apply_patch=self.supports_apply_patch,
         )
+
+    async def list_targets(
+        self,
+        workspace_root: str | None = None,
+    ) -> list[SandboxTarget]:
+        """Optional: return selectable target instances/profiles for UI pickers."""
+        return []
 
     async def create_session(self, req: SessionCreateRequest) -> SandboxSession:
         raise NotImplementedError("SandboxBackend.create_session must be implemented")
@@ -456,6 +481,7 @@ __all__ = [
     "SandboxSessionInfo",
     "PtyOpenRequest",
     "PtyInfo",
+    "SandboxTarget",
     "ExecRequest",
     "ExecResult",
     "FsEntry",

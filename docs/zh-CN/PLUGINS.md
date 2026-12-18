@@ -102,6 +102,7 @@ supports_suspend_resume = true
 supports_port_forward = true
 supports_file_sync = true
 supports_pty = true
+supports_targets = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -322,7 +323,8 @@ flowchart LR
 | | `plugin.provider.list_models` | Server -> Host | 发现插件供应商或已注册 `protocol_id` 支持的模型与能力列表。 |
 | | `plugin.provider.get_quota` | Server -> Host | 查询订阅或速率配额窗口（`ProviderQuotaResult`），向插件传入当前凭据与最新捕获的 HTTP 响应头。 |
 | | `plugin.provider.stream_complete` | Server -> Host | 档位 B（`custom_transport`）自定义线协议补全执行，通过 `stream.chunk` 流式回传 `provider_llm` 增量。 |
-| **沙箱（Sandbox）** | `sandbox.session.create` | Server -> Host | 实例化并启动绑定到新 `Thread` 的 `SandboxSession`。 |
+| **沙箱（Sandbox）** | `sandbox.backend.targets` | Server -> Host | 可选目标实例发现（`SandboxBackend.list_targets`），返回可选 `SandboxTarget[]` 实例/配置项及其 `sandbox_config` 供前端二级下拉选择。 |
+| | `sandbox.session.create` | Server -> Host | 实例化并启动绑定到新 `Thread` 的 `SandboxSession`。 |
 | | `sandbox.session.status` / `suspend` / `resume` / `destroy` | Server -> Host | 管理远程/容器/本地会话生命周期。 |
 | | `sandbox.exec.start` / `sandbox.exec.cancel` | Server -> Host | 在沙箱内执行命令，支持流式输出与进程树取消。 |
 | | `sandbox.fs.list` / `stat` / `read` / `write` / `delete` | Server -> Host | 基础文件系统代理操作（`fs_mode = "proxied"`）。 |
@@ -351,7 +353,8 @@ flowchart LR
 
 1. **`SandboxBackend`（全局描述符与工厂）**：
    - 由内置 OS 后端或 `[capabilities.sandbox]` 插件注册。
-   - 声明 `backend_id`、`kind`（`"local_os" | "local_container" | "remote_cloud"`）、`fs_mode`（`"host_shared" | "proxied"`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward`、`supports_file_sync`、`supports_pty` 以及可选的配置/密钥要求。
+   - 声明 `backend_id`、`kind`（`"local_os" | "local_container" | "remote_cloud"`）、`fs_mode`（`"host_shared" | "proxied"`）、`supported_policies`、`supports_network_isolation`、`supports_ro_git`、`supports_native_checkpoint`、`supports_suspend_resume`、`supports_port_forward`、`supports_file_sync`、`supports_pty`、`supports_targets` 以及可选的配置/密钥要求。
+   - 可选重写 `async def list_targets(self, workspace_root: str | None = None) -> list[SandboxTarget]`（重写后自动上报 `supports_targets = true`），让用户在「新建会话」和「自动化」中直接下拉选择具体云沙箱实例/配置；选中项的 `config` 字典会作为 `sandbox_config` 透传给 `thread.create`。
 2. **`SandboxSession`（绑定至 `ThreadState`）**：
    - 在 `thread.create` 期间使用选定的 `sandbox_backend`（默认为本地 OS 后端）与 `sandbox_policy` 创建一次。
    - 在 `Thread` 的整个生命周期内冻结。任何在任务中途更改 `sandbox_policy` 或 `sandbox_backend` 的尝试都会失败并返回 `-32006 SANDBOX_SWITCH_FORBIDDEN`。
@@ -684,7 +687,8 @@ darwin = ["bin/tobi-tui-native"]
 
 | 方法 | 参数 | 返回 / 行为 |
 |---|---|---|
-| `sandbox.backend.list` | `{ workspace_root? }` | 列出内置与插件提供的 `SandboxBackend`，包含 `kind`、`fs_mode`、`supported_policies`、`supports_ro_git`、`supports_network_isolation`、`supports_native_checkpoint`、`supports_port_forward`、`supports_file_sync`、`supports_pty`、`configured: bool`，以及按 `[sandbox]` 解析的项目默认 `default_backend`。 |
+| `sandbox.backend.list` | `{ workspace_root? }` | 列出内置与插件提供的 `SandboxBackend`，包含 `kind`、`fs_mode`、`supported_policies`、`supports_ro_git`、`supports_network_isolation`、`supports_native_checkpoint`、`supports_port_forward`、`supports_file_sync`、`supports_pty`、`supports_targets`、`configured: bool`，以及按 `[sandbox]` 解析的项目默认 `default_backend`。 |
+| `sandbox.backend.targets` | `{ backend_id, workspace_root? }` | 查询支持 `supports_targets` 的沙箱插件，返回可选的 `SandboxTarget[]`（`target_id`、`label`、`description`、`status`、`config`、`is_default`）以填充二级实例选择器。 |
 | `sandbox.session.status` | `{ thread_id }` | 返回已绑定的 `SandboxSession` 状态（`backend_id`、`session_id`、`state`、`fs_mode`、健康指标）。 |
 | `sandbox.session.suspend` | `{ thread_id }` | 请求干净暂停支持 `supports_suspend_resume` 的沙箱会话（若有 Turn 正在运行则拒绝）。 |
 | `sandbox.session.resume` | `{ thread_id }` | 在检查或下一 Turn 开始前恢复已暂停的 `SandboxSession`。 |

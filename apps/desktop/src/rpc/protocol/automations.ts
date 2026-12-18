@@ -62,6 +62,7 @@ export interface AutomationExecutionSpec {
   profile?: ModelProfile | string;
   billing_mode?: BillingMode | string;
   sandbox_backend?: string;
+  sandbox_config?: Record<string, unknown>;
   sandbox_policy?: SandboxPolicy;
   approval_policy?: ApprovalPolicy;
   worktree_isolation?: WorktreeIsolationMode;

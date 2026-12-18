@@ -26,6 +26,10 @@ settings:
     label: 自动生成对话标题
     hint: 发送首条消息后在后台调用模型自动总结简洁的会话标题
     section: 外观
+  ui.inspector_keep_alive_limit:
+    label: 侧栏保活会话上限
+    hint: 切换对话时在后台保持活跃的右侧栏会话数量（保留各自终端、文件与标签页，范围 1–24）
+    section: 外观
   app.startup:
     label: 启动时行为
     section: 启动与安全

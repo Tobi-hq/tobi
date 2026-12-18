@@ -25,6 +25,7 @@ export const DEFAULT_VALUES: Record<string, SettingValue> = {
   'ui.density': 'Standard',
   'ui.intelligent_ui': 'Auto',
   'ui.auto_title': true,
+  'ui.inspector_keep_alive_limit': 6,
   'app.startup': 'Restore last session',
   'security.default_tier': 'Sandbox Auto',
   'security.confirm_full_access': true,

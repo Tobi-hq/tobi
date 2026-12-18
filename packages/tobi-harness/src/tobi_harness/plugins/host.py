@@ -984,6 +984,18 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             },
         )
 
+    async def sandbox_backend_targets(
+        self,
+        backend_id: str,
+        *,
+        workspace_root: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"backend_id": backend_id}
+        if workspace_root:
+            params["workspace_root"] = workspace_root
+        res = await self.call("sandbox.backend.targets", params)
+        return dict(res) if isinstance(res, dict) else {"backend_id": backend_id, "targets": []}
+
 
 __all__ = [
     "PLUGIN_API_INCOMPATIBLE",

@@ -114,6 +114,10 @@ export function useAppShellState() {
   const [sendShortcut, setSendShortcut] = useState<'enter' | 'ctrl-enter'>(() =>
     initialSettings['keyboard.send_shortcut'] === 'Ctrl + Enter' ? 'ctrl-enter' : 'enter',
   );
+  const [inspectorKeepAliveLimit, setInspectorKeepAliveLimit] = useState<number>(() => {
+    const raw = Number(initialSettings['ui.inspector_keep_alive_limit'] ?? 6);
+    return Number.isFinite(raw) ? Math.min(24, Math.max(1, Math.round(raw))) : 6;
+  });
   const [theme, setTheme] = useState<Theme>(() => {
     const snap = loadThemeSnapshot();
     return snap?.themeId ? snap.appearance : themeFromSetting(initialSettings['ui.theme']);
@@ -239,6 +243,7 @@ export function useAppShellState() {
     promptStore, setPrompt,
     vimMode, setVimMode,
     sendShortcut, setSendShortcut,
+    inspectorKeepAliveLimit, setInspectorKeepAliveLimit,
     theme, setTheme,
     banner, setBanner,
     connectionError, setConnectionError,

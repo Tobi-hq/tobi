@@ -849,6 +849,7 @@ class KernelThreadsMixin:
                     "additional_roots": t.get("additional_roots", []),
                     "updated_at": t["updated_at"],
                     "active_turn_id": t["active_turn_id"],
+                    "sandbox_backend": t.get("sandbox_backend") or "local-os",
                 }
                 for t in threads
             ]

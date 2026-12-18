@@ -64,6 +64,7 @@ export interface ThreadSummary {
   additional_roots?: string[];
   updated_at: string | number;
   active_turn_id: string | null;
+  sandbox_backend?: string;
 }
 
 export interface ProjectFolder {

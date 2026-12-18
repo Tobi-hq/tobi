@@ -102,6 +102,7 @@ supports_suspend_resume = true
 supports_port_forward = true
 supports_file_sync = true
 supports_pty = true
+supports_targets = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -322,7 +323,8 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `plugin.provider.list_models` | Server -> Host | Discover supported models and capabilities for a plugin provider or registered `protocol_id`. |
 | | `plugin.provider.get_quota` | Server -> Host | Query subscription / rate-limit usage windows (`ProviderQuotaResult`), receiving cached credentials and latest captured HTTP response headers. |
 | | `plugin.provider.stream_complete` | Server -> Host | Tier B (`custom_transport`) custom wire-format execution, streaming `provider_llm` deltas via `stream.chunk`. |
-| **Sandbox** | `sandbox.session.create` | Server -> Host | Instantiate & start a `SandboxSession` bound to a new `Thread`. |
+| **Sandbox** | `sandbox.backend.targets` | Server -> Host | Optional target discovery (`SandboxBackend.list_targets`) returning selectable `SandboxTarget[]` instances/profiles and their `sandbox_config` payloads for UI pickers. |
+| | `sandbox.session.create` | Server -> Host | Instantiate & start a `SandboxSession` bound to a new `Thread`. |
 | | `sandbox.session.status` / `suspend` / `resume` / `destroy` | Server -> Host | Manage remote/container/local session lifecycle. |
 | | `sandbox.exec.start` / `sandbox.exec.cancel` | Server -> Host | Execute commands inside the sandbox with streaming output and tree cancellation. |
 | | `sandbox.fs.list` / `stat` / `read` / `write` / `delete` | Server -> Host | Base filesystem proxy operations (`fs_mode = "proxied"`). |
@@ -351,7 +353,8 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
 
 1. **`SandboxBackend` (Global Descriptor & Factory)**:
    - Registered by built-in OS backends or by `[capabilities.sandbox]` plugins.
-   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, and optional config/secret requirements.
+   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, `supports_targets`, and optional config/secret requirements.
+   - May optionally override `async def list_targets(self, workspace_root: str | None = None) -> list[SandboxTarget]` (automatically setting `supports_targets = true`) so users can select a specific remote machine/instance/profile directly in New Conversation and Automations pickers; the chosen target's `config` dict is forwarded as `sandbox_config` on `thread.create`.
 2. **`SandboxSession` (Bound to `ThreadState`)**:
    - Created once during `thread.create` using the chosen `sandbox_backend` (defaulting to the local OS backend) and `sandbox_policy`.
    - Frozen for the lifetime of the `Thread`. Any attempt to change `sandbox_policy` or `sandbox_backend` mid-task fails with `-32006 SANDBOX_SWITCH_FORBIDDEN`.
@@ -684,7 +687,8 @@ Full wire envelope semantics (`seq_id`, `thread.event`, Bearer pairing auth) fol
 
 | Method | Parameters | Returns / Behavior |
 |---|---|---|
-| `sandbox.backend.list` | `{ workspace_root? }` | Lists built-in and plugin-provided `SandboxBackend`s with `kind`, `fs_mode`, `supported_policies`, `supports_ro_git`, `supports_network_isolation`, `supports_native_checkpoint`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, `configured: bool`, and optional project-level default `default_backend` resolved from `[sandbox]`. |
+| `sandbox.backend.list` | `{ workspace_root? }` | Lists built-in and plugin-provided `SandboxBackend`s with `kind`, `fs_mode`, `supported_policies`, `supports_ro_git`, `supports_network_isolation`, `supports_native_checkpoint`, `supports_port_forward`, `supports_file_sync`, `supports_pty`, `supports_targets`, `configured: bool`, and optional project-level default `default_backend` resolved from `[sandbox]`. |
+| `sandbox.backend.targets` | `{ backend_id, workspace_root? }` | Queries a `supports_targets` plugin backend for selectable `SandboxTarget[]` (`target_id`, `label`, `description`, `status`, `config`, `is_default`) to populate secondary instance pickers. |
 | `sandbox.session.status` | `{ thread_id }` | Returns bound `SandboxSession` state (`backend_id`, `session_id`, `state`, `fs_mode`, health metrics). |
 | `sandbox.session.suspend` | `{ thread_id }` | Requests clean suspension of a `supports_suspend_resume` sandbox session (rejected if a Turn is actively running). |
 | `sandbox.session.resume` | `{ thread_id }` | Resumes a suspended `SandboxSession` before inspection or the next Turn. |
