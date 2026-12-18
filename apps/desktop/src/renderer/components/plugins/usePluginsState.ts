@@ -102,6 +102,7 @@ export function usePluginsState({
   const [detailInstalled, setDetailInstalled] = useState<InstalledPluginInfo | null>(null);
   const [detailTab, setDetailTab] = useState<'overview' | 'permissions' | 'configure'>('overview');
   const [settingsUiViews, setSettingsUiViews] = useState<PluginUiViewDescriptor[]>([]);
+  const [railUiViews, setRailUiViews] = useState<PluginUiViewDescriptor[]>([]);
 
   const [installTarget, setInstallTarget] = useState<PendingInstallTarget | null>(null);
   const [installDone, setInstallDone] = useState<{
@@ -123,7 +124,7 @@ export function usePluginsState({
   const refreshInstalled = useCallback(async () => {
     setInstalledLoading(true);
     try {
-      const [pRes, mRes, sRes, uiRes] = await Promise.all([
+      const [pRes, mRes, sRes, uiRes, railRes] = await Promise.all([
         client.call('plugin.list', threadId ? { thread_id: threadId } : {}),
         client.call('mcp.list', threadId ? { thread_id: threadId } : {}),
         client
@@ -133,6 +134,7 @@ export function usePluginsState({
           })
           .catch(() => ({ skills: [] as InstalledSkillRecord[] })),
         client.call('plugin.ui.list', { slot: 'settings_panel' }).catch(() => ({ views: [] })),
+        client.call('plugin.ui.list', { slot: 'sidebar_view' }).catch(() => ({ views: [] })),
       ]);
       const pList = Array.isArray(pRes) ? pRes : (pRes.plugins ?? []);
       const mList = Array.isArray(mRes) ? mRes : (mRes.servers ?? []);
@@ -142,6 +144,7 @@ export function usePluginsState({
       setServerMcp(mList as McpServerRecord[]);
       setInstalledSkills(sList);
       setSettingsUiViews(Array.isArray(uiRes.views) ? uiRes.views : []);
+      setRailUiViews(Array.isArray(railRes.views) ? railRes.views : []);
       if (needNew) setRequiresNewThread(true);
     } catch (e) {
       setBannerNotice(e instanceof Error ? e.message : String(e));
@@ -426,6 +429,7 @@ export function usePluginsState({
     detailTab,
     setDetailTab,
     settingsUiViews,
+    railUiViews,
     installTarget,
     setInstallTarget,
     installDone,

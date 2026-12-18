@@ -19,7 +19,7 @@ import { formatTps, formatTtft } from './composer/useLiveTps';
 import { TelemetryDetailsSection } from './panes/TelemetryDetailsSection';
 import { LegendRow, TtlCounter, formatCompactTokens, pctText } from './panes/TelemetryHelpers';
 import { TelemetryTraceExport } from './panes/TelemetryTraceExport';
-import { Icon, Tag, Tooltip } from './ui';
+import { Icon, OverflowTooltip, PropertyGrid, Tag, Tooltip } from './ui';
 
 function formatQuotaResetDuration(resetAt?: number | null): string | null {
   if (typeof resetAt !== 'number' || !Number.isFinite(resetAt)) return null;
@@ -131,9 +131,10 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
             {t('telemetry.contextWindow')}
           </span>
           {telemetry && (
-            <span className="truncate font-code text-code-sm text-on-surface-variant max-w-[160px]">
-              {telemetry.model}
-            </span>
+            <OverflowTooltip
+              text={telemetry.model}
+              className="max-w-[168px] font-code text-code-sm text-on-surface-variant"
+            />
           )}
         </div>
 
@@ -195,30 +196,37 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
       </section>
 
       {telemetry && (
-        <section className="border-t border-hairline pt-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2 text-body-sm">
-            <div className="flex items-center gap-3 font-code text-code-sm text-on-surface-variant tabular-nums">
-              <span>
-                {t('telemetry.kvHit')}{' '}
-                <strong className="font-medium text-on-surface">{pctText(telemetry.kv_hit_rate)}</strong>
-              </span>
-              <span>
-                {t('telemetry.horizon')}{' '}
-                <strong className="font-medium text-on-surface">{telemetry.horizon_step}</strong>
-              </span>
-            </div>
-            <div className="flex items-center gap-1 font-body text-body-sm text-on-surface-variant">
-              <span>{t('telemetry.ttl')}</span>
-              {telemetry.cache_ttl.ttl_expired ? (
-                <span className="text-on-surface-variant">{t('telemetry.expired')}</span>
-              ) : (
-                <TtlCounter
-                  seconds={telemetry.cache_ttl.seconds_remaining}
-                  expiredLabel={t('telemetry.expired')}
-                />
-              )}
-            </div>
-          </div>
+        <section className="flex flex-col gap-2 border-t border-hairline/70 pt-3">
+          <PropertyGrid
+            columns={3}
+            items={[
+              {
+                key: 'kv-hit',
+                label: t('telemetry.kvHit'),
+                value: <span className="font-medium whitespace-nowrap">{pctText(telemetry.kv_hit_rate)}</span>,
+                mono: true,
+              },
+              {
+                key: 'horizon',
+                label: t('telemetry.horizon'),
+                value: <span className="font-medium whitespace-nowrap">{telemetry.horizon_step}</span>,
+                mono: true,
+              },
+              {
+                key: 'ttl',
+                label: t('telemetry.ttl'),
+                value: telemetry.cache_ttl.ttl_expired ? (
+                  <span className="text-on-surface-variant whitespace-nowrap">{t('telemetry.expired')}</span>
+                ) : (
+                  <TtlCounter
+                    seconds={telemetry.cache_ttl.seconds_remaining}
+                    expiredLabel={t('telemetry.expired')}
+                  />
+                ),
+                mono: true,
+              },
+            ]}
+          />
 
           {typeof telemetry.output_tps === 'number' &&
             Number.isFinite(telemetry.output_tps) &&

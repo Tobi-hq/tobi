@@ -11,7 +11,16 @@ import type {
   SandboxSessionStatus,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, DelayedSkeleton, EmptyState, IconButton, ScrollArea } from '../ui';
+import {
+  Button,
+  DelayedSkeleton,
+  EmptyState,
+  IconButton,
+  MiddleTruncate,
+  PropertyGrid,
+  ScrollArea,
+  Tag,
+} from '../ui';
 
 export interface InspectorPluginsTabProps {
   client: TobiRpcClient;
@@ -183,23 +192,18 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
       </div>
 
       {sandboxStatus && (
-        <section className="flex flex-col gap-2 rounded-lg border border-hairline bg-surface-container-low/60 p-3">
+        <section className="flex flex-col gap-3 rounded-xl bg-surface-container-low/70 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-sm text-on-surface-variant">
+            <span className="font-label text-label-md font-medium text-on-surface">
               {t('workbench.sandboxSession')}
             </span>
-            <span className="font-code text-code-sm text-on-surface">
-              {sandboxStatus.backend_id} · {sandboxStatus.state}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-code text-code-sm text-on-surface-variant truncate">
-              {sandboxStatus.fs_mode} · {sandboxStatus.session_id}
-            </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-2">
+              <Tag tone={sandboxStatus.state === 'ready' ? 'add' : 'neutral'}>
+                {sandboxStatus.state}
+              </Tag>
               {sandboxStatus.state === 'ready' && (
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
                   loading={sandboxBusy}
                   onClick={() => {
@@ -232,24 +236,39 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
             </div>
           </div>
 
+          <PropertyGrid
+            columns={2}
+            items={[
+              {
+                key: 'backend',
+                label: 'Backend',
+                value: `${sandboxStatus.backend_id} (${sandboxStatus.fs_mode})`,
+                mono: true,
+              },
+              {
+                key: 'session',
+                label: 'Session',
+                value: (
+                  <MiddleTruncate
+                    text={sandboxStatus.session_id}
+                    mode="id"
+                    className="max-w-full"
+                  />
+                ),
+                mono: true,
+              },
+            ]}
+          />
+
           {showFileSyncSection && (
-            <div className="mt-1 flex flex-col gap-2 border-t border-hairline pt-2">
+            <div className="flex flex-col gap-2 border-t border-hairline/70 pt-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-on-surface-variant">
                   {t('workbench.fileSync')}
                 </span>
-                <span className="font-code text-code-sm text-on-surface-variant">
-                  {sandboxSync?.state ?? 'idle'}
-                  {sandboxSync?.engine ? ` · ${sandboxSync.engine}` : ''}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-code text-code-sm text-on-surface-variant tabular-nums">
-                  ↑{sandboxSync?.files_uploaded ?? 0} ↓{sandboxSync?.files_downloaded ?? 0}
-                </span>
                 <div className="flex items-center gap-1">
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     loading={syncBusy}
                     onClick={() => void handleSyncNow()}
@@ -266,6 +285,23 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                   </Button>
                 </div>
               </div>
+              <PropertyGrid
+                columns={2}
+                items={[
+                  {
+                    key: 'sync-state',
+                    label: 'State',
+                    value: `${sandboxSync?.state ?? 'idle'}${sandboxSync?.engine ? ` · ${sandboxSync.engine}` : ''}`,
+                    mono: true,
+                  },
+                  {
+                    key: 'sync-counts',
+                    label: 'Transferred',
+                    value: `↑${sandboxSync?.files_uploaded ?? 0} ↓${sandboxSync?.files_downloaded ?? 0}`,
+                    mono: true,
+                  },
+                ]}
+              />
               {syncError && (
                 <span className="font-body text-body-sm text-error">{syncError}</span>
               )}
@@ -278,7 +314,7 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
           )}
 
           {showPortSection && (
-            <div className="mt-1 flex flex-col gap-2 border-t border-hairline pt-2">
+            <div className="flex flex-col gap-2 border-t border-hairline/70 pt-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-sm text-on-surface-variant">
                   {t('workbench.forwardedPorts')}
@@ -294,7 +330,7 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                     onChange={(e) => setRemotePortDraft(e.target.value)}
                     placeholder={t('workbench.remotePortPlaceholder')}
                     aria-label={t('workbench.remotePortPlaceholder')}
-                    className="w-24 rounded-md border border-hairline bg-surface-container-lowest px-2 py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
+                    className="w-24 rounded-lg border border-hairline bg-surface-container-lowest px-2 py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
                   />
                   <input
                     type="number"
@@ -304,7 +340,7 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                     onChange={(e) => setLocalPortDraft(e.target.value)}
                     placeholder={t('workbench.localPortPlaceholder')}
                     aria-label={t('workbench.localPortPlaceholder')}
-                    className="min-w-0 flex-1 rounded-md border border-hairline bg-surface-container-lowest px-2 py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-hairline bg-surface-container-lowest px-2 py-1 font-code text-code-sm text-on-surface focus:border-primary focus:outline-none"
                   />
                   <Button type="submit" variant="secondary" size="sm" loading={portBusy}>
                     {t('workbench.forwardPort')}
@@ -315,11 +351,9 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                 <span className="font-body text-body-sm text-error">{portError}</span>
               )}
               {sandboxPorts.length === 0 ? (
-                <span className="font-body text-body-sm text-on-surface-variant">
-                  {t('workbench.noForwardedPorts')}
-                </span>
+                <EmptyState size="row" title={t('workbench.noForwardedPorts')} />
               ) : (
-                <ul className="flex flex-col gap-1">
+                <ul className="flex flex-col divide-y divide-hairline/60">
                   {sandboxPorts.map((p) => {
                     const targetUrl =
                       p.local_url ||
@@ -330,15 +364,18 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                     return (
                       <li
                         key={p.forward_id}
-                        className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-surface-container-lowest px-2 py-1"
+                        className="flex items-center justify-between gap-2 py-1"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="shrink-0 font-code text-code-sm text-on-surface">
+                          <span className="shrink-0 font-code text-code-sm font-medium text-on-surface tabular-nums">
                             :{p.remote_port}
                           </span>
-                          <span className="min-w-0 truncate font-code text-code-sm text-on-surface-variant">
-                            → {targetUrl}
-                          </span>
+                          <MiddleTruncate
+                            text={targetUrl}
+                            mode="id"
+                            tailChars={14}
+                            className="min-w-0 flex-1 font-code text-code-sm text-on-surface-variant"
+                          />
                           {p.label && (
                             <span className="shrink-0 rounded bg-surface-container px-1 py-0 font-label text-label-sm text-on-surface-variant">
                               {p.label}

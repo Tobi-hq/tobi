@@ -119,6 +119,8 @@ tasks.noShellTasks: No background shell tasks in this thread.
 tasks.noSubagentRuns: No subagent runs in this thread.
 tasks.daemonBadge: Daemon
 tasks.viewLogs: Logs
+tasks.expandCommand: Show full command
+tasks.collapseCommand: Collapse command
 tasks.hideLogs: Hide logs
 tasks.stop: Stop
 tasks.cancel: Cancel

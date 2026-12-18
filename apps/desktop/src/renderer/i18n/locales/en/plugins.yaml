@@ -14,10 +14,10 @@ plugins.ttlExpiredHint: KV TTL is expired (zero KV penalty).
 plugins.ttlWarmHint: KV prefix stays warm until re-frozen.
 plugins.applyToThread: Apply to current thread
 plugins.applyingToThread: Applying…
-plugins.appliedToThread: Applied to continuation thread {threadId} (history preserved). {kvNote}
-plugins.kvFreeTtl: KV TTL had expired (zero KV penalty).
-plugins.kvFreeUnchanged: No toolset/prefix digest change (zero KV penalty).
-plugins.kvRefrozen: Re-froze toolset & static prefix in continuation thread.
+plugins.appliedToThread: Applied to current thread (history preserved). {kvNote}
+plugins.kvFreeTtl: Zero KV penalty.
+plugins.kvFreeUnchanged: Zero KV penalty.
+plugins.kvRefrozen: Toolset refreshed.
 plugins.applyFailed: "Apply to thread failed: {error}"
 plugins.searchMarketplace: Search marketplace plugins
 plugins.searchMarketplacePlaceholder: Search plugins, sandboxes, UI extensions, skills…
@@ -51,6 +51,8 @@ plugins.filterInstalled: Filter installed plugins, MCP servers, and skills
 plugins.filterInstalledPlaceholder: Filter installed plugins, MCP servers, and skills…
 plugins.refresh: Refresh
 plugins.hotReload: Hot reload
+plugins.pinToSidebar: "Pin {title} to sidebar"
+plugins.pinnedToSidebar: "{title} pinned"
 plugins.reloading: Reloading…
 plugins.reloadedNotice: Reloaded {count} plugin(s). New toolsets apply to new conversations.
 plugins.reloadedErrors: Reloaded {count} plugin(s) with {errors} error(s).

@@ -6,7 +6,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { ThreadSummary } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Expandable, Icon, Tooltip, cx } from '../ui';
+import { Expandable, Icon, OverflowTooltip, Tooltip, cx } from '../ui';
 import type { ThreadMeta } from '../LeftRail';
 import { ContextMenuItem, ThreadRow } from './ThreadMenu';
 import type { ProjectGroup } from './railHelpers';
@@ -64,9 +64,9 @@ export const NavItem = memo(function NavItem({
       <Icon
         name={icon}
         size={16}
-        className={active ? 'text-on-surface' : 'text-on-surface-variant'}
+        className={cx('shrink-0', active ? 'text-on-surface' : 'text-on-surface-variant')}
       />
-      <span className="font-label text-label-md text-on-surface">{label}</span>
+      <OverflowTooltip text={label} className="min-w-0 flex-1 font-label text-label-md text-on-surface" />
     </button>
   );
 });

@@ -9,7 +9,7 @@ import { Suspense, lazy, useCallback, useMemo } from 'react';
 import { isLocalRestartableTransport } from '../../rpc/client';
 import { APP_VERSION } from '../appVersion';
 import { CollapsedRailBar, LeftRail } from './LeftRail';
-import { useDelayedFlag } from './ui';
+import { TobiLogoMark, useDelayedFlag } from './ui';
 import { AppMainContent } from './app/AppMainContent';
 import { AppOverlays } from './app/AppOverlays';
 import { AppOnboardingScreen, AppSettingsScreen, BridgeMissingView } from './app/AppSecondaryViews';
@@ -80,9 +80,14 @@ export function App() {
     return (
       <div className="flex h-full items-center justify-center bg-surface-container-lowest">
         {showBootLoading && (
-          <span className="tobi-text-morph-in font-body text-body-sm text-on-surface-variant">
-            Loading workspace…
-          </span>
+          <div
+            aria-label="Loading"
+            className="tobi-view-in flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-container-low text-on-surface-variant shadow-xs"
+          >
+            <span className="animate-pulse">
+              <TobiLogoMark size={24} />
+            </span>
+          </div>
         )}
       </div>
     );

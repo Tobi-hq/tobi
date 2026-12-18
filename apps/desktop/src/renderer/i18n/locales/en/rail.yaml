@@ -2,6 +2,11 @@
 nav.newConversation: New conversation
 nav.automations: Automations
 nav.plugins: Plugins
+nav.pluginViewsMore: Plugin views
+nav.pluginViewsMenuTitle: Plugin views
+nav.pinPluginView: Pin to sidebar
+nav.unpinPluginView: Unpin from sidebar
+nav.managePlugins: Manage plugins
 nav.settings: Settings
 nav.projects: Projects
 nav.switchWorkspace: Switch workspace

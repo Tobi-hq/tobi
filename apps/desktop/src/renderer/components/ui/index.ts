@@ -6,6 +6,13 @@ export * from './primitives';
 export * from './brandIcons';
 export * from './controls';
 export * from './overlays';
+export {
+  AutomationsWireframe,
+  PluginsWireframe,
+  SearchNoResultsWireframe,
+  friendlyErrorMessage,
+} from './EmptyIllustrations';
+export { AnchoredPopover, type AnchoredPopoverProps } from './AnchoredPopover';
 export * from './usePanelResize';
 export * from './useSafeSubmenu';
 export * from './hoverIntent';

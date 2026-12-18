@@ -8,7 +8,7 @@ import type { TobiRpcClient } from '../../../rpc/client';
 import type { ToolCallItem } from '../../../rpc/protocol';
 import { useI18n, type MsgKey } from '../../i18n';
 import type { PlanDocument } from '../inspector/FilesPanes';
-import { Delta, ExpandChevron, Expandable, Icon, cx } from '../ui';
+import { Delta, ExpandChevron, Expandable, Icon, MiddleTruncate, cx } from '../ui';
 import { PlanToolCard } from './PlanToolCard';
 import {
   EditToolCard,
@@ -255,8 +255,12 @@ export const ToolRow = memo(function ToolRow({
         ) : (
           kind !== 'plan' &&
           target && (
-            <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface truncate max-w-[380px]">
-              {target}
+            <code className="inline-flex min-w-0 max-w-[380px] rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
+              {kind === 'read' || kind === 'edit' ? (
+                <MiddleTruncate text={target} mode="path" className="max-w-full" />
+              ) : (
+                <span className="truncate">{target}</span>
+              )}
             </code>
           )
         )}

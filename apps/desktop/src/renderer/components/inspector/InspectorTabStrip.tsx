@@ -4,7 +4,7 @@
  */
 import { memo, type MutableRefObject, type RefObject } from 'react';
 import { useI18n } from '../../i18n';
-import { Icon, IconButton, Tooltip, WindowControls, cx } from '../ui';
+import { Icon, IconButton, MiddleTruncate, OverflowTooltip, Tooltip, WindowControls, cx } from '../ui';
 import { TOOL_CATALOG, iconForTabKind, type WorkbenchTab } from './inspectorTypes';
 
 export interface InspectorTabStripProps {
@@ -132,7 +132,20 @@ export const InspectorTabStrip = memo(function InspectorTabStrip({
                     size={15}
                     className="shrink-0"
                   />
-                  <span className="min-w-0 truncate font-label text-label-md">{displayTitle}</span>
+                  {tabItem.kind === 'file' ? (
+                    <MiddleTruncate
+                      text={displayTitle}
+                      mode="path"
+                      side="bottom"
+                      className="min-w-0 font-label text-label-md"
+                    />
+                  ) : (
+                    <OverflowTooltip
+                      text={displayTitle}
+                      side="bottom"
+                      className="min-w-0 font-label text-label-md"
+                    />
+                  )}
                   {tabItem.kind === 'review' && diffFileCount > 0 && (
                     <span className="shrink-0 rounded-full bg-surface-container px-1 py-0 font-code text-code-sm text-on-surface-variant tabular-nums leading-4">
                       {diffFileCount}

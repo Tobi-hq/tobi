@@ -10,7 +10,15 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { PluginUiEffect, PluginUiTree } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { DelayedSkeleton, EmptyState, Icon, cx, useFeedback } from '../ui';
+import {
+  Button,
+  DelayedSkeleton,
+  EmptyState,
+  Icon,
+  cx,
+  friendlyErrorMessage,
+  useFeedback,
+} from '../ui';
 import { UiNodeView, collectInitialValues, normalizeRootNode } from './declarativeUiNodes';
 
 // ---------------------------------------------------------------------------
@@ -204,14 +212,34 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
     return <DelayedSkeleton loading rows={5} variant="panel" className={className} />;
   }
   if (error && !rootNode) {
+    const friendly = friendlyErrorMessage(error, {
+      loadFailedTitle: t('common.loadFailedTitle'),
+      connectionLostDesc: t('common.connectionLostDesc'),
+      timeoutDesc: t('common.timeoutDesc'),
+      genericDesc: t('common.genericLoadErrorDesc'),
+    });
     return (
-      <div
-        className={cx(
-          'rounded border border-hairline bg-diff-del-bg px-3 py-2 font-body text-body-sm text-diff-del',
-          className,
-        )}
-      >
-        {error}
+      <div className={className}>
+        <EmptyState
+          size={compact ? 'card' : 'page'}
+          icon="error_outline"
+          title={friendly.title}
+          description={compact ? undefined : friendly.description}
+          details={compact ? undefined : friendly.details}
+          detailsLabel={t('stream.details')}
+          action={
+            <Button
+              variant={compact ? 'ghost' : 'secondary'}
+              size="sm"
+              icon="refresh"
+              spinIcon
+              loading={loading}
+              onClick={() => void loadTree()}
+            >
+              {t('common.retry')}
+            </Button>
+          }
+        />
       </div>
     );
   }

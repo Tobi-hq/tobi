@@ -197,7 +197,7 @@ export function usePluginActions({
           ? t('plugins.kvFreeTtl')
           : t('plugins.kvFreeUnchanged')
         : t('plugins.kvRefrozen');
-      toast(t('plugins.appliedToThread', { threadId: res.thread_id, kvNote }), { tone: 'success' });
+      toast(t('plugins.appliedToThread', { kvNote }), { tone: 'success' });
       const archiveParent =
         res.archived_parent_thread_id === undefined ? threadId : res.archived_parent_thread_id;
       await onSelectThread?.(res.thread_id, archiveParent);

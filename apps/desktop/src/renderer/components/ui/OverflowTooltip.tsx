@@ -35,6 +35,82 @@ export function splitSmartPath(fullPath: string): { dirPrefix: string; fileName:
   };
 }
 
+/** Format a numeric figure compactly via `Intl.NumberFormat` (e.g. `128.4k`). */
+export function formatCompactNumber(value: number, locale?: string): string {
+  if (!Number.isFinite(value)) return '0';
+  if (Math.abs(value) < 1000) return String(Math.round(value));
+  try {
+    return new Intl.NumberFormat(locale, {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(value);
+  } catch {
+    return `${(value / 1000).toFixed(1)}k`;
+  }
+}
+
+/**
+ * Middle-truncating text component that preserves the distinguishing tail
+ * (filename + extension for paths, trailing chars for IDs/URLs) and reveals
+ * the full text via `OverflowTooltip` only when truncated.
+ */
+export function MiddleTruncate({
+  text,
+  mode = 'auto',
+  tailChars = 8,
+  className,
+  side = 'top',
+}: {
+  text: string;
+  mode?: 'auto' | 'path' | 'id';
+  tailChars?: number;
+  className?: string;
+  side?: 'top' | 'bottom';
+}) {
+  const effectiveMode =
+    mode === 'auto'
+      ? text.includes('/') || text.includes('\\')
+        ? 'path'
+        : 'id'
+      : mode;
+
+  let head = '';
+  let tail = text;
+
+  if (effectiveMode === 'path') {
+    const { dirPrefix, fileName } = splitSmartPath(text);
+    head = dirPrefix;
+    tail = fileName;
+  } else {
+    const chars = Array.from(text);
+    const keepTail = Math.max(4, Math.min(tailChars, Math.floor(chars.length / 2)));
+    if (chars.length > keepTail + 6) {
+      head = chars.slice(0, chars.length - keepTail).join('');
+      tail = chars.slice(chars.length - keepTail).join('');
+    }
+  }
+
+  if (!head) {
+    return <OverflowTooltip text={text} className={className} side={side} />;
+  }
+
+  return (
+    <OverflowTooltip
+      text={text}
+      side={side}
+      className={cx('inline-flex min-w-0 max-w-full items-baseline overflow-hidden', className)}
+      display={
+        <span aria-label={text} className="inline-flex min-w-0 max-w-full items-baseline">
+          <span data-truncate-head className="min-w-0 truncate">
+            {head}
+          </span>
+          <span className="shrink-0 whitespace-nowrap">{tail}</span>
+        </span>
+      }
+    />
+  );
+}
+
 /** Shows the shared `TooltipLayer` label only when the rendered text actually truncates. */
 export function OverflowTooltip({
   text,
@@ -60,7 +136,10 @@ export function OverflowTooltip({
 
   const isTruncated = () => {
     const el = spanRef.current;
-    return Boolean(el && el.scrollWidth > el.clientWidth + 1);
+    if (!el) return false;
+    if (el.scrollWidth > el.clientWidth + 1) return true;
+    const headEl = el.querySelector<HTMLElement>('[data-truncate-head]');
+    return Boolean(headEl && headEl.scrollWidth > headEl.clientWidth + 1);
   };
 
   useEffect(() => {

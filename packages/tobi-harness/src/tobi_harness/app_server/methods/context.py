@@ -440,14 +440,15 @@ class ContextMethodsMixin:
 
         st = self._require_thread(params["thread_id"])
         instructions = params.get("instructions")
-        before_tokens = int(st.engine.telemetry().est_active_tokens)
+        before_tokens = int(self._build_telemetry(st, TokenUsage()).get("est_active_tokens") or 0)
         plan = st.engine.decide(
             force=True,
             instructions=str(instructions).strip() if instructions else None,
         )
         if plan.action != "HOLD" and plan.segments:
             await asyncio.to_thread(st.engine.commit_fold, plan)
-        after_tokens = int(st.engine.telemetry().est_active_tokens)
+        tel = self._build_telemetry(st, TokenUsage())
+        after_tokens = int(tel.get("est_active_tokens") or 0)
         saved_tokens = max(0, before_tokens - after_tokens)
         for sid in plan.segments:
             seg = next((s for s in st.engine.segments() if s.id == sid), None)
@@ -463,7 +464,6 @@ class ContextMethodsMixin:
                         "segment": self._segment_dict(st, seg),
                     },
                 )
-        tel = self._build_telemetry(st, TokenUsage())
         if plan.action != "HOLD" and plan.segments:
             self._emit(
                 st.thread_id,

@@ -4,7 +4,18 @@
  */
 import type { InstalledPluginInfo, MarketplacePluginSummary, MarketplaceSource } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
-import { Button, DelayedSkeleton, EmptyState, Icon, SearchField, Tag, cx, staggerStyle } from '../ui';
+import {
+  Button,
+  DelayedSkeleton,
+  EmptyState,
+  Icon,
+  SearchField,
+  SearchNoResultsWireframe,
+  Tag,
+  cx,
+  friendlyErrorMessage,
+  staggerStyle,
+} from '../ui';
 import { PluginLogo } from './PluginLogo';
 import {
   CAPABILITY_META,
@@ -233,24 +244,70 @@ export function MarketplaceTab({
         ))}
       </div>
 
-      {marketError && (
-        <div className="rounded border border-hairline bg-diff-del-bg px-gutter-md py-gutter-xs font-body text-body-sm text-diff-del">
+      {marketError && marketPlugins.length > 0 && (
+        <div className="rounded-lg bg-diff-del-bg px-gutter-md py-gutter-xs font-body text-body-sm text-diff-del">
           {marketError}
         </div>
       )}
 
       {marketLoading && marketPlugins.length === 0 ? (
         <DelayedSkeleton loading rows={6} variant="cards" />
+      ) : marketError && marketPlugins.length === 0 ? (
+        (() => {
+          const friendly = friendlyErrorMessage(marketError, {
+            loadFailedTitle: t('common.loadFailedTitle'),
+            connectionLostDesc: t('common.connectionLostDesc'),
+            timeoutDesc: t('common.timeoutDesc'),
+            genericDesc: t('common.genericLoadErrorDesc'),
+          });
+          return (
+            <EmptyState
+              icon="cloud_off"
+              title={friendly.title}
+              description={friendly.description}
+              details={friendly.details}
+              detailsLabel={t('stream.details')}
+              action={
+                <Button
+                  variant="secondary"
+                  icon="refresh"
+                  spinIcon
+                  loading={syncing}
+                  onClick={onSyncMarketplace}
+                >
+                  {t('common.retry')}
+                </Button>
+              }
+            />
+          );
+        })()
       ) : marketPlugins.length === 0 ? (
+        query.trim() || capabilityFilter !== 'all' ? (
+          <EmptyState
+            live
+            illustration={<SearchNoResultsWireframe />}
+            title={t('plugins.noMatchTitle')}
+            description={t('plugins.noMatchSearchDesc')}
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  onQueryChange('');
+                  onCapabilityFilterChange('all');
+                }}
+              >
+                {t('common.clearFilters')}
+              </Button>
+            }
+          />
+        ) : (
         <EmptyState
           icon={sources.length === 0 ? 'cloud_off' : 'extension'}
           title={sources.length === 0 ? t('plugins.noSourcesTitle') : t('plugins.noMatchTitle')}
           description={
             sources.length === 0
               ? t('plugins.noSourcesDesc')
-              : query.trim()
-                ? t('plugins.noMatchSearchDesc')
-                : t('plugins.noMatchUnsyncedDesc')
+              : t('plugins.noMatchUnsyncedDesc')
           }
           action={
             <div className="flex flex-wrap items-center justify-center gap-gutter-xs">
@@ -272,6 +329,7 @@ export function MarketplaceTab({
             </div>
           }
         />
+        )
       ) : (
         <section
           aria-label={t('plugins.tabMarketplace')}

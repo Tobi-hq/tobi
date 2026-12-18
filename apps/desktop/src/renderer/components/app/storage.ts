@@ -14,6 +14,7 @@ export const RECENT_WORKSPACES_KEY = 'tobi.desktop.recentWorkspaces';
 export const HIDDEN_WORKSPACES_KEY = 'tobi.desktop.hiddenWorkspaces';
 export const PINNED_THREADS_KEY = 'tobi.desktop.pinnedThreads';
 export const PINNED_PROJECTS_KEY = 'tobi.desktop.pinnedProjects';
+export const PINNED_PLUGIN_VIEWS_KEY = 'tobi.desktop.pinnedPluginViews.v1';
 export const UNREAD_THREADS_KEY = 'tobi.desktop.unreadThreads';
 export const ARCHIVED_THREADS_KEY = 'tobi.desktop.archivedThreads';
 export const DELETED_THREADS_KEY = 'tobi.desktop.deletedThreads';
@@ -62,6 +63,28 @@ export function loadHiddenWorkspaces(): string[] {
 /** Persist hidden workspace keys to `localStorage`. */
 export function persistHiddenWorkspaces(keys: string[]): void {
   persistStringList(HIDDEN_WORKSPACES_KEY, keys);
+}
+
+/**
+ * Load explicitly pinned left-rail plugin view keys (`"<plugin_id>:<view_id>"`).
+ * Returns `null` when the user has not customized pins yet (defaulting to auto-pinning
+ * the first 2 views).
+ */
+export function loadPinnedPluginViews(): string[] | null {
+  try {
+    const raw = window.localStorage.getItem(PINNED_PLUGIN_VIEWS_KEY);
+    if (raw === null) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+  } catch {
+    return null;
+  }
+}
+
+/** Persist pinned left-rail plugin view keys to `localStorage`. */
+export function persistPinnedPluginViews(keys: string[]): void {
+  persistStringList(PINNED_PLUGIN_VIEWS_KEY, keys);
 }
 
 /** Derive a short initial thread title from a prompt line or folder name. */

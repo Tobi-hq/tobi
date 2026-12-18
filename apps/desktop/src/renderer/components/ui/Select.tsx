@@ -33,22 +33,33 @@ export interface SelectOption<T extends string> {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function computeSelectMenuStyle(rect: DOMRect, align: 'left' | 'right'): CSSProperties {
-  const minW = Math.min(Math.max(rect.width, 200), Math.max(200, window.innerWidth - 16));
-  const maxW = Math.min(360, window.innerWidth - 16);
-  const spaceBelow = window.innerHeight - rect.bottom;
-  const openDown = spaceBelow >= 220 || spaceBelow >= rect.top;
+function computeSelectMenuStyle(
+  rect: DOMRect,
+  align: 'left' | 'right',
+  inModal: boolean,
+): CSSProperties {
+  const inset = 16;
+  const topBound = inModal ? inset : 56;
+  const offset = 8;
+  const minW = Math.min(Math.max(rect.width, 200), Math.max(200, window.innerWidth - inset * 2));
+  const maxW = Math.min(360, window.innerWidth - inset * 2);
+  const spaceBelow = Math.max(120, window.innerHeight - rect.bottom - offset - inset);
+  const spaceAbove = Math.max(120, rect.top - offset - topBound);
+  const openDown = spaceBelow >= 220 || spaceBelow >= spaceAbove;
   const rawLeft = align === 'left' ? rect.left : rect.right - minW;
-  const left = Math.max(8, Math.min(rawLeft, window.innerWidth - minW - 8));
+  const left = Math.max(inset, Math.min(rawLeft, window.innerWidth - minW - inset));
+  const maxHeight = Math.min(320, Math.floor(openDown ? spaceBelow : spaceAbove));
 
   const verticalStyle = openDown
     ? {
-        top: rect.bottom + 4,
+        top: rect.bottom + offset,
+        maxHeight,
         '--tobi-origin': align === 'left' ? 'top left' : 'top right',
         '--tobi-enter-y': '-6px',
       }
     : {
-        bottom: window.innerHeight - rect.top + 4,
+        bottom: window.innerHeight - rect.top + offset,
+        maxHeight,
         '--tobi-origin': align === 'left' ? 'bottom left' : 'bottom right',
         '--tobi-enter-y': '6px',
       };
@@ -137,8 +148,8 @@ export function Select<T extends string>({
     }
     const trigger = triggerRef.current;
     if (!trigger) return;
-    setMenuStyle(computeSelectMenuStyle(trigger.getBoundingClientRect(), align));
-  }, [align, open]);
+    setMenuStyle(computeSelectMenuStyle(trigger.getBoundingClientRect(), align, Boolean(modalHost)));
+  }, [align, modalHost, open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -158,23 +169,33 @@ export function Select<T extends string>({
       closeMenu();
       triggerRef.current?.focus();
     };
-    const onScrollOrResize = (e: Event) => {
-      if (e.type === 'scroll' && e.target instanceof Node && menuRef.current?.contains(e.target)) {
+    const onResize = () => {
+      const trigger = triggerRef.current;
+      if (!trigger || !trigger.isConnected) {
+        closeMenu();
+        return;
+      }
+      setMenuStyle(
+        computeSelectMenuStyle(trigger.getBoundingClientRect(), align, Boolean(modalHost)),
+      );
+    };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) {
         return;
       }
       closeMenu();
     };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey, true);
-    window.addEventListener('resize', onScrollOrResize);
-    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('resize', onScrollOrResize);
-      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open]);
+  }, [align, modalHost, open]);
 
   useEffect(() => {
     if (!open || !showSearch) return undefined;

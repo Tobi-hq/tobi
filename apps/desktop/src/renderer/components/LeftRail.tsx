@@ -7,7 +7,9 @@ import type { PluginUiViewDescriptor, ProjectSummary, ThreadSummary } from '../.
 import { APP_VERSION } from '../appVersion';
 import { useI18n } from '../i18n';
 import {
+  Button,
   ConfirmDialog,
+  EmptyState,
   IconButton,
   LEFT_RAIL_RESIZE_CONFIG,
   ResizeOverlay,
@@ -20,6 +22,7 @@ import {
 import { AppMenuButton } from './rail/AppMenu';
 import { ArchivedSection } from './rail/ArchivedSection';
 import { CollapsedRailBar, type RailControlsProps } from './rail/CollapsedRailBar';
+import { PluginRailNavSection } from './rail/PluginRailNavSection';
 import { NavItem, ProjectGroupRow } from './rail/ProjectGroupRow';
 import { ThreadContextMenu, type ThreadMenuAnchor } from './rail/ThreadMenu';
 import { groupByProject, normKey } from './rail/railHelpers';
@@ -290,18 +293,13 @@ export const LeftRail = memo(function LeftRail({
               active={activeView === 'plugins'}
               onClick={() => onNavigate('plugins')}
             />
-            {pluginRailViews.map((pv) => {
-              const key = `${pv.plugin_id}:${pv.view_id}`;
-              return (
-                <NavItem
-                  key={key}
-                  icon={pv.icon ?? 'widgets'}
-                  label={pv.title}
-                  active={activeView === 'plugin_view' && activePluginViewKey === key}
-                  onClick={() => onSelectPluginView?.(pv)}
-                />
-              );
-            })}
+            <PluginRailNavSection
+              views={pluginRailViews}
+              activeViewIsPlugin={activeView === 'plugin_view'}
+              activePluginViewKey={activePluginViewKey}
+              onSelectPluginView={onSelectPluginView}
+              onOpenPlugins={() => onNavigate('plugins')}
+            />
           </nav>
 
           <ScrollArea
@@ -317,9 +315,18 @@ export const LeftRail = memo(function LeftRail({
             </div>
 
             {grouped.length === 0 && (
-              <p className="px-inset-xs py-inset-xs font-body text-body-sm text-on-surface-variant">
-                {t('nav.noProjects')}
-              </p>
+              <div className="px-inset-xs py-inset-xs">
+                <EmptyState
+                  size="card"
+                  icon="folder_open"
+                  title={t('nav.noProjects')}
+                  action={
+                    <Button variant="ghost" size="sm" onClick={onAddProject}>
+                      {t('nav.openFolder')}
+                    </Button>
+                  }
+                />
+              </div>
             )}
 
             {grouped.map((group) => {

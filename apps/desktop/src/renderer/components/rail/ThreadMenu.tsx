@@ -5,7 +5,9 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -146,10 +148,16 @@ export const ThreadContextMenu = memo(function ThreadContextMenu({
     };
   }, [onClose]);
 
+  const [measuredH, setMeasuredH] = useState(340);
+  useLayoutEffect(() => {
+    const h = rootRef.current?.offsetHeight;
+    if (h && h > 0) setMeasuredH(h);
+  }, [anchor.x, anchor.y]);
+
   const menuW = 224;
-  const menuH = 340;
-  const left = Math.min(Math.max(16, anchor.x), window.innerWidth - menuW - 16);
-  const top = Math.min(Math.max(16, anchor.y), window.innerHeight - menuH - 16);
+  const menuH = Math.min(measuredH, Math.max(160, window.innerHeight - 32));
+  const left = Math.min(Math.max(16, anchor.x), Math.max(16, window.innerWidth - menuW - 16));
+  const top = Math.min(Math.max(16, anchor.y), Math.max(16, window.innerHeight - menuH - 16));
   const subOnLeft = left + menuW + 216 > window.innerWidth;
   const subBridgeClass = subOnLeft ? 'right-full pr-2' : 'left-full pl-2';
   const subAnimStyle = {

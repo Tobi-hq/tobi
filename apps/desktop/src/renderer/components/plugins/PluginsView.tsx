@@ -271,6 +271,7 @@ export const PluginsView = memo(function PluginsView({
                 expand={state.expand}
                 setExpand={state.setExpand}
                 filteredInstalled={state.filteredInstalled}
+                railUiViews={state.railUiViews}
                 setView={state.setView}
                 setInstallTarget={state.setInstallTarget}
                 openInstalledDetail={state.openInstalledDetail}

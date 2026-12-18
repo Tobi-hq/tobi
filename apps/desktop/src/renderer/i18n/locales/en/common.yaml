@@ -19,6 +19,11 @@ common.expand: Expand
 common.collapse: Collapse
 common.searchOptions: Search options…
 common.noOptionsMatch: 'No options match "{query}"'
+common.clearFilters: Clear filters
+common.loadFailedTitle: Couldn't load this section
+common.connectionLostDesc: The connection dropped. Nothing was lost.
+common.timeoutDesc: The request timed out. Try again in a moment.
+common.genericLoadErrorDesc: Something interrupted loading. Nothing was lost.
 
 # ---- approval (6) ----
 approval.title: Approval required

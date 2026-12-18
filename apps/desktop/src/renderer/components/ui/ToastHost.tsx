@@ -56,6 +56,7 @@ export function ToastHost({
   );
   const [outgoingPhase, setOutgoingPhase] = useState<ToastEntry | null>(null);
   const [containerWidth, setContainerWidth] = useState<number | undefined>(undefined);
+  const [wrapMessage, setWrapMessage] = useState(false);
 
   if (toast) lastEntryRef.current = toast;
 
@@ -90,8 +91,12 @@ export function ToastHost({
       if (cancelled) return;
       const target = measureRef.current;
       if (!target) return;
-      const w = Math.ceil(target.getBoundingClientRect().width) + 2;
-      if (w > 2) setContainerWidth(w);
+      const maxAllowed = Math.min(640, Math.max(240, window.innerWidth - 32));
+      const rawW = Math.ceil(target.getBoundingClientRect().width) + 8;
+      if (rawW > 8) {
+        setWrapMessage(rawW > maxAllowed);
+        setContainerWidth(Math.min(rawW, maxAllowed));
+      }
     };
     measure();
     const fontSet = typeof document !== 'undefined' ? document.fonts : undefined;
@@ -215,7 +220,7 @@ export function ToastHost({
         opacity: swipeDx !== 0 ? Math.max(0.25, 1 - Math.abs(swipeDx) / 140) : undefined,
       } as CSSProperties}
       className={cx(
-        'tobi-toast-surface pointer-events-auto relative h-10 max-w-[min(640px,calc(100vw-32px))] rounded-xl backdrop-blur',
+        'tobi-toast-surface pointer-events-auto relative min-h-10 max-w-[min(640px,calc(100vw-32px))] rounded-xl py-2 backdrop-blur',
         canClickToDismiss && 'cursor-pointer',
         display.sheen && !isExiting && 'tobi-toast-sheen',
         isExiting ? 'tobi-toast-4a-out' : 'tobi-toast-4a-in',
@@ -284,8 +289,10 @@ export function ToastHost({
           )}
         >
           <span
-            title={display.message}
-            className="truncate font-label text-[14px] leading-[20px] text-on-surface"
+            className={cx(
+              'font-label text-[14px] leading-[20px] text-on-surface',
+              wrapMessage ? '[overflow-wrap:anywhere]' : 'whitespace-nowrap',
+            )}
           >
             {display.message}
           </span>

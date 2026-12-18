@@ -15,7 +15,7 @@ import type {
 import { folderName, type NavView } from '../LeftRail';
 import type { WorkspaceOption } from '../NewConversationView';
 import type { SettingValue, SettingsCategory, SettingsScope } from '../settings/model';
-import { Icon } from '../ui';
+import { Icon, TobiLogoMark, useDelayedFlag } from '../ui';
 import { ONBOARDED_KEY, type Theme } from './storage';
 
 const LazyOnboardingFlow = lazy(() =>
@@ -26,9 +26,19 @@ const LazySettingsView = lazy(() =>
 );
 
 function SecondaryViewFallback() {
+  const visible = useDelayedFlag(true, 160, 0);
   return (
     <div className="flex h-full min-h-0 flex-1 items-center justify-center bg-surface-container-lowest">
-      <span className="font-body text-body-sm text-on-surface-variant">Loading…</span>
+      {visible && (
+        <div
+          aria-label="Loading"
+          className="tobi-view-in flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-container-low text-on-surface-variant shadow-xs"
+        >
+          <span className="animate-pulse">
+            <TobiLogoMark size={24} />
+          </span>
+        </div>
+      )}
     </div>
   );
 }

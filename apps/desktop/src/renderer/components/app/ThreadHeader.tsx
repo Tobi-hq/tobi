@@ -13,7 +13,7 @@ import type {
 import { useI18n } from '../../i18n';
 import { PluginSlotHost } from '../plugins/PluginSlotHost';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
-import { Icon, IconButton, WindowControls, cx, useDismiss, useSafeSubmenu } from '../ui';
+import { Icon, IconButton, OverflowTooltip, WindowControls, cx, useDismiss, useSafeSubmenu } from '../ui';
 
 const LazyRunningAgentsPopover = lazy(() =>
   import('../RunningAgentsPopover').then((m) => ({ default: m.RunningAgentsPopover })),
@@ -233,13 +233,13 @@ export const ThreadHeader = memo(function ThreadHeader({
               <button
                 type="button"
                 onClick={() => onRenameTitle && setEditingTitle(true)}
-                title={onRenameTitle ? 'Click to rename session' : title}
+                aria-label={onRenameTitle ? `${title} — Click to rename session` : title}
                 className={cx(
-                  'app-no-drag truncate rounded px-1 py-0 font-title text-title-sm transition-colors hover:bg-surface-container',
+                  'app-no-drag min-w-0 max-w-full rounded px-1 py-0 text-left font-title text-title-sm transition-colors hover:bg-surface-container',
                   isSplitPane && !isFocusedPane ? 'text-on-surface-variant' : 'text-on-surface',
                 )}
               >
-                {title}
+                <OverflowTooltip text={title} side="bottom" className="max-w-full" />
               </button>
             )}
           </>

@@ -10,7 +10,15 @@ import { createPortal } from 'react-dom';
 import type { ApprovalDecision, PendingApproval } from '../../rpc/protocol';
 import type { TobiRpcClient } from '../../rpc/client';
 import { useI18n } from '../i18n';
-import { Button, Icon, ScrollArea, cx, useBackgroundRecede, useRegisterModalHost } from './ui';
+import {
+  Button,
+  Icon,
+  MiddleTruncate,
+  ScrollArea,
+  cx,
+  useBackgroundRecede,
+  useRegisterModalHost,
+} from './ui';
 
 interface Props {
   approvals: PendingApproval[];
@@ -66,19 +74,19 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
       ref={portalHostRef}
       className="tobi-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-inverse-surface/40 backdrop-blur-[2px] p-4 app-no-drag"
     >
-      <div className="flex w-full max-w-lg flex-col gap-gutter-sm">
+      <div className="flex max-h-[calc(100vh-32px)] w-full max-w-lg flex-col gap-gutter-sm overflow-y-auto">
         {approvals.map((a) => {
           const hasAiReview = Boolean(a.llm_summary || a.llm_risk_reason);
           const isDangerVerdict = a.llm_verdict === 'deny';
           return (
             <div
               key={a.approval_id}
-              className="tobi-dialog-in rounded-2xl border border-hairline bg-surface-container-lowest p-gutter-md shadow-popover flex flex-col gap-gutter-sm"
+              className="tobi-dialog-in flex max-h-[calc(100vh-32px)] flex-col overflow-hidden rounded-2xl border border-hairline bg-surface-container-lowest shadow-popover"
               role="dialog"
               aria-modal="true"
               aria-label={t('approval.title')}
             >
-              <div className="flex items-center gap-gutter-xs">
+              <div className="flex shrink-0 items-center gap-gutter-xs border-b border-hairline/70 px-gutter-md py-gutter-sm">
                 <Icon name="shield" size={16} className="text-on-surface-variant" />
                 <span className="font-title text-title-md text-on-surface">{t('approval.title')}</span>
                 <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
@@ -86,15 +94,18 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
                 </code>
               </div>
 
-              <p className="font-body text-body-md text-on-surface">{a.reason}</p>
+              <ScrollArea
+                axis="y"
+                className="flex min-h-0 flex-1 flex-col"
+                viewportClassName="flex min-h-0 flex-1 flex-col gap-gutter-sm p-gutter-md"
+              >
+                <p className="font-body text-body-md text-on-surface">{a.reason}</p>
 
               {hasAiReview && (
                 <div
                   className={cx(
-                    'flex flex-col gap-1 rounded border p-gutter-sm',
-                    isDangerVerdict
-                      ? 'border-diff-del/35 bg-diff-del-bg'
-                      : 'border-hairline bg-surface-container-low',
+                    'flex flex-col gap-2 rounded-xl p-3',
+                    isDangerVerdict ? 'bg-diff-del-bg' : 'bg-surface-container-low',
                   )}
                 >
                   <div className="flex items-center justify-between gap-gutter-xs">
@@ -145,7 +156,7 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
                   axis="x"
                   variant="compact"
                   noEndClearance
-                  className="rounded border border-hairline bg-surface-container-low"
+                  className="rounded-xl bg-surface-container-low"
                   viewportClassName="p-gutter-sm"
                 >
                   <pre className="font-code text-code-sm text-on-surface">
@@ -163,24 +174,25 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
                     {a.affected_paths.map((p) => (
                       <code
                         key={p}
-                        className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface"
+                        className="inline-flex max-w-full rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface"
                       >
-                        {p}
+                        <MiddleTruncate text={p} mode="path" className="max-w-[320px]" />
                       </code>
                     ))}
                   </div>
                 </div>
               )}
 
-              <span className="font-code text-code-sm text-on-surface-variant">
+              <span className="font-code text-code-sm text-on-surface-variant tabular-nums">
                 turn {a.turn_id} · step {a.step} · {a.approval_id}
               </span>
 
               {errors[a.approval_id] && (
                 <span className="font-body text-body-sm text-error">{errors[a.approval_id]}</span>
               )}
+              </ScrollArea>
 
-              <div className="flex flex-wrap items-center justify-end gap-gutter-xs border-t border-hairline pt-gutter-sm">
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-gutter-xs border-t border-hairline/70 px-gutter-md py-gutter-sm">
                 <Button
                   variant="danger"
                   size="md"
@@ -192,7 +204,7 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
                 </Button>
                 {a.suggested_prefix && (
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="md"
                     loading={busy === a.approval_id}
                     disabled={busy !== null && busy !== a.approval_id}
@@ -211,7 +223,7 @@ export const ApprovalModal = memo(function ApprovalModal({ approvals, client, th
                   {t('approval.allowThread')}
                 </Button>
                 <Button
-                  variant="primary"
+                  variant={isDangerVerdict ? 'secondary' : 'primary'}
                   size="md"
                   loading={busy === a.approval_id}
                   disabled={busy !== null && busy !== a.approval_id}

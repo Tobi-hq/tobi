@@ -14,6 +14,7 @@ import {
   Icon,
   OverflowTooltip,
   SearchField,
+  SearchNoResultsWireframe,
   Select,
   Tooltip,
   cx,
@@ -153,7 +154,18 @@ export function ArchivedThreadsSection({
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState icon="search" title={t('archived.noMatch')} />
+        <EmptyState
+          live
+          illustration={<SearchNoResultsWireframe />}
+          title={t('archived.noMatch')}
+          action={
+            query.trim() ? (
+              <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                {t('common.clearFilters')}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-surface-container-lowest">
           {filtered.map((th, idx) => {

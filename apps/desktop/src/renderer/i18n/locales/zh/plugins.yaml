@@ -14,10 +14,10 @@ plugins.ttlExpiredHint: KV 缓存 TTL 已过期（零 KV 损耗）。
 plugins.ttlWarmHint: 重新冻结前将保持当前 KV 前缀命中。
 plugins.applyToThread: 应用到当前会话
 plugins.applyingToThread: 应用中…
-plugins.appliedToThread: 已应用到续接会话 {threadId}（对话历史已保留）。{kvNote}
-plugins.kvFreeTtl: KV 缓存 TTL 已过期（零 KV 损耗）。
-plugins.kvFreeUnchanged: 工具集与静态前缀摘要未变化（零 KV 损耗）。
-plugins.kvRefrozen: 已在续接会话中重新冻结工具集与静态前缀。
+plugins.appliedToThread: 已应用到当前会话（历史已保留）。{kvNote}
+plugins.kvFreeTtl: 零 KV 损耗。
+plugins.kvFreeUnchanged: 零 KV 损耗。
+plugins.kvRefrozen: 工具集已刷新。
 plugins.applyFailed: 应用到当前会话失败：{error}
 plugins.searchMarketplace: 搜索插件市场
 plugins.searchMarketplacePlaceholder: 搜索插件、沙箱、UI 扩展或技能…
@@ -51,6 +51,8 @@ plugins.filterInstalled: 筛选已安装的插件、MCP 服务与技能
 plugins.filterInstalledPlaceholder: 筛选已安装的插件、MCP 服务与技能…
 plugins.refresh: 刷新
 plugins.hotReload: 热重载插件
+plugins.pinToSidebar: 固定「{title}」到侧栏
+plugins.pinnedToSidebar: 已固定「{title}」到侧栏
 plugins.reloading: 重载中…
 plugins.reloadedNotice: 已热重载 {count} 个插件（新工具集对新建会话生效）。
 plugins.reloadedErrors: 已热重载 {count} 个插件，其中 {errors} 个加载失败。

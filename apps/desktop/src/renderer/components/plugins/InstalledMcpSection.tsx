@@ -3,17 +3,24 @@
  * inside `PluginsView` with search, hot reload, enable toggles, and removal.
  */
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import type { InstalledPluginInfo, McpServerRecord } from '../../../rpc/protocol';
+import type {
+  InstalledPluginInfo,
+  McpServerRecord,
+  PluginUiViewDescriptor,
+} from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
+import { pluginRailViewKey, usePinnedPluginViews } from '../rail/usePinnedPluginViews';
 import {
   Button,
   DelayedSkeleton,
   EmptyState,
   Icon,
   IconButton,
+  PluginsWireframe,
   SearchField,
   Switch,
   Tag,
+  cx,
   useFeedback,
 } from '../ui';
 import { Accordion } from './PluginDetailPanel';
@@ -47,6 +54,7 @@ export interface InstalledMcpSectionProps {
   expand: { plugins: boolean; mcp: boolean; skills: boolean };
   setExpand: Dispatch<SetStateAction<{ plugins: boolean; mcp: boolean; skills: boolean }>>;
   filteredInstalled: InstalledPluginInfo[];
+  railUiViews?: PluginUiViewDescriptor[];
   setView: (v: View) => void;
   setInstallTarget: (t: PendingInstallTarget | null) => void;
   openInstalledDetail: (
@@ -107,6 +115,7 @@ export function InstalledMcpSection({
   expand,
   setExpand,
   filteredInstalled,
+  railUiViews = [],
   setView,
   setInstallTarget,
   openInstalledDetail,
@@ -122,6 +131,7 @@ export function InstalledMcpSection({
 }: InstalledMcpSectionProps) {
   const { t } = useI18n();
   const { toast } = useFeedback();
+  const { pinnedKeySet, togglePin } = usePinnedPluginViews(railUiViews);
 
   return (
     <div className="flex flex-col gap-gutter-sm">
@@ -177,21 +187,21 @@ export function InstalledMcpSection({
         ) : filteredInstalled.length === 0 ? (
           <div className="px-gutter-md py-gutter-md">
             <EmptyState
-              icon="extension"
+              illustration={<PluginsWireframe />}
               title={t('plugins.noInstalledTitle')}
               description={t('plugins.noInstalledDesc')}
               action={
-                <div className="flex items-center gap-gutter-xs">
-                  <Button variant="primary" onClick={() => setView('marketplace')}>
-                    {t('plugins.browseMarketplace')}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => setInstallTarget({ mode: 'local', local_path: '' })}
-                  >
-                    {t('plugins.installFromLocal')}
-                  </Button>
-                </div>
+                <Button variant="primary" onClick={() => setView('marketplace')}>
+                  {t('plugins.browseMarketplace')}
+                </Button>
+              }
+              secondaryAction={
+                <Button
+                  variant="secondary"
+                  onClick={() => setInstallTarget({ mode: 'local', local_path: '' })}
+                >
+                  {t('plugins.installFromLocal')}
+                </Button>
               }
             />
           </div>
@@ -259,6 +269,38 @@ export function InstalledMcpSection({
                     {p.error && (
                       <span className="font-body text-body-sm text-diff-del">{p.error}</span>
                     )}
+                    {(() => {
+                      const pluginViews = railUiViews.filter((v) => v.plugin_id === id);
+                      if (pluginViews.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-1 pt-1">
+                          {pluginViews.map((pv) => {
+                            const key = pluginRailViewKey(pv);
+                            const pinned = pinnedKeySet.has(key);
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => togglePin(key)}
+                                className={cx(
+                                  'inline-flex items-center gap-1 rounded-md px-2 py-0 leading-5 font-label text-label-sm transition-colors',
+                                  pinned
+                                    ? 'bg-primary/12 text-primary hover:bg-primary/20'
+                                    : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface',
+                                )}
+                              >
+                                <Icon name="push_pin" size={12} />
+                                <span>
+                                  {pinned
+                                    ? t('plugins.pinnedToSidebar', { title: pv.title })
+                                    : t('plugins.pinToSidebar', { title: pv.title })}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

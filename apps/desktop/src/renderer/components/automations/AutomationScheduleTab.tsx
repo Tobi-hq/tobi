@@ -6,6 +6,7 @@
 import type { AutomationRecord, AutomationStarterTemplate } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import {
+  AutomationsWireframe,
   Button,
   DelayedSkeleton,
   Delta,
@@ -262,7 +263,7 @@ export function AutomationScheduleTab({
             <DelayedSkeleton loading rows={5} variant="list" />
           ) : visibleAutomations.length === 0 ? (
             <EmptyState
-              icon="bolt"
+              illustration={<AutomationsWireframe />}
               title={t('automations.emptyTitle')}
               description={t('automations.emptyDesc')}
               action={

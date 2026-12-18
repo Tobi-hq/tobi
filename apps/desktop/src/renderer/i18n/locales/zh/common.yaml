@@ -19,6 +19,11 @@ common.expand: 展开
 common.collapse: 收起
 common.searchOptions: 搜索选项…
 common.noOptionsMatch: '没有匹配“{query}”的选项'
+common.clearFilters: 清除筛选
+common.loadFailedTitle: 加载失败
+common.connectionLostDesc: 连接已中断，本地内容未丢失。
+common.timeoutDesc: 请求超时，请稍后重试。
+common.genericLoadErrorDesc: 加载过程被中断，本地内容未丢失。
 
 # ---- approval (6) ----
 approval.title: 需要审批

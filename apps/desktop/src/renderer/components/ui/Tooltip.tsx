@@ -33,19 +33,23 @@ import { cx } from './utils';
 
 const TOOLTIP_VIEWPORT_INSET = 16;
 const TOOLTIP_TRIGGER_GAP = 8;
+const TOOLTIP_HEADER_SAFE_TOP = 52;
 
 function computeTooltipPosition(
   anchorRect: DOMRect,
   preferredSide: 'top' | 'bottom',
+  tipHeight = 36,
 ): { x: number; y: number; place: 'top' | 'bottom' } {
-  const roomAbove = anchorRect.top - TOOLTIP_VIEWPORT_INSET;
-  const roomBelow = window.innerHeight - anchorRect.bottom - TOOLTIP_VIEWPORT_INSET;
+  const safeTop = anchorRect.top < TOOLTIP_HEADER_SAFE_TOP ? TOOLTIP_VIEWPORT_INSET : TOOLTIP_HEADER_SAFE_TOP;
+  const roomAbove = anchorRect.top - safeTop - TOOLTIP_TRIGGER_GAP;
+  const roomBelow = window.innerHeight - anchorRect.bottom - TOOLTIP_VIEWPORT_INSET - TOOLTIP_TRIGGER_GAP;
+  const needed = Math.max(36, tipHeight);
   const place: 'top' | 'bottom' =
     preferredSide === 'top'
-      ? roomAbove >= 44 || roomAbove >= roomBelow
+      ? roomAbove >= needed || roomAbove >= roomBelow
         ? 'top'
         : 'bottom'
-      : roomBelow >= 44 || roomBelow >= roomAbove
+      : roomBelow >= needed || roomBelow >= roomAbove
         ? 'bottom'
         : 'top';
   return {
@@ -78,8 +82,20 @@ export function TooltipLayer() {
     }
     const tip = tipRef.current;
     let nextX = rawPos.x;
+    let nextY = rawPos.y;
+    let nextPlace = rawPos.place;
     if (tip) {
       const w = tip.offsetWidth;
+      const h = tip.offsetHeight;
+      if (active.anchorEl.isConnected && h > 0) {
+        const refined = computeTooltipPosition(
+          active.anchorEl.getBoundingClientRect(),
+          active.side,
+          h,
+        );
+        nextY = refined.y;
+        nextPlace = refined.place;
+      }
       const minX = w / 2 + TOOLTIP_VIEWPORT_INSET;
       const maxX = Math.max(minX, window.innerWidth - w / 2 - TOOLTIP_VIEWPORT_INSET);
       nextX = Math.min(Math.max(rawPos.x, minX), maxX);
@@ -88,10 +104,10 @@ export function TooltipLayer() {
       prev &&
       prev.key === activeKey &&
       prev.x === nextX &&
-      prev.y === rawPos.y &&
-      prev.place === rawPos.place
+      prev.y === nextY &&
+      prev.place === nextPlace
         ? prev
-        : { key: activeKey, x: nextX, y: rawPos.y, place: rawPos.place },
+        : { key: activeKey, x: nextX, y: nextY, place: nextPlace },
     );
   }, [active, activeKey, rawPos?.x, rawPos?.y, rawPos?.place]);
 

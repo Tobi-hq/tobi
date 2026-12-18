@@ -119,6 +119,8 @@ tasks.noShellTasks: 当前会话暂无后台 Shell 任务。
 tasks.noSubagentRuns: 当前会话暂无子代理运行记录。
 tasks.daemonBadge: 常驻服务
 tasks.viewLogs: 查看日志
+tasks.expandCommand: 展开完整命令
+tasks.collapseCommand: 收起命令
 tasks.hideLogs: 收起日志
 tasks.stop: 停止
 tasks.cancel: 取消

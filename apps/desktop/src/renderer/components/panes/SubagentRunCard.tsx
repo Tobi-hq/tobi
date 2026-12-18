@@ -7,7 +7,7 @@ import { useState } from 'react';
 import type { SubagentRunRecord } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
 import { Markdown } from '../stream/MarkdownView';
-import { Button, Icon, ScrollArea, Tag, cx } from '../ui';
+import { Button, Icon, IconButton, OverflowTooltip, ScrollArea, Tag, Tooltip, cx } from '../ui';
 import { taskStatusTone } from './ShellTaskCard';
 
 /** Card displaying a single subagent child-thread run with drill-in navigation. */
@@ -51,100 +51,122 @@ export function SubagentRunCard({
     }
   };
 
+  const secondaryTags: string[] = [];
+  if (run.profile) secondaryTags.push(run.profile);
+  if (run.workspace_mode === 'worktree') secondaryTags.push('worktree');
+  if (isActiveThread) secondaryTags.push(t('thread.currentThreadTag'));
+  const visibleSecondaryTag = secondaryTags[0] ?? null;
+  const extraSecondaryTags = secondaryTags.slice(1);
+
   return (
     <div
       className={cx(
-        'flex flex-col gap-rel-related rounded-xl border p-inset-sm transition-colors',
+        'flex flex-col gap-2 rounded-xl p-3 transition-colors',
         isActiveThread
-          ? 'border-primary bg-surface-container/60'
-          : 'border-hairline bg-surface-container-low/50',
+          ? 'bg-surface-container ring-1 ring-primary/40'
+          : 'bg-surface-container-low/70 hover:bg-surface-container-low',
       )}
     >
+      {/* Top row: handle top-left, status + capped tags top-right */}
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-1">
-            <Icon
-              name={isRunning ? 'progress_activity' : 'smart_toy'}
-              size={14}
-              spin={isRunning}
-              className={isRunning ? 'text-status-running' : 'text-on-surface-variant'}
-            />
-            {childTid && onOpenConversation ? (
-              <button
-                type="button"
-                onClick={() => onOpenConversation(childTid)}
-                className="truncate font-code text-code-sm font-medium text-on-surface hover:text-primary hover:underline"
-              >
-                {displayHandle}
-              </button>
-            ) : (
-              <span className="font-code text-code-sm font-medium text-on-surface">
-                {displayHandle}
-              </span>
-            )}
-            <Tag tone="neutral">{run.profile}</Tag>
-            <Tag tone={taskStatusTone(run.status)}>{run.status}</Tag>
-            {run.workspace_mode === 'worktree' && <Tag tone="neutral">worktree</Tag>}
-            {isActiveThread && <Tag tone="running">{t('thread.currentThreadTag')}</Tag>}
-            {typeof run.duration_s === 'number' && (
-              <span className="font-code text-code-sm text-on-surface-variant tabular-nums">
-                {run.duration_s.toFixed(1)}s
-              </span>
-            )}
-            {(run.tool_calls_count ?? 0) > 0 && (
-              <span className="font-code text-code-sm text-on-surface-variant tabular-nums">
-                · {t('tasks.toolCallsCount', { count: run.tool_calls_count ?? 0 })}
-              </span>
-            )}
-            {(run.turns_count ?? 1) > 1 && (
-              <span className="font-code text-code-sm text-on-surface-variant tabular-nums">
-                · {t('tasks.turnsCount', { count: run.turns_count ?? 1 })}
-              </span>
-            )}
-          </div>
-
-          {run.current_tool && isRunning && (
-            <div className="flex items-center gap-1 font-code text-code-sm text-status-running">
-              <Icon name="build" size={12} />
-              <span>{t('tasks.runningTool', { tool: run.current_tool })}</span>
-            </div>
-          )}
-
-          {needsApproval && childTid && onOpenConversation && (
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Icon
+            name={isRunning ? 'progress_activity' : 'smart_toy'}
+            size={14}
+            spin={isRunning}
+            className={cx('shrink-0', isRunning ? 'text-status-running' : 'text-on-surface-variant')}
+          />
+          {childTid && onOpenConversation ? (
             <button
               type="button"
               onClick={() => onOpenConversation(childTid)}
-              className="inline-flex w-fit items-center gap-rel-tight rounded-md border border-warning/40 bg-warning-container/70 px-inset-xs py-0 leading-5 font-label text-label-sm text-on-warning-container hover:bg-warning-container"
+              className="min-w-0 truncate text-left font-code text-code-sm font-medium text-on-surface hover:text-primary hover:underline"
             >
-              <Icon name="verified_user" size={12} />
-              <span>{t('thread.needsApproval')}</span>
+              <OverflowTooltip text={displayHandle} />
             </button>
+          ) : (
+            <OverflowTooltip
+              text={displayHandle}
+              className="min-w-0 font-code text-code-sm font-medium text-on-surface"
+            />
           )}
+        </div>
 
-          <p className="font-body text-body-sm text-on-surface selectable [overflow-wrap:anywhere]">{run.goal}</p>
+        <div className="flex shrink-0 items-center gap-1">
+          {visibleSecondaryTag && <Tag tone="neutral">{visibleSecondaryTag}</Tag>}
+          {extraSecondaryTags.length > 0 && (
+            <Tooltip label={extraSecondaryTags.join(' · ')}>
+              <span className="rounded-full bg-surface-container px-2 py-0 font-label text-[11px] text-on-surface-variant tabular-nums">
+                +{extraSecondaryTags.length}
+              </span>
+            </Tooltip>
+          )}
+          <Tag tone={taskStatusTone(run.status)}>{run.status}</Tag>
+        </div>
+      </div>
+
+      {/* Body: active tool, approval banner, and goal */}
+      <div className="flex min-w-0 flex-col gap-1">
+        {run.current_tool && isRunning && (
+          <div className="flex items-center gap-1 font-code text-code-sm text-status-running">
+            <Icon name="build" size={12} className="shrink-0" />
+            <OverflowTooltip text={t('tasks.runningTool', { tool: run.current_tool })} />
+          </div>
+        )}
+
+        {needsApproval && childTid && onOpenConversation && (
+          <button
+            type="button"
+            onClick={() => onOpenConversation(childTid)}
+            className="inline-flex w-fit items-center gap-rel-tight rounded-md bg-warning-container/80 px-inset-xs py-0 leading-5 font-label text-label-sm text-on-warning-container hover:bg-warning-container"
+          >
+            <Icon name="verified_user" size={12} />
+            <span>{t('thread.needsApproval')}</span>
+          </button>
+        )}
+
+        <p className="line-clamp-3 font-body text-body-sm text-on-surface selectable [overflow-wrap:anywhere]">
+          {run.goal}
+        </p>
+      </div>
+
+      {/* Bottom row: aligned facts bottom-left, quiet actions bottom-right */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 font-code text-code-sm text-on-surface-variant tabular-nums">
+          {typeof run.duration_s === 'number' && (
+            <span className="whitespace-nowrap">{run.duration_s.toFixed(1)}s</span>
+          )}
+          {(run.tool_calls_count ?? 0) > 0 && (
+            <span className="whitespace-nowrap">
+              {t('tasks.toolCallsCount', { count: run.tool_calls_count ?? 0 })}
+            </span>
+          )}
+          {(run.turns_count ?? 1) > 1 && (
+            <span className="whitespace-nowrap">
+              {t('tasks.turnsCount', { count: run.turns_count ?? 1 })}
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           {childTid && onOpenConversation && (
-            <button
-              type="button"
+            <IconButton
+              icon="chat"
+              size={14}
+              label={t('tasks.openConversation')}
               onClick={() => onOpenConversation(childTid)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-surface-container-lowest px-2 font-label text-label-sm text-on-surface hover:border-primary hover:bg-surface-container"
-              title={t('tasks.openConversation')}
-            >
-              <Icon name="chat" size={13} className="text-primary" />
-              <span>{t('tasks.openConversation')}</span>
-            </button>
+            />
           )}
           {(run.result_text || run.error) && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={expanded ? 'expand_less' : 'expand_more'}
               onClick={onToggleResult}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-surface-container-lowest px-2 font-label text-label-sm text-on-surface hover:bg-surface-container"
+              className="h-7 px-2 text-label-sm"
             >
-              <Icon name={expanded ? 'expand_less' : 'expand_more'} size={14} />
-              <span>{t('tasks.resultToggle')}</span>
-            </button>
+              {t('tasks.resultToggle')}
+            </Button>
           )}
           {isRunning && (
             <Button
@@ -166,7 +188,7 @@ export function SubagentRunCard({
           axis="both"
           variant="compact"
           noEndClearance
-          className="rounded-md border border-hairline bg-surface-container-lowest"
+          className="rounded-lg bg-surface-container-lowest"
           viewportClassName="max-h-64 p-inset-sm text-body-sm text-on-surface selectable"
         >
           {run.error ? (

@@ -26,6 +26,7 @@ export const Modal = memo(function Modal({
   children,
   width = 'max-w-lg',
   headerExtra,
+  footer,
   variant = 'centered',
 }: {
   open: boolean;
@@ -36,6 +37,7 @@ export const Modal = memo(function Modal({
   children: ReactNode;
   width?: string;
   headerExtra?: ReactNode;
+  footer?: ReactNode;
   variant?: 'centered' | 'preview';
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -146,6 +148,11 @@ export const Modal = memo(function Modal({
         >
           {children}
         </ScrollArea>
+        {footer && (
+          <div className="flex shrink-0 items-center justify-end gap-rel-related border-t border-hairline px-inset-md py-inset-sm">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
@@ -250,32 +257,131 @@ export function WindowControls({ showNotifications = true }: { showNotifications
 // Empty state
 // ---------------------------------------------------------------------------
 
-/** Centered empty-state placeholder with icon, title, description, and optional CTA. */
+export type EmptyStateSize = 'page' | 'card' | 'row' | 'menu';
+
+/**
+ * Multi-size empty-state placeholder (`page` | `card` | `row` | `menu`) with
+ * optional inline SVG wireframe, secondary action, `aria-live="polite"`, and
+ * collapsible raw error details.
+ */
 export function EmptyState({
   icon,
+  illustration,
   title,
   description,
   action,
+  secondaryAction,
+  size = 'page',
+  live = false,
+  details,
+  detailsLabel = 'Details',
 }: {
-  icon: string;
+  icon?: string;
+  illustration?: ReactNode;
   title: string;
   description?: string;
   action?: ReactNode;
+  secondaryAction?: ReactNode;
+  size?: EmptyStateSize;
+  live?: boolean;
+  details?: string;
+  detailsLabel?: string;
 }) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-gutter-sm py-gutter-xl text-center">
-      <div className="w-10 h-10 rounded-lg border border-hairline bg-surface-container-low flex items-center justify-center text-on-surface">
-        <Icon name={icon} size={20} />
+  const [showDetails, setShowDetails] = useState(false);
+  const liveProps = live ? ({ role: 'status', 'aria-live': 'polite' } as const) : {};
+
+  if (size === 'menu') {
+    return (
+      <div
+        {...liveProps}
+        className="px-2 py-2 font-body text-body-sm text-on-surface-variant"
+      >
+        {title}
       </div>
-      <div className="flex flex-col gap-gutter-2xs">
+    );
+  }
+
+  if (size === 'row') {
+    return (
+      <div
+        {...liveProps}
+        className="flex items-center justify-between gap-2 py-1 font-body text-body-sm text-on-surface-variant"
+      >
+        <span className="min-w-0 truncate">{title}</span>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
+    );
+  }
+
+  if (size === 'card') {
+    return (
+      <div
+        {...liveProps}
+        className="flex items-center justify-between gap-3 rounded-xl bg-surface-container-low/60 p-3"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          {icon && (
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#7a869d]/15 text-[#7a869d] dark:bg-[#9aa4b8]/18 dark:text-[#9aa4b8]"
+            >
+              <Icon name={icon} size={22} />
+            </div>
+          )}
+          <span className="min-w-0 truncate font-label text-label-md text-on-surface">
+            {title}
+          </span>
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      {...liveProps}
+      className="tobi-view-in flex flex-col items-center justify-center gap-gutter-sm py-gutter-xl text-center"
+    >
+      {illustration ? (
+        illustration
+      ) : icon ? (
+        <div
+          aria-hidden="true"
+          className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#7a869d]/14 text-[#7a869d] dark:bg-[#9aa4b8]/18 dark:text-[#9aa4b8]"
+        >
+          <Icon name={icon} size={26} />
+        </div>
+      ) : null}
+      <div className="flex flex-col items-center gap-gutter-2xs">
         <span className="font-title text-title-md text-on-surface">{title}</span>
         {description && (
-          <span className="font-body text-body-sm text-on-surface-variant max-w-sm">
+          <span className="max-w-sm font-body text-body-sm text-on-surface-variant">
             {description}
           </span>
         )}
       </div>
-      {action}
+      {(action || secondaryAction) && (
+        <div className="flex flex-wrap items-center justify-center gap-gutter-xs pt-1">
+          {action}
+          {secondaryAction}
+        </div>
+      )}
+      {details && (
+        <div className="flex max-w-md flex-col items-center gap-1 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            className="font-label text-label-sm text-on-surface-variant hover:text-on-surface hover:underline"
+          >
+            {detailsLabel}
+          </button>
+          {showDetails && (
+            <pre className="max-h-28 max-w-full overflow-auto rounded-lg bg-surface-container-low p-2 text-left font-code text-code-sm text-on-surface-variant whitespace-pre-wrap break-all">
+              {details}
+            </pre>
+          )}
+        </div>
+      )}
     </div>
   );
 }

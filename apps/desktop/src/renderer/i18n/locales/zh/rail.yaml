@@ -2,6 +2,11 @@
 nav.newConversation: 新建会话
 nav.automations: 自动化
 nav.plugins: 插件
+nav.pluginViewsMore: 更多插件视图
+nav.pluginViewsMenuTitle: 插件视图
+nav.pinPluginView: 固定到侧边栏
+nav.unpinPluginView: 从侧边栏取消固定
+nav.managePlugins: 管理插件
 nav.settings: 设置
 nav.projects: 项目列表
 nav.switchWorkspace: 切换工作区
