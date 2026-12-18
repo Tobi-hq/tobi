@@ -64,7 +64,7 @@ export const TOOL_CATALOG: {
   { kind: 'widget', titleKey: 'workbench.widget', descKey: 'workbench.widgetDesc', icon: 'auto_awesome' },
   { kind: 'files', titleKey: 'workbench.openFile', descKey: 'workbench.openFileDesc', icon: 'description' },
   { kind: 'terminal', titleKey: 'workbench.terminal', descKey: 'workbench.terminalDesc', icon: 'terminal' },
-  { kind: 'browser', titleKey: 'workbench.browser', descKey: 'workbench.browserDesc', icon: 'language' },
+  { kind: 'browser', titleKey: 'workbench.browser', descKey: 'workbench.browserDesc', icon: 'public' },
   { kind: 'btw', titleKey: 'workbench.sideQuestion', descKey: 'workbench.sideQuestionDesc', icon: 'chat_add_on' },
   { kind: 'swarm', titleKey: 'workbench.swarm', descKey: 'workbench.swarmDesc', icon: 'hub' },
   { kind: 'tasks', titleKey: 'workbench.tasks', descKey: 'workbench.tasksDesc', icon: 'playlist_play' },

@@ -692,17 +692,20 @@ class KernelPrefixPluginsMixin:
         for name, handler in overrides.items():
             existing = registry._tools.get(name)
             if existing is not None:
-                registry.register(
-                    ToolSpec(
-                        name=existing.name,
-                        description=existing.description,
-                        input_schema=existing.input_schema,
-                        handler=handler,
-                        source=existing.source,
-                        concurrency_safe=existing.concurrency_safe,
-                        concurrency_check=existing.concurrency_check,
+                if getattr(registry, "_frozen", False):
+                    existing.handler = handler
+                else:
+                    registry.register(
+                        ToolSpec(
+                            name=existing.name,
+                            description=existing.description,
+                            input_schema=existing.input_schema,
+                            handler=handler,
+                            source=existing.source,
+                            concurrency_safe=existing.concurrency_safe,
+                            concurrency_check=existing.concurrency_check,
+                        )
                     )
-                )
 
     async def _dispatch_ext_rpc(self, method: str, params: dict[str, Any]) -> Any:
         await self._ensure_stable_plugins_loaded()

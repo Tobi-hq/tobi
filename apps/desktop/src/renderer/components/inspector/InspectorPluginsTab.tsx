@@ -385,7 +385,7 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                         <div className="flex shrink-0 items-center gap-1">
                           {canOpenBrowser && (
                             <IconButton
-                              icon="language"
+                              icon="open_in_new"
                               label={t('workbench.openInBrowser')}
                               onClick={() => onOpenUrlInBrowser?.(targetUrl)}
                             />

@@ -85,6 +85,7 @@ class ThreadState:
     cost_model: CloudApiCostModel
     sandbox: SandboxLauncher
     sandbox_backend: str = "local-os"
+    sandbox_config: dict[str, Any] | None = None
     sandbox_session: Any = None
     plugin_generation: tuple[int, int] = (0, 0)
     bare: bool = False

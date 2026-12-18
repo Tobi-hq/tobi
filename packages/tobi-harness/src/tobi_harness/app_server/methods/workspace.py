@@ -85,6 +85,11 @@ class WorkspaceMethodsMixin:
         if tid:
             st = self._require_thread(str(tid))
             if (
+                getattr(st, "sandbox_backend", "local-os") != "local-os"
+                and getattr(st, "sandbox_session", None) is None
+            ):
+                await self._ensure_thread_sandbox_session(st)
+            if (
                 st.sandbox_session is not None
                 and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
             ):
@@ -175,6 +180,11 @@ class WorkspaceMethodsMixin:
 
     async def _rpc_fs_read(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
+        if (
+            getattr(st, "sandbox_backend", "local-os") != "local-os"
+            and getattr(st, "sandbox_session", None) is None
+        ):
+            await self._ensure_thread_sandbox_session(st)
         max_bytes = int(params.get("max_bytes", 2_000_000))
         start_line = params.get("start_line")
         end_line = params.get("end_line")
@@ -254,6 +264,11 @@ class WorkspaceMethodsMixin:
     async def _rpc_git_status(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
         if (
+            getattr(st, "sandbox_backend", "local-os") != "local-os"
+            and getattr(st, "sandbox_session", None) is None
+        ):
+            await self._ensure_thread_sandbox_session(st)
+        if (
             st.sandbox_session is not None
             and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
         ):
@@ -296,6 +311,11 @@ class WorkspaceMethodsMixin:
 
     async def _rpc_git_diff(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
+        if (
+            getattr(st, "sandbox_backend", "local-os") != "local-os"
+            and getattr(st, "sandbox_session", None) is None
+        ):
+            await self._ensure_thread_sandbox_session(st)
         if (
             st.sandbox_session is not None
             and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
@@ -453,6 +473,11 @@ class WorkspaceMethodsMixin:
         from tobi_core.compact.engine import CompactContextEngine
 
         st = self._require_thread(params["thread_id"])
+        if (
+            getattr(st, "sandbox_backend", "local-os") != "local-os"
+            and getattr(st, "sandbox_session", None) is None
+        ):
+            await self._ensure_thread_sandbox_session(st)
         target_turn = params["target_turn_id"]
         turn = self.store.get_turn(target_turn)
         if turn is None:
@@ -650,7 +675,16 @@ class WorkspaceMethodsMixin:
 
         # Route interactive terminal to proxied cloud sandbox PTY when supported.
         if tid:
-            st = self.threads.get(str(tid))
+            try:
+                st = self._require_thread(str(tid))
+            except Exception:  # noqa: BLE001
+                st = None
+            if (
+                st is not None
+                and getattr(st, "sandbox_backend", "local-os") != "local-os"
+                and getattr(st, "sandbox_session", None) is None
+            ):
+                await self._ensure_thread_sandbox_session(st)
             sb_session = getattr(st, "sandbox_session", None) if st is not None else None
             if sb_session is not None and getattr(sb_session, "supports_pty", False):
                 pty_info = await sb_session.pty_open(

@@ -430,6 +430,8 @@ class KernelThreadsMixin:
                 "provider_protocol": provider_protocol,
                 "profile": profile_name,
                 "billing_mode": billing_mode,
+                "sandbox_backend": sandbox_backend,
+                "sandbox_config": sandbox_config,
                 "sandbox_policy": sandbox_policy,
                 "approval_policy": approval_policy,
                 "frozen_toolset_digest": digest,
@@ -463,6 +465,7 @@ class KernelThreadsMixin:
             additional_roots=additional_roots,
             readonly_roots=readonly_roots,
             sandbox_backend=sandbox_backend,
+            sandbox_config=sandbox_config,
             sandbox_session=sandbox_session,
             extra_plugin_tools=list(plugin_tools),
             bare=bare,
@@ -590,6 +593,7 @@ class KernelThreadsMixin:
         parent_thread_id: str | None = None,
         subagent_run_id: str | None = None,
         sandbox_backend: str = "local-os",
+        sandbox_config: dict[str, Any] | None = None,
         sandbox_session: Any = None,
         extra_plugin_tools: list[ToolSpec] | None = None,
         extra_core_tools: list[ToolSpec] | None = None,
@@ -630,7 +634,7 @@ class KernelThreadsMixin:
             policy=sandbox_policy,
             user_shell_pref=shell_pref,
         )
-        if sandbox_session is None:
+        if sandbox_session is None and sandbox_backend == "local-os":
             sandbox_session = LocalOsSandboxSession(
                 thread_id=thread_id,
                 workspace_root=workspace_root,
@@ -648,17 +652,20 @@ class KernelThreadsMixin:
                     }
                 )
             )
-        reg_sandbox = (
-            sandbox_session
-            if (
-                sandbox_session is not None
-                and (
-                    sandbox_backend != "local-os"
-                    or getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
+        if sandbox_backend != "local-os":
+            # Never fall back to host SandboxLauncher for a non-local sandbox thread;
+            # rehydrated remote/container threads bind their session via
+            # ``_ensure_thread_sandbox_session`` before executing any tool.
+            reg_sandbox: Any = sandbox_session
+        else:
+            reg_sandbox = (
+                sandbox_session
+                if (
+                    sandbox_session is not None
+                    and getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
                 )
+                else sandbox
             )
-            else sandbox
-        )
         registry = ToolRegistry(
             workspace_root,
             archive_store=self.archive,
@@ -815,6 +822,7 @@ class KernelThreadsMixin:
             cost_model=cost_model,
             sandbox=sandbox,
             sandbox_backend=sandbox_backend,
+            sandbox_config=dict(sandbox_config) if isinstance(sandbox_config, dict) else None,
             sandbox_session=sandbox_session,
             plugin_generation=(self.plugin_manager._generation, self._stable_generation),
             bare=bare,
@@ -855,9 +863,65 @@ class KernelThreadsMixin:
             ]
         }
 
+    async def _ensure_thread_sandbox_session(
+        self,
+        st: ThreadState,
+        *,
+        allow_error: bool = False,
+    ) -> Any:
+        """Reconnect a persisted non-local sandbox session after server restart.
+
+        Never silently falls back to host ``local-os`` execution: if the remote/container
+        backend is unavailable, raises an error unless ``allow_error=True`` (used during
+        read-only ``thread.attach`` so users can still inspect conversation history).
+        """
+        if st.sandbox_backend == "local-os" or st.sandbox_session is not None:
+            return st.sandbox_session
+
+        import asyncio
+
+        locks: dict[str, asyncio.Lock] = getattr(self, "_sandbox_reconnect_locks", None)  # type: ignore[assignment]
+        if not isinstance(locks, dict):
+            locks = {}
+            self._sandbox_reconnect_locks = locks
+        lock = locks.setdefault(st.thread_id, asyncio.Lock())
+        async with lock:
+            if st.sandbox_session is not None:
+                return st.sandbox_session
+            try:
+                await self._ensure_stable_plugins_loaded()
+                session = await self.sandbox_registry.create_session(
+                    st.sandbox_backend,
+                    st.thread_id,
+                    st.workspace_root,
+                    policy=st.sandbox_policy,
+                    config=dict(st.sandbox_config) if isinstance(st.sandbox_config, dict) else None,
+                    allow_degraded=False,
+                )
+            except Exception:  # noqa: BLE001
+                if allow_error:
+                    return None
+                raise
+            if hasattr(session, "set_sync_update_callback"):
+                session.set_sync_update_callback(
+                    lambda st_dict, tid=st.thread_id: self._on_sandbox_sync_updated(
+                        {
+                            "thread_id": tid,
+                            "session_id": st_dict.get("session_id", ""),
+                            "status": st_dict,
+                        }
+                    )
+                )
+            st.sandbox_session = session
+            st.registry.sandbox = session
+            self._apply_proxied_core_tools(st.registry, session)
+            return session
+
     async def _rpc_thread_attach(self, params: dict[str, Any]) -> dict[str, Any]:
         thread_id = params["thread_id"]
         st = self._require_thread(thread_id)
+        if st.sandbox_backend != "local-os" and st.sandbox_session is None:
+            await self._ensure_thread_sandbox_session(st, allow_error=True)
         since_seq = params.get("since_seq")
         replay = []
         if since_seq is not None:

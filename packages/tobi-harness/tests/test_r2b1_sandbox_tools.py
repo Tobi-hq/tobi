@@ -555,3 +555,115 @@ def test_resolve_within_oserror_fallback_blocks_dotdot_traversal(
     with pytest.raises(RpcError) as exc_info:
         fs_tools.resolve_within(ws, "../outside.txt", allow_outside=False)
     assert exc_info.value.code == PATH_OUTSIDE_WORKSPACE
+
+
+def test_cloud_sandbox_thread_persists_and_reconnects_after_restart(tmp_path: Path) -> None:
+    """Persisted non-local sandbox threads must survive restart without falling back to host."""
+    import asyncio
+
+    from tobi_harness.kernel import ServerKernel
+    from tobi_harness.stores.archive_store import ArchiveStore
+    from tobi_harness.stores.session_store import SessionStore
+
+    async def _run() -> None:
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        db_path = tmp_path / "state.db"
+        archive_dir = tmp_path / "sessions"
+        created_configs: list[dict[str, Any] | None] = []
+
+        class _FakeRemoteSession:
+            kind = "remote_cloud"
+            fs_mode = "proxied"
+            backend_id = "instabox"
+            policy = "workspace-write"
+            workspace_handle = "/data/workspace"
+            session_id = "sbx_remote_1"
+
+            async def fs_read(self, path: str, **_kw: Any) -> dict[str, Any]:
+                return {"ok": True, "content": f"remote:{path}", "path": path}
+
+            async def destroy(self) -> None:
+                return None
+
+        async def _fake_create_session(
+            backend_id: str,
+            thread_id: str,
+            workspace_root: str,
+            *,
+            policy: str = "workspace-write",
+            config: dict[str, Any] | None = None,
+            **_kw: Any,
+        ) -> _FakeRemoteSession:
+            assert backend_id == "instabox"
+            created_configs.append(config)
+            return _FakeRemoteSession()
+
+        # 1. Create a cloud sandbox thread on kernel #1
+        k1 = ServerKernel(
+            store=SessionStore(db_path),
+            archive=ArchiveStore(archive_dir),
+            workspace_root=str(ws),
+        )
+        k1.sandbox_registry.create_session = _fake_create_session  # type: ignore[method-assign]
+        try:
+            res = await k1._rpc_thread_create(
+                {
+                    "workspace_root": str(ws),
+                    "sandbox_backend": "instabox",
+                    "sandbox_config": {"machine_id": "m-42"},
+                    "title": "Cloud Test",
+                }
+            )
+            tid = res["thread_id"]
+            assert res["sandbox_backend"] == "instabox"
+            assert created_configs == [{"machine_id": "m-42"}]
+        finally:
+            await k1.aclose()
+
+        # 2. Simulate full server restart with kernel #2 on the same SQLite DB
+        k2 = ServerKernel(
+            store=SessionStore(db_path),
+            archive=ArchiveStore(archive_dir),
+            workspace_root=str(ws),
+        )
+        k2.sandbox_registry.create_session = _fake_create_session  # type: ignore[method-assign]
+        try:
+            listed = await k2._rpc_thread_list({})
+            assert listed["threads"][0]["sandbox_backend"] == "instabox"
+
+            # Rehydration preserves backend + config and does NOT fabricate a LocalOsSandboxSession
+            st = k2._require_thread(tid)
+            assert st.sandbox_backend == "instabox"
+            assert st.sandbox_config == {"machine_id": "m-42"}
+            assert st.sandbox_session is None
+            assert st.registry.sandbox is None
+
+            # Reconnecting re-passes machine_id and rebinds proxied file tools onto frozen registry
+            session = await k2._ensure_thread_sandbox_session(st)
+            assert session is not None
+            assert st.sandbox_session is session
+            assert st.registry.sandbox is session
+            assert created_configs == [{"machine_id": "m-42"}, {"machine_id": "m-42"}]
+            read_res = await st.registry.dispatch("read_file", {"path": "README.md"})
+            assert read_res.ok is True
+            assert read_res.output == "remote:README.md"
+        finally:
+            await k2.aclose()
+
+        # 3. If backend is unavailable after restart, never fall back to local-os
+        k3 = ServerKernel(
+            store=SessionStore(db_path),
+            archive=ArchiveStore(archive_dir),
+            workspace_root=str(ws),
+        )
+        try:
+            st3 = k3._require_thread(tid)
+            assert st3.sandbox_backend == "instabox"
+            with pytest.raises(Exception):  # noqa: B017
+                await k3._ensure_thread_sandbox_session(st3)
+            assert st3.sandbox_session is None
+        finally:
+            await k3.aclose()
+
+    asyncio.run(_run())

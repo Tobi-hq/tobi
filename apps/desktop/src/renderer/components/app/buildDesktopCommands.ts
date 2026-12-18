@@ -301,7 +301,7 @@ export function buildDesktopCommands({
         id: 'workbench.browser',
         label: t('desktopCmd.openBrowser'),
         keywords: 'browser preview web 浏览器',
-        icon: 'language',
+        icon: 'public',
         run: () => openInspectorTab('browser'),
       },
       {

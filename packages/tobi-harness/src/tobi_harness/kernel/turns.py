@@ -259,6 +259,10 @@ class KernelTurnsMixin:
                     llm_prompt = f"{prompt}\n\n{att_block}" if prompt else att_block
         if not visible_prompt.strip() and not resolved_attachments:
             raise invalid_params("prompt or attachments is required")
+        # Ensure persisted remote/container sandbox sessions are reconnected before
+        # running any turn (never silently fall back to host local-os).
+        if st.sandbox_backend != "local-os" and st.sandbox_session is None:
+            await self._ensure_thread_sandbox_session(st)
         return await self._launch_turn(
             st,
             visible_prompt=visible_prompt,
@@ -2450,6 +2454,46 @@ class KernelTurnsMixin:
                     sender_name=handle,
                     child_thread_id=row["thread_id"],
                 )
+        try:
+            events = self.store.events_since(row["thread_id"], 0)
+        except Exception:  # noqa: BLE001
+            events = []
+
+        sb_backend = str(row.get("sandbox_backend") or "").strip() or "local-os"
+        sb_config = (
+            row.get("sandbox_config") if isinstance(row.get("sandbox_config"), dict) else None
+        )
+        if sb_backend == "local-os":
+            # Backfill legacy persisted threads created before sandbox_backend column existed.
+            inferred_sb: str | None = None
+            for ev in events:
+                if ev.get("event") in ("thread.created", "thread.reloaded"):
+                    pl = ev.get("payload") or {}
+                    cand = str(pl.get("sandbox_backend") or "").strip()
+                    if cand and cand != "local-os":
+                        inferred_sb = cand
+                        break
+            if inferred_sb is None:
+                import re
+
+                prefix_txt = str(row.get("static_prefix") or "")
+                m_sb = re.search(
+                    r"(?:Sandbox backend|sandbox_backend)\s*[:=]\s*`?([a-zA-Z0-9._-]+)`?",
+                    prefix_txt,
+                )
+                if m_sb and m_sb.group(1) != "local-os":
+                    inferred_sb = m_sb.group(1)
+            if inferred_sb:
+                sb_backend = inferred_sb
+                try:
+                    self.store.update_thread(
+                        row["thread_id"],
+                        sandbox_backend=sb_backend,
+                        updated_at=row.get("updated_at"),
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+
         st = self._new_thread_state(
             thread_id=row["thread_id"],
             workspace_root=row.get("workspace_root") or self.default_workspace,
@@ -2468,6 +2512,8 @@ class KernelTurnsMixin:
             readonly_roots=ro_roots,
             parent_thread_id=parent_tid,
             subagent_run_id=subagent_run_id,
+            sandbox_backend=sb_backend,
+            sandbox_config=sb_config,
             extra_core_tools=extra_core_tools,
             allow_subagent_tool=allow_subagent_tool,
             allowed_tools=allowed_tools,
@@ -2479,10 +2525,6 @@ class KernelTurnsMixin:
         # Replay persisted turn.started events (which carry prompt & step) or
         # fall back to store.list_turns() to rebuild the fold ledger, and
         # restore the persisted monotonic horizon_step.
-        try:
-            events = self.store.events_since(st.thread_id, 0)
-        except Exception:  # noqa: BLE001
-            events = []
         turns = self.store.list_turns(st.thread_id)
         if not st.title:
             for tr in turns:

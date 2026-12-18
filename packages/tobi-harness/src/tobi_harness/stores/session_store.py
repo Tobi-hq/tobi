@@ -121,6 +121,12 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
             self._conn.execute("ALTER TABLE threads ADD COLUMN goal_mode INTEGER DEFAULT 0")
         if "llm_auto_approve" not in cols:
             self._conn.execute("ALTER TABLE threads ADD COLUMN llm_auto_approve INTEGER DEFAULT 0")
+        if "sandbox_backend" not in cols:
+            self._conn.execute(
+                "ALTER TABLE threads ADD COLUMN sandbox_backend TEXT DEFAULT 'local-os'"
+            )
+        if "sandbox_config" not in cols:
+            self._conn.execute("ALTER TABLE threads ADD COLUMN sandbox_config TEXT")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_threads_project ON threads(project_id)")
         trust_cols = {
             r[1] for r in self._conn.execute("PRAGMA table_info(automation_trust)").fetchall()
@@ -273,15 +279,22 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
     def create_thread(self, thread: dict[str, Any]) -> dict[str, Any]:
         now = time.time()
         extra_roots = _normalize_extra_roots(thread.get("additional_roots"))
+        sb_backend = str(thread.get("sandbox_backend") or "local-os").strip() or "local-os"
+        raw_sb_cfg = thread.get("sandbox_config")
+        sb_cfg_json = (
+            json.dumps(raw_sb_cfg, ensure_ascii=False)
+            if isinstance(raw_sb_cfg, dict) and raw_sb_cfg
+            else None
+        )
         with self._lock:
             self._conn.execute(
                 """INSERT INTO threads (thread_id, workspace_root, title, provider, model,
-                    provider_protocol, profile, billing_mode, sandbox_policy,
-                    approval_policy, frozen_toolset_digest, static_prefix,
+                    provider_protocol, profile, billing_mode, sandbox_backend, sandbox_config,
+                    sandbox_policy, approval_policy, frozen_toolset_digest, static_prefix,
                     horizon_step, head_seq, parent_thread_id, active_turn_id,
                     automation_id, run_id, project_id, additional_roots,
                     reasoning_effort, plan_mode, goal_mode, llm_auto_approve, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     thread["thread_id"],
                     thread["workspace_root"],
@@ -291,6 +304,8 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
                     thread.get("provider_protocol"),
                     thread.get("profile"),
                     thread.get("billing_mode"),
+                    sb_backend,
+                    sb_cfg_json,
                     thread.get("sandbox_policy"),
                     thread.get("approval_policy"),
                     thread.get("frozen_toolset_digest"),
@@ -328,6 +343,13 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
         if "additional_roots" in fields and not isinstance(fields["additional_roots"], str):
             fields["additional_roots"] = json.dumps(
                 _normalize_extra_roots(fields["additional_roots"]), ensure_ascii=False
+            )
+        if "sandbox_config" in fields and not isinstance(fields["sandbox_config"], str):
+            raw_sc = fields["sandbox_config"]
+            fields["sandbox_config"] = (
+                json.dumps(raw_sc, ensure_ascii=False)
+                if isinstance(raw_sc, dict) and raw_sc
+                else None
             )
         if "plan_mode" in fields:
             fields["plan_mode"] = int(bool(fields["plan_mode"]))

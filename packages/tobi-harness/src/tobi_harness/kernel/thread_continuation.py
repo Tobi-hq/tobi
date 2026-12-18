@@ -469,6 +469,8 @@ class KernelThreadContinuationMixin:
                 "provider_protocol": parent.provider_protocol,
                 "profile": parent.profile_name,
                 "billing_mode": parent.billing_mode,
+                "sandbox_backend": parent.sandbox_backend,
+                "sandbox_config": parent.sandbox_config,
                 "sandbox_policy": parent.sandbox_policy,
                 "approval_policy": parent.approval_policy,
                 "frozen_toolset_digest": digest,
@@ -533,6 +535,9 @@ class KernelThreadContinuationMixin:
             cost_model=cost_model,
             sandbox=sandbox_launcher,
             sandbox_backend=parent.sandbox_backend,
+            sandbox_config=(
+                dict(parent.sandbox_config) if isinstance(parent.sandbox_config, dict) else None
+            ),
             sandbox_session=sandbox_session,
             plugin_generation=(self.plugin_manager._generation, self._stable_generation),
             bare=parent.bare,
@@ -606,11 +611,14 @@ class KernelThreadContinuationMixin:
         toml_cfg = _load_workspace_config(target_workspace)
         shell_pref = _resolve_shell_pref(toml_cfg)
         tools_kwargs = _resolve_tools_kwargs(toml_cfg)
+        if parent.sandbox_backend != "local-os":
+            await self._ensure_stable_plugins_loaded()
         sandbox_session = await self.sandbox_registry.create_session(
             parent.sandbox_backend,
             new_id,
             target_workspace,
             policy=parent.sandbox_policy,
+            config=dict(parent.sandbox_config) if isinstance(parent.sandbox_config, dict) else None,
         )
         fork_launcher = SandboxLauncher(
             workspace_root=target_workspace,
@@ -821,13 +829,25 @@ class KernelThreadContinuationMixin:
                             new_id,
                             target_workspace,
                             policy=parent.sandbox_policy,
+                            config=(
+                                dict(parent.sandbox_config)
+                                if isinstance(parent.sandbox_config, dict)
+                                else None
+                            ),
                         )
                 elif sandbox_session is None:
+                    if parent.sandbox_backend != "local-os":
+                        await self._ensure_stable_plugins_loaded()
                     sandbox_session = await self.sandbox_registry.create_session(
                         parent.sandbox_backend,
                         new_id,
                         target_workspace,
                         policy=parent.sandbox_policy,
+                        config=(
+                            dict(parent.sandbox_config)
+                            if isinstance(parent.sandbox_config, dict)
+                            else None
+                        ),
                     )
 
                 from .threads import (

@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS threads (
     provider_protocol TEXT,
     profile TEXT,
     billing_mode TEXT,
+    sandbox_backend TEXT DEFAULT 'local-os',
+    sandbox_config TEXT,
     sandbox_policy TEXT,
     approval_policy TEXT,
     frozen_toolset_digest TEXT,
@@ -285,6 +287,23 @@ def _row_to_thread(row: sqlite3.Row) -> dict[str, Any]:
     d["plan_mode"] = bool(d.get("plan_mode", 0))
     d["goal_mode"] = bool(d.get("goal_mode", 0))
     d["llm_auto_approve"] = bool(d.get("llm_auto_approve", 0))
+    raw_sb_backend = d.get("sandbox_backend")
+    d["sandbox_backend"] = (
+        str(raw_sb_backend).strip()
+        if isinstance(raw_sb_backend, str) and raw_sb_backend.strip()
+        else "local-os"
+    )
+    raw_sb_cfg = d.get("sandbox_config")
+    if isinstance(raw_sb_cfg, str) and raw_sb_cfg.strip():
+        try:
+            parsed_cfg = json.loads(raw_sb_cfg)
+            d["sandbox_config"] = parsed_cfg if isinstance(parsed_cfg, dict) else None
+        except ValueError:
+            d["sandbox_config"] = None
+    elif isinstance(raw_sb_cfg, dict):
+        d["sandbox_config"] = raw_sb_cfg
+    else:
+        d["sandbox_config"] = None
     return d
 
 
