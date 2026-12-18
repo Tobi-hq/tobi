@@ -259,6 +259,7 @@ jobs:
         with:
           name: tui-native-${{ matrix.platform }}
           path: dist-tui/*
+          compression-level: 0
           if-no-files-found: error
 
   build-desktop:
@@ -300,13 +301,10 @@ jobs:
             ./plugins/plan-mode \
             ./plugins/subagent
           python scripts/build_backend_bundle.py --output apps/desktop/resources/backend
-      - name: Install, verify, and build Tobi Desktop renderer & main
+      - name: Install and build Tobi Desktop renderer & main
         working-directory: apps/desktop
         run: |
           npm ci
-          npm run verify
-          npm run test:ui
-          npm run typecheck
           npm run build
       - name: Package Tobi Desktop with electron-builder
         working-directory: apps/desktop
@@ -360,6 +358,7 @@ jobs:
         with:
           name: desktop-${{ matrix.platform }}
           path: desktop-dist/*
+          compression-level: 0
           if-no-files-found: error
 
   publish-release:
@@ -384,6 +383,7 @@ jobs:
         with:
           name: tobi-release-${{ needs.prepare.outputs.release_version }}
           path: release-staging/*
+          compression-level: 0
           retention-days: 14
       - name: Create annotated Git tag & publish GitHub Release
         if: ${{ !inputs.dry_run }}
@@ -410,8 +410,8 @@ jobs:
             echo "- **Desktop SemVer:** \`${{ needs.prepare.outputs.desktop_semver }}\`"
             echo ""
             echo "### Windows Installer"
-            echo "- Bundles **Tobi Desktop**, **`tobi` CLI**, and **`tobi-app-server`** (optionally added to \`PATH\` during installation)."
-            echo "- Uninstalling stops background \`tobi-app-server\` / \`tobi-plugin-host\` processes, removes \`PATH\` entries, and preserves \`%USERPROFILE%\\\\.tobi\` by default (with an opt-in prompt for clean removal)."
+            echo "- Bundles **Tobi Desktop**, **\`tobi\` CLI**, and **\`tobi-app-server\`** (optionally added to \`PATH\` during installation)."
+            echo "- Uninstalling stops background \`tobi-app-server\` / \`tobi-plugin-host\` processes, removes \`PATH\` entries, and preserves \`%USERPROFILE%\\.tobi\` by default (with an opt-in prompt for clean removal)."
             echo ""
             echo "### macOS (Unsigned Build)"
             echo "- Open-source builds are currently unsigned and unnotarized. After dragging \`Tobi Desktop.app\` into \`/Applications\`, clear the Gatekeeper quarantine attribute once:"

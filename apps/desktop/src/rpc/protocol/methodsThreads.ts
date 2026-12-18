@@ -95,6 +95,24 @@ export interface ThreadRpcMethodMap {
     result: { ok: boolean; deleted: boolean; thread_id: string; sandbox_destroyed?: boolean };
   };
   'thread.reload': { params: ThreadReloadParams; result: ThreadReloadResult };
+  'thread.reload_all': {
+    params: {
+      thread_ids?: string[];
+      reload_plugins?: boolean;
+      reload_static_prefix?: boolean;
+      archive_parent?: boolean;
+    };
+    result: {
+      reloaded: Array<{
+        old_thread_id: string;
+        new_thread_id: string;
+        archived_parent_thread_id?: string | null;
+      }>;
+      skipped_running_ids: string[];
+      failed: Array<{ thread_id: string; error: string }>;
+      plugins_reloaded: boolean;
+    };
+  };
   'thread.configure': {
     params: {
       thread_id: string;

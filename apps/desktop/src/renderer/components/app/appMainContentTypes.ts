@@ -61,6 +61,14 @@ export interface AppMainContentProps {
     nextThreadId: string,
     meta?: CommandExecuteResult | { archived_parent_thread_id?: string | null },
   ) => Promise<void>;
+  handleThreadsReloaded?: (
+    reloaded: Array<{
+      old_thread_id: string;
+      new_thread_id: string;
+      archived_parent_thread_id?: string | null;
+    }>,
+    activeThreadId?: string | null,
+  ) => Promise<void>;
   archivedThreadIds?: string[];
   activePluginView: PluginUiViewDescriptor | null;
   setBanner: Dispatch<SetStateAction<string | null>>;

@@ -70,3 +70,5 @@ linux:
       arch:
         - x64
   artifactName: Tobi-Desktop-${env.TOBI_RELEASE_VERSION}-linux-${arch}.${ext}
+deb:
+  compression: gz

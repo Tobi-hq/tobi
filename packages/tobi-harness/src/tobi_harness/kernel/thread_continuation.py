@@ -975,3 +975,90 @@ class KernelThreadContinuationMixin:
                 for guarded in guarded_threads:
                     if guarded.active_turn_id == reload_sentinel:
                         guarded.active_turn_id = None
+
+    async def _rpc_thread_reload_all(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Batch-reload all idle threads (skipping any actively running or cancelling threads).
+
+        Reloads plugins once up front when no thread is busy, then sequentially
+        re-freezes each idle candidate thread via ``_rpc_thread_reload(..., reload_plugins=False)``.
+        """
+        raw_ids = params.get("thread_ids")
+        reload_plugins = bool(params.get("reload_plugins", True))
+        reload_static_prefix = bool(params.get("reload_static_prefix", True))
+        archive_parent = bool(params.get("archive_parent", True))
+
+        if isinstance(raw_ids, list):
+            candidate_ids = list(
+                dict.fromkeys(str(tid).strip() for tid in raw_ids if str(tid).strip())
+            )
+        else:
+            candidate_ids = list(self.threads.keys())
+
+        is_cancelling = getattr(self, "_is_thread_cancelling", None)
+
+        def _is_busy(tid: str) -> bool:
+            st = self.threads.get(tid)
+            if st is not None and st.active_turn_id is not None:
+                return True
+            return bool(callable(is_cancelling) and is_cancelling(tid))
+
+        skipped_running_ids: list[str] = []
+        idle_ids: list[str] = []
+        for tid in candidate_ids:
+            if _is_busy(tid):
+                skipped_running_ids.append(tid)
+            else:
+                idle_ids.append(tid)
+
+        plugins_reloaded = False
+        if reload_plugins:
+            async with self._get_thread_reload_lock():
+                any_busy = any(_is_busy(tid) for tid in list(self.threads.keys()))
+                if not any_busy:
+                    reload_sentinel = "__reload_all__"
+                    guarded: list[ThreadState] = []
+                    for st in self.threads.values():
+                        if st.active_turn_id is None:
+                            st.active_turn_id = reload_sentinel
+                            guarded.append(st)
+                    try:
+                        await self.plugin_manager.reload_all()
+                        self.plugin_scopes = list(self.plugin_manager.scopes)
+                        await self._sync_stable_plugins(force_reload=True)
+                        plugins_reloaded = True
+                    finally:
+                        for st in guarded:
+                            if st.active_turn_id == reload_sentinel:
+                                st.active_turn_id = None
+
+        reloaded: list[dict[str, Any]] = []
+        failed: list[dict[str, str]] = []
+        for tid in idle_ids:
+            if _is_busy(tid):
+                skipped_running_ids.append(tid)
+                continue
+            try:
+                res = await self._rpc_thread_reload(
+                    {
+                        "thread_id": tid,
+                        "reload_plugins": False,
+                        "reload_static_prefix": reload_static_prefix,
+                        "archive_parent": archive_parent,
+                    }
+                )
+                reloaded.append(
+                    {
+                        "old_thread_id": tid,
+                        "new_thread_id": str(res.get("thread_id") or tid),
+                        "archived_parent_thread_id": res.get("archived_parent_thread_id"),
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001
+                failed.append({"thread_id": tid, "error": str(exc)})
+
+        return {
+            "reloaded": reloaded,
+            "skipped_running_ids": skipped_running_ids,
+            "failed": failed,
+            "plugins_reloaded": plugins_reloaded,
+        }

@@ -198,6 +198,64 @@ export function useAppCommandActions({
     ],
   );
 
+  const handleThreadsReloaded = useCallback(
+    async (
+      reloaded: Array<{
+        old_thread_id: string;
+        new_thread_id: string;
+        archived_parent_thread_id?: string | null;
+      }>,
+      activeThreadId?: string | null,
+    ) => {
+      if (reloaded.length === 0) return;
+      const replacements = new Map<string, string>();
+      for (const item of reloaded) {
+        const oldId = item.archived_parent_thread_id ?? item.old_thread_id;
+        if (oldId && item.new_thread_id && oldId !== item.new_thread_id) {
+          replacements.set(oldId, item.new_thread_id);
+        }
+      }
+      if (replacements.size > 0) {
+        setPinnedThreads((prev) => {
+          let changed = false;
+          const next: string[] = [];
+          for (const id of prev) {
+            const rep = replacements.get(id);
+            if (rep) {
+              changed = true;
+              if (!next.includes(rep)) next.push(rep);
+            } else if (!next.includes(id)) {
+              next.push(id);
+            }
+          }
+          if (!changed) return prev;
+          persistStringList(PINNED_THREADS_KEY, next);
+          return next;
+        });
+        for (const oldId of replacements.keys()) {
+          archiveThread(oldId, { silent: true });
+        }
+      }
+      await refreshRecentThreads();
+      if (activeThreadId) {
+        const hit = reloaded.find((r) => r.old_thread_id === activeThreadId);
+        if (hit && hit.new_thread_id) {
+          await openThread(hit.new_thread_id, 0);
+        }
+      }
+      setServerReloadSeq((n) => n + 1);
+      void refreshExtensions();
+    },
+    [
+      archiveThread,
+      openThread,
+      refreshExtensions,
+      refreshRecentThreads,
+      setPinnedThreads,
+      setServerReloadSeq,
+    ],
+  );
+
   const dismissCommandOutput = useCallback(
     (id: string) => {
       setStream((prev) => ({
@@ -413,6 +471,7 @@ export function useAppCommandActions({
     allCommands,
     runSlashPrompt,
     handleSwitchThread,
+    handleThreadsReloaded,
     dismissCommandOutput,
     runSlashCommand,
   };

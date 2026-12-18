@@ -53,6 +53,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     refreshProviders,
     onOpenProviderSettings,
     handleSwitchThread,
+    handleThreadsReloaded,
     archivedThreadIds,
     activePluginView,
     setBanner,
@@ -333,6 +334,13 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
               <LazyPluginsView
                 client={client}
                 threadId={thread?.thread_id}
+                idleThreadIds={recentThreads
+                  .filter(
+                    (rt) =>
+                      !archivedThreadIds.includes(rt.thread_id) &&
+                      !runningAgentThreads.some((r) => r.thread_id === rt.thread_id),
+                  )
+                  .map((rt) => rt.thread_id)}
                 workspaceRoot={resolvedWorkspaceRoot || activeWorkspaceRoot || null}
                 initialFocus={pluginsFocus}
                 ttlExpired={Boolean(telemetry?.cache_ttl?.ttl_expired)}
@@ -345,6 +353,9 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 onOpenProviderSettings={onOpenProviderSettings}
                 onSelectThread={(nextTid, archiveParentId) =>
                   handleSwitchThread(nextTid, { archived_parent_thread_id: archiveParentId ?? null })
+                }
+                onThreadsReloaded={(reloaded) =>
+                  handleThreadsReloaded?.(reloaded, thread?.thread_id ?? null)
                 }
               />
             </Suspense>

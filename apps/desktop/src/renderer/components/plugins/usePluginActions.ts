@@ -22,15 +22,24 @@ import { useMcpActions } from './useMcpActions';
 export interface UsePluginActionsOptions {
   client: TobiRpcClient;
   threadId?: string | null;
+  idleThreadIds?: string[];
   workspaceRoot?: string | null;
   view: View;
   applyingThread: boolean;
+  applyingAllThreads: boolean;
   detailPlugin: MarketplacePluginDetail | null;
   installedById: Map<string, InstalledPluginInfo>;
   onPluginsChanged?: () => void;
   onSelectThread?: (
     threadId: string,
     archiveParentId?: string | null,
+  ) => void | Promise<void>;
+  onThreadsReloaded?: (
+    reloaded: Array<{
+      old_thread_id: string;
+      new_thread_id: string;
+      archived_parent_thread_id?: string | null;
+    }>,
   ) => void | Promise<void>;
   refreshInstalled: () => Promise<void>;
   refreshMarketplace: () => Promise<void>;
@@ -43,6 +52,7 @@ export interface UsePluginActionsOptions {
   setMarketError: Dispatch<SetStateAction<string | null>>;
   setReloadingPlugins: Dispatch<SetStateAction<boolean>>;
   setApplyingThread: Dispatch<SetStateAction<boolean>>;
+  setApplyingAllThreads: Dispatch<SetStateAction<boolean>>;
   setBannerNotice: Dispatch<SetStateAction<string | null>>;
   setDetailPlugin: Dispatch<SetStateAction<MarketplacePluginDetail | null>>;
   setDetailInstalled: Dispatch<SetStateAction<InstalledPluginInfo | null>>;
@@ -60,13 +70,16 @@ export interface UsePluginActionsOptions {
 export function usePluginActions({
   client,
   threadId,
+  idleThreadIds,
   workspaceRoot,
   view,
   applyingThread,
+  applyingAllThreads,
   detailPlugin,
   installedById,
   onPluginsChanged,
   onSelectThread,
+  onThreadsReloaded,
   refreshInstalled,
   refreshMarketplace,
   setServerMcp,
@@ -78,6 +91,7 @@ export function usePluginActions({
   setMarketError,
   setReloadingPlugins,
   setApplyingThread,
+  setApplyingAllThreads,
   setBannerNotice,
   setDetailPlugin,
   setDetailInstalled,
@@ -219,6 +233,61 @@ export function usePluginActions({
     setRequiresNewThread,
     t,
     threadId,
+    toast,
+  ]);
+
+  const handleApplyToAllIdleThreads = useCallback(async () => {
+    if (applyingThread || applyingAllThreads) return;
+    setApplyingAllThreads(true);
+    setBannerNotice(null);
+    try {
+      const res = await client.call('thread.reload_all', {
+        thread_ids: idleThreadIds && idleThreadIds.length > 0 ? idleThreadIds : undefined,
+        reload_plugins: true,
+        reload_static_prefix: true,
+      });
+      await refreshInstalled();
+      onPluginsChanged?.();
+      setRequiresNewThread(false);
+      if (res.reloaded.length > 0) {
+        await onThreadsReloaded?.(res.reloaded);
+        const skippedCount = res.skipped_running_ids.length;
+        toast(
+          skippedCount > 0
+            ? t('plugins.appliedToAllIdleWithSkipped', {
+                count: String(res.reloaded.length),
+                skipped: String(skippedCount),
+              })
+            : t('plugins.appliedToAllIdle', { count: String(res.reloaded.length) }),
+          { tone: 'success' },
+        );
+      } else {
+        toast(t('plugins.noIdleThreadsToApply'), { tone: 'info' });
+      }
+      if (res.failed.length > 0) {
+        setBannerNotice(
+          t('plugins.applyFailed', { error: res.failed.map((f) => f.error).join('; ') }),
+        );
+      }
+    } catch (e) {
+      setBannerNotice(
+        t('plugins.applyFailed', { error: e instanceof Error ? e.message : String(e) }),
+      );
+    } finally {
+      setApplyingAllThreads(false);
+    }
+  }, [
+    applyingAllThreads,
+    applyingThread,
+    client,
+    idleThreadIds,
+    onPluginsChanged,
+    onThreadsReloaded,
+    refreshInstalled,
+    setApplyingAllThreads,
+    setBannerNotice,
+    setRequiresNewThread,
+    t,
     toast,
   ]);
 
@@ -383,6 +452,7 @@ export function usePluginActions({
     handleSyncMarketplace,
     handleHotReload,
     handleApplyToCurrentThread,
+    handleApplyToAllIdleThreads,
     openMarketplaceDetail,
     openInstalledDetail,
     beginInstallFromMarketplace,

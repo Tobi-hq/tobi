@@ -40,12 +40,20 @@ export interface PluginsInitialFocus {
 export interface UsePluginsStateOptions {
   client: TobiRpcClient;
   threadId?: string | null;
+  idleThreadIds?: string[];
   workspaceRoot?: string | null;
   initialFocus?: PluginsInitialFocus | null;
   onPluginsChanged?: () => void;
   onSelectThread?: (
     threadId: string,
     archiveParentId?: string | null,
+  ) => void | Promise<void>;
+  onThreadsReloaded?: (
+    reloaded: Array<{
+      old_thread_id: string;
+      new_thread_id: string;
+      archived_parent_thread_id?: string | null;
+    }>,
   ) => void | Promise<void>;
 }
 
@@ -57,10 +65,12 @@ export interface UsePluginsStateOptions {
 export function usePluginsState({
   client,
   threadId,
+  idleThreadIds,
   workspaceRoot,
   initialFocus,
   onPluginsChanged,
   onSelectThread,
+  onThreadsReloaded,
 }: UsePluginsStateOptions) {
   const [view, setView] = useState<View>(() =>
     initialFocus?.section === 'mcp' ? 'installed' : initialFocus?.tab ?? 'marketplace',
@@ -96,6 +106,7 @@ export function usePluginsState({
   const [installedLoading, setInstalledLoading] = useState(false);
   const [reloadingPlugins, setReloadingPlugins] = useState(false);
   const [applyingThread, setApplyingThread] = useState(false);
+  const [applyingAllThreads, setApplyingAllThreads] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   const [detailPlugin, setDetailPlugin] = useState<MarketplacePluginDetail | null>(null);
@@ -355,13 +366,16 @@ export function usePluginsState({
   const actions = usePluginActions({
     client,
     threadId,
+    idleThreadIds,
     workspaceRoot,
     view,
     applyingThread,
+    applyingAllThreads,
     detailPlugin,
     installedById,
     onPluginsChanged,
     onSelectThread,
+    onThreadsReloaded,
     refreshInstalled,
     refreshMarketplace,
     setServerMcp,
@@ -373,6 +387,7 @@ export function usePluginsState({
     setMarketError,
     setReloadingPlugins,
     setApplyingThread,
+    setApplyingAllThreads,
     setBannerNotice,
     setDetailPlugin,
     setDetailInstalled,
@@ -420,6 +435,7 @@ export function usePluginsState({
     installedLoading,
     reloadingPlugins,
     applyingThread,
+    applyingAllThreads,
     bannerNotice,
     setBannerNotice,
     detailPlugin,

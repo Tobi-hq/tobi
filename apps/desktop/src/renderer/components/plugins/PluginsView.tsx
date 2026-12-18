@@ -36,6 +36,7 @@ import { usePluginsState, type PluginsInitialFocus } from './usePluginsState';
 export interface PluginsViewProps {
   client: TobiRpcClient;
   threadId?: string | null;
+  idleThreadIds?: string[];
   workspaceRoot?: string | null;
   initialFocus?: PluginsInitialFocus | null;
   ttlExpired?: boolean;
@@ -45,6 +46,13 @@ export interface PluginsViewProps {
   onSelectThread?: (
     threadId: string,
     archiveParentId?: string | null,
+  ) => void | Promise<void>;
+  onThreadsReloaded?: (
+    reloaded: Array<{
+      old_thread_id: string;
+      new_thread_id: string;
+      archived_parent_thread_id?: string | null;
+    }>,
   ) => void | Promise<void>;
 }
 
@@ -56,6 +64,7 @@ export interface PluginsViewProps {
 export const PluginsView = memo(function PluginsView({
   client,
   threadId,
+  idleThreadIds,
   workspaceRoot,
   initialFocus,
   ttlExpired = false,
@@ -63,6 +72,7 @@ export const PluginsView = memo(function PluginsView({
   onPluginsChanged,
   onOpenProviderSettings,
   onSelectThread,
+  onThreadsReloaded,
 }: PluginsViewProps) {
   const { t } = useI18n();
   const { toast } = useFeedback();
@@ -72,10 +82,12 @@ export const PluginsView = memo(function PluginsView({
   const state = usePluginsState({
     client,
     threadId,
+    idleThreadIds,
     workspaceRoot,
     initialFocus,
     onPluginsChanged,
     onSelectThread,
+    onThreadsReloaded,
   });
 
   return (
@@ -206,17 +218,34 @@ export const PluginsView = memo(function PluginsView({
                   )}
                 </span>
               </div>
-              {threadId && onSelectThread && (
+              <div className="flex shrink-0 flex-wrap items-center gap-gutter-xs">
+                {threadId && onSelectThread && (
+                  <Button
+                    variant={state.requiresNewThread ? 'primary' : 'secondary'}
+                    size="sm"
+                    icon="replay"
+                    disabled={state.applyingThread || state.applyingAllThreads}
+                    onClick={() => void state.handleApplyToCurrentThread()}
+                  >
+                    {state.applyingThread ? t('plugins.applyingToThread') : t('plugins.applyToThread')}
+                  </Button>
+                )}
                 <Button
-                  variant={state.requiresNewThread ? 'primary' : 'secondary'}
+                  variant={!threadId && state.requiresNewThread ? 'primary' : 'secondary'}
                   size="sm"
-                  icon="replay"
-                  disabled={state.applyingThread}
-                  onClick={() => void state.handleApplyToCurrentThread()}
+                  icon="sync"
+                  disabled={
+                    state.applyingThread ||
+                    state.applyingAllThreads ||
+                    (idleThreadIds !== undefined && idleThreadIds.length === 0)
+                  }
+                  onClick={() => void state.handleApplyToAllIdleThreads()}
                 >
-                  {state.applyingThread ? t('plugins.applyingToThread') : t('plugins.applyToThread')}
+                  {state.applyingAllThreads
+                    ? t('plugins.applyingToAllIdle')
+                    : t('plugins.applyToAllIdle')}
                 </Button>
-              )}
+              </div>
             </div>
           )}
 

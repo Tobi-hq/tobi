@@ -14,6 +14,11 @@ plugins.ttlExpiredHint: KV TTL is expired (zero KV penalty).
 plugins.ttlWarmHint: KV prefix stays warm until re-frozen.
 plugins.applyToThread: Apply to current thread
 plugins.applyingToThread: Applying…
+plugins.applyToAllIdle: Apply to all idle threads
+plugins.applyingToAllIdle: Applying to all…
+plugins.appliedToAllIdle: Applied to {count} idle thread(s) (history preserved).
+plugins.appliedToAllIdleWithSkipped: Applied to {count} idle thread(s); skipped {skipped} running.
+plugins.noIdleThreadsToApply: No idle threads to update.
 plugins.appliedToThread: Applied to current thread (history preserved). {kvNote}
 plugins.kvFreeTtl: Zero KV penalty.
 plugins.kvFreeUnchanged: Zero KV penalty.

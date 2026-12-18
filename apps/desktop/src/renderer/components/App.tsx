@@ -342,6 +342,7 @@ export function App() {
         refreshProviders={bootstrap.refreshProviders}
         onOpenProviderSettings={handleOpenProviderSettings}
         handleSwitchThread={actions.handleSwitchThread}
+        handleThreadsReloaded={actions.handleThreadsReloaded}
         archivedThreadIds={s.archivedThreads}
         activePluginView={s.activePluginView}
         setBanner={s.setBanner}

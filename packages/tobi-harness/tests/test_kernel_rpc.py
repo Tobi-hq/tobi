@@ -574,3 +574,30 @@ async def test_config_get_set(tobi_home, workspace):
     assert s["requires_new_thread"] is True
     g = await k.handle_rpc("config.get", {"key": "model", "scope": "user"})
     assert g["value"] == "gpt-5"
+
+
+async def test_thread_reload_all_skips_running_and_reloads_idle(kernel, workspace):
+    t1 = await _create(kernel, workspace, title="Idle 1")
+    t2 = await _create(kernel, workspace, title="Idle 2")
+    t3 = await _create(kernel, workspace, title="Busy 3")
+    kernel.threads[t3["thread_id"]].active_turn_id = "turn_running_1"
+
+    res = await kernel.handle_rpc(
+        "thread.reload_all",
+        {
+            "thread_ids": [t1["thread_id"], t2["thread_id"], t3["thread_id"]],
+            "reload_plugins": True,
+        },
+    )
+    assert len(res["reloaded"]) == 2
+    assert res["skipped_running_ids"] == [t3["thread_id"]]
+    assert res["failed"] == []
+    assert res["plugins_reloaded"] is False
+
+    kernel.threads[t3["thread_id"]].active_turn_id = None
+    res2 = await kernel.handle_rpc(
+        "thread.reload_all",
+        {"thread_ids": [t3["thread_id"]], "reload_plugins": True},
+    )
+    assert len(res2["reloaded"]) == 1
+    assert res2["plugins_reloaded"] is True

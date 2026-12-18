@@ -14,6 +14,11 @@ plugins.ttlExpiredHint: KV 缓存 TTL 已过期（零 KV 损耗）。
 plugins.ttlWarmHint: 重新冻结前将保持当前 KV 前缀命中。
 plugins.applyToThread: 应用到当前会话
 plugins.applyingToThread: 应用中…
+plugins.applyToAllIdle: 应用到所有空闲会话
+plugins.applyingToAllIdle: 批量应用中…
+plugins.appliedToAllIdle: 已应用到 {count} 个空闲会话（历史已保留）。
+plugins.appliedToAllIdleWithSkipped: 已应用到 {count} 个空闲会话，跳过 {skipped} 个运行中会话。
+plugins.noIdleThreadsToApply: 当前没有可更新的空闲会话。
 plugins.appliedToThread: 已应用到当前会话（历史已保留）。{kvNote}
 plugins.kvFreeTtl: 零 KV 损耗。
 plugins.kvFreeUnchanged: 零 KV 损耗。
