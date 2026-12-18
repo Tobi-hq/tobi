@@ -222,6 +222,65 @@ class KernelTurnsMixin:
             image_blocks=image_blocks,
         )
 
+    def _schedule_auto_title(
+        self,
+        st: ThreadState,
+        placeholder_title: str,
+        prompt_text: str,
+    ) -> None:
+        """Schedule background LLM title generation without blocking or touching KV cache."""
+        if (
+            st.subagent_run_id
+            or st.run_id
+            or getattr(st, "non_interactive", False)
+            or not prompt_text.strip()
+        ):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        title_tasks = getattr(self, "_title_tasks", None)
+        if not isinstance(title_tasks, dict):
+            title_tasks = {}
+            self._title_tasks = title_tasks
+        prev = title_tasks.pop(st.thread_id, None)
+        if prev is not None and not prev.done():
+            prev.cancel()
+
+        async def _worker() -> None:
+            from .title_generator import generate_thread_title
+
+            cur_task = asyncio.current_task()
+            try:
+                generated = await generate_thread_title(self, st, prompt_text)
+                if (
+                    generated
+                    and self.threads.get(st.thread_id) is st
+                    and st.title == placeholder_title
+                    and generated != placeholder_title
+                ):
+                    st.title = generated
+                    self.store.update_thread(st.thread_id, title=generated)
+                    self._emit(
+                        st.thread_id,
+                        "thread.renamed",
+                        {"thread_id": st.thread_id, "title": generated},
+                    )
+                    self._emit_global(
+                        "thread.updated",
+                        {"thread_id": st.thread_id, "title": generated},
+                    )
+            except asyncio.CancelledError:
+                return
+            except Exception:  # noqa: BLE001
+                return
+            finally:
+                if title_tasks.get(st.thread_id) is cur_task:
+                    title_tasks.pop(st.thread_id, None)
+
+        title_tasks[st.thread_id] = loop.create_task(_worker())
+
     async def _launch_turn(
         self,
         st: ThreadState,
@@ -230,6 +289,7 @@ class KernelTurnsMixin:
         llm_prompt: str,
         resolved_attachments: list[dict[str, Any]] | None = None,
         image_blocks: list[dict[str, Any]] | None = None,
+        source: str | None = None,
     ) -> dict[str, Any]:
         """Persist turn start, emit ``turn.started``, and launch ``_run_turn``."""
         resolved_attachments = resolved_attachments or []
@@ -254,7 +314,7 @@ class KernelTurnsMixin:
                 f"{st.pending_runtime_identity_note}\n</system_reminder>"
             )
             st.pending_runtime_identity_note = None
-        if not st.title and visible_prompt.strip():
+        if not st.title and visible_prompt.strip() and source != "subagent_wakeup":
             clean_title = " ".join(visible_prompt.strip().split())
             auto_title = clean_title[:57] + "…" if len(clean_title) > 60 else clean_title
             st.title = auto_title
@@ -263,6 +323,7 @@ class KernelTurnsMixin:
                 st.thread_id, "thread.renamed", {"thread_id": st.thread_id, "title": auto_title}
             )
             self._emit_global("thread.updated", {"thread_id": st.thread_id, "title": auto_title})
+            self._schedule_auto_title(st, auto_title, visible_prompt)
         turn_id = _uid("turn")
         if (
             st.sandbox_session is not None
@@ -290,6 +351,8 @@ class KernelTurnsMixin:
             "step": step,
             "checkpoint_ref": checkpoint,
         }
+        if source:
+            started_payload["source"] = source
         if resolved_attachments:
             started_payload["attachments"] = resolved_attachments
         self._emit(st.thread_id, "turn.started", started_payload)
@@ -409,7 +472,12 @@ class KernelTurnsMixin:
             "(or launch follow-up subagent work if needed).\n"
             "</subagent_notifications>"
         )
-        await self._launch_turn(st, visible_prompt=visible_prompt, llm_prompt=llm_prompt)
+        await self._launch_turn(
+            st,
+            visible_prompt=visible_prompt,
+            llm_prompt=llm_prompt,
+            source="subagent_wakeup",
+        )
 
     async def _rpc_turn_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])

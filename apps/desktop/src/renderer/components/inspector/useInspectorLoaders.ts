@@ -9,6 +9,7 @@ import type {
   GitDiffResult,
   InstalledPluginInfo,
   PluginUiViewDescriptor,
+  SandboxFileSyncStatus,
   SandboxPortForwardInfo,
   SandboxSessionStatus,
   SubagentRunRecord,
@@ -51,6 +52,7 @@ export function useInspectorLoaders({
   const [inspectorPluginViews, setInspectorPluginViews] = useState<PluginUiViewDescriptor[]>([]);
   const [sandboxStatus, setSandboxStatus] = useState<SandboxSessionStatus | null>(null);
   const [sandboxPorts, setSandboxPorts] = useState<SandboxPortForwardInfo[]>([]);
+  const [sandboxSync, setSandboxSync] = useState<SandboxFileSyncStatus | null>(null);
   const [sandboxBusy, setSandboxBusy] = useState(false);
   const [launcherTasks, setLauncherTasks] = useState<BackgroundTaskRecord[]>([]);
   const [launcherRuns, setLauncherRuns] = useState<SubagentRunRecord[]>([]);
@@ -125,14 +127,25 @@ export function useInspectorLoaders({
     }
   }, [client, threadId]);
 
+  const loadSandboxSync = useCallback(async () => {
+    if (!threadId) return;
+    try {
+      const res = await client.call('sandbox.sync.status', { thread_id: threadId });
+      setSandboxSync(res ?? null);
+    } catch {
+      setSandboxSync(null);
+    }
+  }, [client, threadId]);
+
   const loadPlugins = useCallback(async () => {
     setPluginsLoading(true);
     try {
-      const [p, m, sb, portsRes] = await Promise.all([
+      const [p, m, sb, portsRes, syncRes] = await Promise.all([
         client.call('plugin.list', { thread_id: threadId }),
         client.call('mcp.list', { thread_id: threadId }),
         client.call('sandbox.session.status', { thread_id: threadId }).catch(() => null),
         client.call('sandbox.port.list', { thread_id: threadId }).catch(() => null),
+        client.call('sandbox.sync.status', { thread_id: threadId }).catch(() => null),
       ]);
       const pList = Array.isArray(p) ? p : (p.plugins ?? []);
       const mList = Array.isArray(m) ? m : (m.servers ?? []);
@@ -140,11 +153,13 @@ export function useInspectorLoaders({
       setThreadMcp(mList as Record<string, unknown>[]);
       setSandboxStatus(sb);
       setSandboxPorts(portsRes && Array.isArray(portsRes.ports) ? portsRes.ports : []);
+      setSandboxSync(syncRes ?? null);
     } catch {
       setThreadPlugins([]);
       setThreadMcp([]);
       setSandboxStatus(null);
       setSandboxPorts([]);
+      setSandboxSync(null);
     } finally {
       setPluginsLoading(false);
     }
@@ -187,6 +202,24 @@ export function useInspectorLoaders({
     setSelectedDiffFile(null);
     void loadInspectorPluginViews();
   }, [loadInspectorPluginViews, threadId]);
+
+  useEffect(() => {
+    if (!open || !threadId || typeof client.onNotification !== 'function') return undefined;
+    return client.onNotification((msg) => {
+      if (msg.method !== 'sandbox.sync.updated' && msg.method !== 'thread.event') return;
+      const p = msg.params && typeof msg.params === 'object' ? (msg.params as Record<string, unknown>) : {};
+      if (msg.method === 'thread.event' && p.event !== 'sandbox.sync.updated') return;
+      const payload =
+        msg.method === 'thread.event' && p.payload && typeof p.payload === 'object'
+          ? (p.payload as Record<string, unknown>)
+          : p;
+      const targetTid = typeof payload.thread_id === 'string' ? payload.thread_id : '';
+      if (targetTid && targetTid !== threadId) return;
+      if (payload.status && typeof payload.status === 'object') {
+        setSandboxSync(payload.status as SandboxFileSyncStatus);
+      }
+    });
+  }, [client, open, threadId]);
 
   useEffect(() => {
     if (!open || !activeTab) return;
@@ -234,6 +267,9 @@ export function useInspectorLoaders({
     sandboxPorts,
     setSandboxPorts,
     loadSandboxPorts,
+    sandboxSync,
+    setSandboxSync,
+    loadSandboxSync,
     sandboxBusy,
     setSandboxBusy,
     launcherTasks,

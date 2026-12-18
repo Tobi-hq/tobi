@@ -149,6 +149,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         supports_grep: bool | None = None,
         supports_glob: bool | None = None,
         supports_port_forward: bool | None = None,
+        supports_file_sync: bool | None = None,
     ) -> None:
         self._supervisor = supervisor
         self.info = info
@@ -174,7 +175,17 @@ class ProxiedSandboxSession(SandboxSessionProto):
             if supports_port_forward is None
             else bool(supports_port_forward)
         )
+        self._supports_native_file_sync = (
+            bool(caps.supports_file_sync or info.supports_file_sync)
+            if supports_file_sync is None
+            else bool(supports_file_sync)
+        )
+        self._supports_file_sync = bool(
+            self._supports_native_file_sync or self.fs_mode == "proxied"
+        )
         self._supports_native_checkpoint = info.supports_native_checkpoint
+        self._sync_engine: Any = None
+        self._sync_update_cb: Any = None
 
     async def _call(self, method: str, params: dict[str, Any]) -> Any:
         payload = {"session_id": self.session_id, "backend_id": self.backend_id, **params}
@@ -231,11 +242,22 @@ class ProxiedSandboxSession(SandboxSessionProto):
             self._supports_port_forward = bool(data["supports_port_forward"])
         else:
             data["supports_port_forward"] = self._supports_port_forward
+        if "supports_file_sync" in data:
+            self._supports_native_file_sync = bool(data["supports_file_sync"])
+        self._supports_file_sync = bool(
+            self._supports_native_file_sync or self.fs_mode == "proxied"
+        )
+        data["supports_file_sync"] = self._supports_file_sync
         st = SandboxSessionStatus.model_validate(data)
         self._state = st.state
         return st
 
     async def suspend(self) -> SandboxSessionStatus:
+        if self._sync_engine is not None:
+            try:
+                await self._sync_engine.stop()
+            except Exception:  # noqa: BLE001
+                pass
         if not self.info.supports_suspend_resume:
             raise RpcError(
                 INVALID_PARAMS,
@@ -282,6 +304,11 @@ class ProxiedSandboxSession(SandboxSessionProto):
         return st
 
     async def destroy(self) -> None:
+        if self._sync_engine is not None:
+            try:
+                await self._sync_engine.stop()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             if hasattr(self._supervisor, "sandbox_session_destroy"):
                 await self._supervisor.sandbox_session_destroy(self.session_id)
@@ -1022,6 +1049,149 @@ class ProxiedSandboxSession(SandboxSessionProto):
             raise
         return [_normalize_port_forward_info(dict(p or {})) for p in (raw_ports or [])]
 
+    # -- Real-time workspace file sync ------------------------------------
+    def set_sync_update_callback(self, cb: Any) -> None:
+        self._sync_update_cb = cb
+        if self._sync_engine is not None:
+            self._sync_engine.set_on_update(cb)
+
+    def _get_or_create_sync_engine(self) -> Any:
+        if self._sync_engine is None:
+            from .file_sync import WorkspaceFileSyncEngine
+
+            self._sync_engine = WorkspaceFileSyncEngine(self, on_update=self._sync_update_cb)
+        return self._sync_engine
+
+    def _normalize_sync_status(self, raw: dict[str, Any], *, engine: str) -> dict[str, Any]:
+        from tobi_core.types import FileSyncStatus
+
+        data = dict(raw or {})
+        data.setdefault("session_id", self.session_id)
+        data.setdefault("thread_id", self.thread_id)
+        data.setdefault("backend_id", self.backend_id)
+        data.setdefault("engine", engine)
+        data.setdefault("local_path", self.workspace_root)
+        return FileSyncStatus.model_validate(data).model_dump()
+
+    async def sync_start(
+        self,
+        *,
+        local_path: str | None = None,
+        remote_path: str = ".",
+        direction: str = "bidirectional",
+        watch: bool = True,
+        ignore: list[str] | None = None,
+        delete: bool = False,
+        interval_ms: int = 1000,
+        conflict: str = "newer",
+    ) -> dict[str, Any]:
+        if self._supports_native_file_sync:
+            payload: dict[str, Any] = {
+                "local_path": local_path or self.workspace_root,
+                "remote_path": remote_path,
+                "direction": direction,
+                "watch": bool(watch),
+                "ignore": list(ignore) if ignore is not None else [],
+                "delete": bool(delete),
+                "interval_ms": int(interval_ms),
+                "conflict": conflict,
+            }
+            try:
+                if hasattr(self._supervisor, "sandbox_sync_start"):
+                    raw = await self._supervisor.sandbox_sync_start(self.session_id, **payload)
+                else:
+                    raw = await self._call("sandbox.sync.start", payload)
+                return self._normalize_sync_status(dict(raw or {}), engine="native")
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_native_file_sync = False
+
+        if self.fs_mode != "proxied":
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Sandbox backend {self.backend_id!r} does not support file sync",
+                {"backend_id": self.backend_id},
+            )
+        engine = self._get_or_create_sync_engine()
+        return await engine.start(
+            local_path=local_path,
+            remote_path=remote_path,
+            direction=direction,
+            watch=watch,
+            ignore=ignore,
+            delete=delete,
+            interval_ms=interval_ms,
+            conflict=conflict,
+        )
+
+    async def sync_stop(self, sync_id: str | None = None) -> bool:
+        stopped_core = False
+        if self._sync_engine is not None:
+            stopped_core = await self._sync_engine.stop()
+        if self._supports_native_file_sync:
+            try:
+                if hasattr(self._supervisor, "sandbox_sync_stop"):
+                    res = await self._supervisor.sandbox_sync_stop(self.session_id, sync_id=sync_id)
+                    return bool(res) or stopped_core
+                res = await self._call("sandbox.sync.stop", {"sync_id": sync_id})
+                if isinstance(res, dict):
+                    return bool(res.get("stopped", False)) or stopped_core
+                return bool(res) or stopped_core
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_native_file_sync = False
+        return stopped_core
+
+    async def sync_now(
+        self,
+        sync_id: str | None = None,
+        *,
+        direction: str | None = None,
+    ) -> dict[str, Any]:
+        if self._supports_native_file_sync and self._sync_engine is None:
+            try:
+                if hasattr(self._supervisor, "sandbox_sync_now"):
+                    raw = await self._supervisor.sandbox_sync_now(
+                        self.session_id, sync_id=sync_id, direction=direction
+                    )
+                else:
+                    raw = await self._call(
+                        "sandbox.sync.now", {"sync_id": sync_id, "direction": direction}
+                    )
+                return self._normalize_sync_status(dict(raw or {}), engine="native")
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_native_file_sync = False
+
+        if self.fs_mode != "proxied":
+            raise RpcError(
+                INVALID_PARAMS,
+                f"Sandbox backend {self.backend_id!r} does not support file sync",
+                {"backend_id": self.backend_id},
+            )
+        engine = self._get_or_create_sync_engine()
+        return await engine.sync_now(direction=direction)
+
+    async def sync_status(self) -> dict[str, Any]:
+        if self._sync_engine is not None:
+            return self._sync_engine.status_dict()
+        if self._supports_native_file_sync:
+            try:
+                if hasattr(self._supervisor, "sandbox_sync_status"):
+                    raw = await self._supervisor.sandbox_sync_status(self.session_id)
+                else:
+                    raw = await self._call("sandbox.sync.status", {})
+                return self._normalize_sync_status(dict(raw or {}), engine="native")
+            except Exception as exc:
+                if not _is_method_unsupported(exc):
+                    raise
+                self._supports_native_file_sync = False
+        engine_name = "native" if self._supports_native_file_sync else "core_fallback"
+        return self._normalize_sync_status({"state": "idle"}, engine=engine_name)
+
 
 class ProxiedSandboxBackend(SandboxBackendProto):
     """``SandboxBackend`` bridging a Stable Tier sandbox plugin in ``PluginHostSupervisor``."""
@@ -1085,4 +1255,5 @@ class ProxiedSandboxBackend(SandboxBackendProto):
             supports_grep=data.get("supports_grep"),
             supports_glob=data.get("supports_glob"),
             supports_port_forward=data.get("supports_port_forward"),
+            supports_file_sync=data.get("supports_file_sync"),
         )

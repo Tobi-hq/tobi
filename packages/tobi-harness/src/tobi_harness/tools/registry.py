@@ -382,6 +382,14 @@ class ToolRegistry(ToolRegistryProto):
                 input_schema=_obj_schema(
                     {
                         "command": {"type": "string"},
+                        "description": {
+                            "type": "string",
+                            "description": (
+                                "Short, human-readable purpose of this command (3-10 words, e.g. "
+                                "'list sandbox RPC methods in app_server' or "
+                                "'run backend pytest suite'). Shown in the UI activity row."
+                            ),
+                        },
                         "timeout_s": {"type": "number"},
                         "background": {"type": "boolean"},
                         "wait_ms": {"type": "integer"},
@@ -1023,6 +1031,7 @@ class ToolRegistry(ToolRegistryProto):
     async def _h_shell(
         self,
         command: str,
+        description: str | None = None,
         timeout_s: float | None = None,
         background: bool = False,
         wait_ms: int | None = None,
@@ -1033,6 +1042,9 @@ class ToolRegistry(ToolRegistryProto):
 
         launcher = self.sandbox or SandboxLauncher(workspace_root=self.workspace_root)
         policy_name = str(getattr(launcher, "policy", "workspace-write"))
+        effective_label = label or (
+            description.strip() if isinstance(description, str) and description.strip() else None
+        )
         if background or (wait_ms is not None and int(wait_ms) > 0):
             if self.task_manager is None:
                 return core.ToolResult(
@@ -1048,7 +1060,7 @@ class ToolRegistry(ToolRegistryProto):
                 cwd=self.workspace_root,
                 is_daemon=bool(is_daemon),
                 wait_ms=int(wait_ms) if wait_ms is not None else None,
-                label=label,
+                label=effective_label,
             )
             if not res.get("ok"):
                 err_text = str(res.get("error") or "background task failed")

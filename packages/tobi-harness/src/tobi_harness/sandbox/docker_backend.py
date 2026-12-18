@@ -698,6 +698,36 @@ class DockerSandboxSession(SandboxSessionProto):
             {"backend_id": self.backend_id},
         )
 
+    async def sync_status(self) -> dict[str, Any]:
+        from tobi_core.types import FileSyncStatus
+
+        return FileSyncStatus(
+            session_id=self.session_id,
+            thread_id=self.thread_id,
+            backend_id=self.backend_id,
+            engine="native",
+            state="idle",
+            local_path=self.workspace_root,
+        ).model_dump()
+
+    async def sync_start(self, **_: Any) -> dict[str, Any]:
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Sandbox backend {self.backend_id!r} shares the host workspace directly (no file sync needed)",
+            {"backend_id": self.backend_id},
+        )
+
+    async def sync_stop(self, sync_id: str | None = None) -> bool:
+        del sync_id
+        return False
+
+    async def sync_now(self, *_: Any, **__: Any) -> dict[str, Any]:
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Sandbox backend {self.backend_id!r} shares the host workspace directly (no file sync needed)",
+            {"backend_id": self.backend_id},
+        )
+
 
 class DockerSandboxBackend(SandboxBackendProto):
     """Built-in ``local_container`` (Docker) sandbox backend."""

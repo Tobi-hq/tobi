@@ -226,6 +226,29 @@ class SandboxPortUnforwardParams(SdkModel):
     forward_id: str
 
 
+class SandboxSyncStartParams(SdkModel):
+    session_id: str
+    local_path: str = ""
+    remote_path: str = "."
+    direction: str = "bidirectional"
+    watch: bool = True
+    ignore: list[str] = Field(default_factory=list)
+    delete: bool = False
+    interval_ms: int = 1000
+    conflict: str = "newer"
+
+
+class SandboxSyncStopParams(SdkModel):
+    session_id: str
+    sync_id: str | None = None
+
+
+class SandboxSyncNowParams(SdkModel):
+    session_id: str
+    sync_id: str | None = None
+    direction: str | None = None
+
+
 class UiRenderParams(SdkModel):
     plugin_id: str
     view_id: str

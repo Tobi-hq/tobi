@@ -20,8 +20,17 @@ from .protocol import (
     SandboxPortForwardParams,
     SandboxPortUnforwardParams,
     SandboxSessionIdParams,
+    SandboxSyncNowParams,
+    SandboxSyncStartParams,
+    SandboxSyncStopParams,
 )
-from .sandbox import ExecRequest, PortForwardRequest, SandboxSession, SessionCreateRequest
+from .sandbox import (
+    ExecRequest,
+    FileSyncRequest,
+    PortForwardRequest,
+    SandboxSession,
+    SessionCreateRequest,
+)
 
 
 @dataclass
@@ -100,6 +109,11 @@ class SandboxWorkerMixin:
                     await session.port_unforward(p.forward_id)
                 except Exception:  # noqa: BLE001
                     pass
+        if type(session).sync_stop is not SandboxSession.sync_stop:
+            try:
+                await session.sync_stop()
+            except Exception:  # noqa: BLE001
+                pass
         await session.destroy()
 
     async def _sandbox_session_destroy(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -266,3 +280,58 @@ class SandboxWorkerMixin:
         act = self._resolve_session(req.session_id)
         ports = await act.session.port_list()
         return {"ports": [p.model_dump() for p in ports]}
+
+    async def _sandbox_sync_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSyncStartParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).sync_start is SandboxSession.sync_start:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "sync_start not implemented by sandbox",
+                {"capability": "file_sync", "fallback_supported": True},
+            )
+        sync_req = FileSyncRequest(
+            local_path=req.local_path,
+            remote_path=req.remote_path,
+            direction=req.direction,  # type: ignore[arg-type]
+            watch=req.watch,
+            ignore=list(req.ignore),
+            delete=req.delete,
+            interval_ms=req.interval_ms,
+            conflict=req.conflict,  # type: ignore[arg-type]
+        )
+        status = await act.session.sync_start(sync_req)
+        return status.model_dump()
+
+    async def _sandbox_sync_stop(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSyncStopParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).sync_stop is SandboxSession.sync_stop:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "sync_stop not implemented by sandbox",
+                {"capability": "file_sync", "fallback_supported": True},
+            )
+        stopped = await act.session.sync_stop(req.sync_id)
+        return {"sync_id": req.sync_id or "", "stopped": bool(stopped)}
+
+    async def _sandbox_sync_now(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSyncNowParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        if type(act.session).sync_now is SandboxSession.sync_now:
+            raise ProtocolError(
+                METHOD_NOT_FOUND,
+                "sync_now not implemented by sandbox",
+                {"capability": "file_sync", "fallback_supported": True},
+            )
+        status = await act.session.sync_now(
+            req.sync_id,
+            direction=req.direction,  # type: ignore[arg-type]
+        )
+        return status.model_dump()
+
+    async def _sandbox_sync_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSessionIdParams.model_validate(params)
+        act = self._resolve_session(req.session_id)
+        status = await act.session.sync_status()
+        return status.model_dump()

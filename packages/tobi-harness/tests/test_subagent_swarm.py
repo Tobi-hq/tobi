@@ -589,6 +589,33 @@ class SubagentAndSwarmTests(unittest.IsolatedAsyncioTestCase):
         assert final_run is not None
         self.assertEqual(final_run.status, "completed")
         self.assertIn("SLOW_CHILD_FINISHED", wakeup_prompts[0])
+        # Reactive subagent wakeup turns must tag turn.started with source="subagent_wakeup"
+        # so the UI renders a system event banner instead of a user chat bubble.
+        turn_started_events = [
+            e for e in self.store.events_since(parent_tid, 0) if e.get("event") == "turn.started"
+        ]
+        self.assertGreaterEqual(len(turn_started_events), 2)
+        self.assertIsNone(turn_started_events[0]["payload"].get("source"))
+        self.assertEqual(turn_started_events[1]["payload"].get("source"), "subagent_wakeup")
+
+    async def test_shell_schema_accepts_description(self) -> None:
+        thr = await self.kernel.handle_rpc(
+            "thread.create",
+            {"workspace_root": str(self.workspace), "sandbox_policy": "workspace-write"},
+        )
+        st = self.kernel.threads[thr["thread_id"]]
+        shell_spec = st.registry._tools.get("shell")
+        self.assertIsNotNone(shell_spec)
+        assert shell_spec is not None
+        props = shell_spec.input_schema.get("properties", {})
+        self.assertIn("description", props)
+        res = await st.registry.dispatch(
+            "shell",
+            {"command": "echo ok", "description": "print ok marker"},
+            thread=st,
+        )
+        self.assertTrue(res.ok, res.error)
+        self.assertIn("ok", res.output)
 
     async def test_execution_timeout_reports_consistent_timed_out_true(self) -> None:
         tobi_dir = self.workspace / ".tobi"

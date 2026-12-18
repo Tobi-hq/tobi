@@ -100,6 +100,7 @@ supports_ro_git = true
 supports_native_checkpoint = true
 supports_suspend_resume = true
 supports_port_forward = true
+supports_file_sync = true
 
 [capabilities.frontend]
 [[capabilities.frontend.declarative_views]]
@@ -328,10 +329,12 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `sandbox.git.status` / `git.diff` | Server -> Host | Workspace VCS inspection inside the sandbox. |
 | | `sandbox.checkpoint.create` / `checkpoint.restore` | Server -> Host | Pre-turn checkpoint capture and deterministic `turn.rollback` restore. |
 | | `sandbox.port.forward` / `port.unforward` / `port.list` | Server -> Host | Map sandbox ports cleanly to loopback `127.0.0.1:<local_port>` (or managed HTTPS preview URLs) and tear down tunnels on `destroy`. |
+| | `sandbox.sync.start` / `sync.stop` / `sync.now` / `sync.status` | Server -> Host | Optional native file-sync hooks (when omitted on `proxied` sessions, Tobi Core supplies `WorkspaceFileSyncEngine`). |
 | **Frontend UI** | `ui.render` | Server -> Host | Render initial/refreshed `PluginUiTree` for a Declarative UI slot. |
 | | `ui.action` | Server -> Host | Dispatch user button/form/tab interaction and receive updated UI tree/effects. |
 | **Reverse Streams** | `stream.chunk` | Host -> Server | Stream `stdout`/`stderr`/progress chunks for active `exec` or `tool.invoke`, plus `stream_kind = "provider_llm"` (`text` / `reasoning` deltas) for Tier B `custom_transport`. |
 | | `ui.updated` | Host -> Server | Push reactive `PluginUiTree` updates to attached clients. |
+| | `sandbox.sync.updated` | Host -> Server | Push reactive `FileSyncStatus` updates during background file synchronization. |
 | | `log.emit` | Host -> Server | Structured plugin diagnostics routed to `tobi-app-server` logs. |
 | | `host.thread.read` | Host -> Server | Permission-gated read of thread metadata (requires `rpc_read_thread = true`). |
 
@@ -345,7 +348,7 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
 
 1. **`SandboxBackend` (Global Descriptor & Factory)**:
    - Registered by built-in OS backends or by `[capabilities.sandbox]` plugins.
-   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, and optional config/secret requirements.
+   - Declares `backend_id`, `kind` (`"local_os" | "local_container" | "remote_cloud"`), `fs_mode` (`"host_shared" | "proxied"`), `supported_policies`, `supports_network_isolation`, `supports_ro_git`, `supports_native_checkpoint`, `supports_suspend_resume`, `supports_port_forward`, `supports_file_sync`, and optional config/secret requirements.
 2. **`SandboxSession` (Bound to `ThreadState`)**:
    - Created once during `thread.create` using the chosen `sandbox_backend` (defaulting to the local OS backend) and `sandbox_policy`.
    - Frozen for the lifetime of the `Thread`. Any attempt to change `sandbox_policy` or `sandbox_backend` mid-task fails with `-32006 SANDBOX_SWITCH_FORBIDDEN`.
@@ -375,6 +378,9 @@ Because Tobi supports **remote and cloud containers from day one** alongside nat
    - When `supports_port_forward = true` (or `SandboxSession.port_forward` is overridden), cloud/container sandboxes map remote listening ports cleanly back to local loopback (`127.0.0.1` / `localhost` / `::1`) via `PortForwardRequest` -> `PortForwardInfo` (`forward_id`, `remote_port`, `local_host`, `local_port`, `protocol`, `local_url`, `preview_url`, `label`, `state`).
    - **Loopback-Only Security Invariant**: `tobi-harness` rejects any non-loopback `local_host` (such as `"0.0.0.0"`) or non-`http(s)` `preview_url` with `-32012 PLUGIN_PERMISSION_DENIED`.
    - **Leak-Free Lifecycle Cleanup**: `tobi-plugin-host` automatically calls `port_unforward` on active tunnels before `sandbox.session.destroy` and plugin unload.
+6. **Real-Time Workspace File Sync (`sync_start`, `sync_stop`, `sync_now`, `sync_status`)**:
+   - **Hybrid Native + Core Fallback Architecture**: Remote/cloud plugins that override `SandboxSession.sync_start` / `sync_stop` / `sync_now` (or declare `supports_file_sync = true`) execute native fast-sync drivers (`engine = "native"`, optionally pushing updates via `HostClient.notify_sandbox_sync_updated`). Any `proxied` sandbox plugin that omits these methods automatically inherits Tobi Core's pure-Python `WorkspaceFileSyncEngine` (`engine = "core_fallback"`), which watches and diffs `workspace_root` against `fs_list` / `fs_read` / `fs_write` / `fs_delete` with path-traversal guards and default ignores (`.git`, `node_modules`, `__pycache__`, `.venv`).
+   - **Lifecycle Cleanup**: Background watchers stop automatically on `suspend`, `destroy`, and `tobi-plugin-host` session teardown.
 
 ### 5.3 Honest 3-Tier Security Enforcement
 
@@ -678,6 +684,10 @@ Full wire envelope semantics (`seq_id`, `thread.event`, Bearer pairing auth) fol
 | `sandbox.port.list` | `{ thread_id }` | Lists active forwarded ports (`PortForwardInfo[]`) and `supports_port_forward` for the thread's bound `SandboxSession`. |
 | `sandbox.port.forward` | `{ thread_id, remote_port, local_port?, protocol?, label?, public_preview? }` | Forwards a sandbox port to local loopback (`127.0.0.1` / `localhost` / `::1`) and returns `{ thread_id, port, ...PortForwardInfo }`. |
 | `sandbox.port.unforward` | `{ thread_id, forward_id? \| remote_port? }` | Stops an active sandbox port forward and cleans up its tunnel. |
+| `sandbox.sync.status` | `{ thread_id }` | Returns current `FileSyncStatus` (`engine`: `"native" \| "core_fallback"`, `state`, `files_uploaded`, `files_downloaded`, `files_deleted`, `recent_changes`). |
+| `sandbox.sync.start` | `{ thread_id, local_path?, remote_path?, direction?, watch?, ignore?, delete?, interval_ms?, conflict? }` | Starts one-shot (`watch=false`) or continuous real-time (`watch=true`) file synchronization and emits `sandbox.sync.updated` events. |
+| `sandbox.sync.now` | `{ thread_id, sync_id?, direction? }` | Triggers an immediate synchronization pass and returns updated `FileSyncStatus`. |
+| `sandbox.sync.stop` | `{ thread_id, sync_id? }` | Stops active background file watching and returns `{ thread_id, sync_id, stopped }`. |
 
 ### 8.5 Extension Error Codes (`-32009` .. `-32014`)
 

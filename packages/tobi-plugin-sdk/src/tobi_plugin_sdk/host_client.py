@@ -119,6 +119,31 @@ class HostClient:
             msg["workspace_root"] = workspace_root
         await self._send_notification("automation.trigger_event", msg)
 
+    async def notify_sandbox_sync_updated(
+        self,
+        status: Any,
+        *,
+        session_id: str | None = None,
+        thread_id: str | None = None,
+    ) -> None:
+        """Push a real-time sandbox file sync status update (``sandbox.sync.updated``)."""
+        if self._send_notification is None:
+            return
+        status_dict = status.model_dump() if hasattr(status, "model_dump") else dict(status or {})
+        payload: dict[str, Any] = {
+            "plugin_id": self.plugin_id,
+            "status": status_dict,
+        }
+        if session_id is not None:
+            payload["session_id"] = session_id
+        elif status_dict.get("session_id"):
+            payload["session_id"] = status_dict["session_id"]
+        if thread_id is not None:
+            payload["thread_id"] = thread_id
+        elif status_dict.get("thread_id"):
+            payload["thread_id"] = status_dict["thread_id"]
+        await self._send_notification("sandbox.sync.updated", payload)
+
     async def read_thread(self, thread_id: str) -> dict[str, Any]:
         """Request permission-gated thread metadata (``host.thread.read``)."""
         if not self._permissions.get("rpc_read_thread"):

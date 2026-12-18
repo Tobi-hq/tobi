@@ -115,7 +115,8 @@ function groupTurnSlice(
       seenTool = true;
       pendingSteps.push({ kind: 'tools', calls: b.calls, id: b.id });
     } else if (b.kind === 'assistant') {
-      if (!seenTool || k === finalIdx) {
+      const hasVisibleText = b.text.trim().length > 0;
+      if (!seenTool || k === finalIdx || hasVisibleText) {
         flushWorkLog(false);
         out.push(b);
       } else {

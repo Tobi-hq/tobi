@@ -6,6 +6,7 @@ import { memo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type {
   InstalledPluginInfo,
+  SandboxFileSyncStatus,
   SandboxPortForwardInfo,
   SandboxSessionStatus,
 } from '../../../rpc/protocol';
@@ -20,10 +21,13 @@ export interface InspectorPluginsTabProps {
   mcpServers: Record<string, unknown>[];
   sandboxStatus: SandboxSessionStatus | null;
   sandboxPorts?: SandboxPortForwardInfo[];
+  sandboxSync?: SandboxFileSyncStatus | null;
   sandboxBusy: boolean;
   onSetSandboxBusy: (busy: boolean) => void;
   onSetSandboxStatus: (next: SandboxSessionStatus) => void;
+  onSetSandboxSync?: (next: SandboxFileSyncStatus) => void;
   onReloadSandboxPorts?: () => Promise<void> | void;
+  onReloadSandboxSync?: () => Promise<void> | void;
   onOpenUrlInBrowser?: (url: string) => void;
   onOpenPlugins?: () => void;
 }
@@ -37,10 +41,13 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
   mcpServers,
   sandboxStatus,
   sandboxPorts = [],
+  sandboxSync = null,
   sandboxBusy,
   onSetSandboxBusy,
   onSetSandboxStatus,
+  onSetSandboxSync,
   onReloadSandboxPorts,
+  onReloadSandboxSync,
   onOpenUrlInBrowser,
   onOpenPlugins,
 }: InspectorPluginsTabProps) {
@@ -49,10 +56,58 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
   const [localPortDraft, setLocalPortDraft] = useState('');
   const [portBusy, setPortBusy] = useState(false);
   const [portError, setPortError] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const showPortSection =
     Boolean(sandboxStatus?.supports_port_forward) || sandboxPorts.length > 0;
+  const showFileSyncSection =
+    Boolean(sandboxStatus?.supports_file_sync) || sandboxStatus?.fs_mode === 'proxied';
+  const isWatching = Boolean(sandboxSync?.watch && sandboxSync?.state === 'watching');
+
+  const handleToggleFileSync = async () => {
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      if (isWatching) {
+        await client.call('sandbox.sync.stop', {
+          thread_id: threadId,
+          sync_id: sandboxSync?.sync_id || undefined,
+        });
+        await onReloadSandboxSync?.();
+      } else {
+        const next = await client.call('sandbox.sync.start', {
+          thread_id: threadId,
+          direction: 'bidirectional',
+          watch: true,
+        });
+        onSetSandboxSync?.(next);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSyncError(t('workbench.fileSyncFailed', { error: msg }));
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      const next = await client.call('sandbox.sync.now', {
+        thread_id: threadId,
+        sync_id: sandboxSync?.sync_id || undefined,
+      });
+      onSetSandboxSync?.(next);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSyncError(t('workbench.fileSyncFailed', { error: msg }));
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const handleForwardPort = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,6 +231,51 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
               )}
             </div>
           </div>
+
+          {showFileSyncSection && (
+            <div className="mt-1 flex flex-col gap-2 border-t border-hairline pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  {t('workbench.fileSync')}
+                </span>
+                <span className="font-code text-code-sm text-on-surface-variant">
+                  {sandboxSync?.state ?? 'idle'}
+                  {sandboxSync?.engine ? ` · ${sandboxSync.engine}` : ''}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-code text-code-sm text-on-surface-variant tabular-nums">
+                  ↑{sandboxSync?.files_uploaded ?? 0} ↓{sandboxSync?.files_downloaded ?? 0}
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={syncBusy}
+                    onClick={() => void handleSyncNow()}
+                  >
+                    {t('workbench.syncNow')}
+                  </Button>
+                  <Button
+                    variant={isWatching ? 'secondary' : 'primary'}
+                    size="sm"
+                    loading={syncBusy}
+                    onClick={() => void handleToggleFileSync()}
+                  >
+                    {isWatching ? t('workbench.stopSync') : t('workbench.startSync')}
+                  </Button>
+                </div>
+              </div>
+              {syncError && (
+                <span className="font-body text-body-sm text-error">{syncError}</span>
+              )}
+              {sandboxSync?.last_error && !syncError && (
+                <span className="font-body text-body-sm text-error">
+                  {sandboxSync.last_error}
+                </span>
+              )}
+            </div>
+          )}
 
           {showPortSection && (
             <div className="mt-1 flex flex-col gap-2 border-t border-hairline pt-2">

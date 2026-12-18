@@ -28,6 +28,7 @@ export type Block =
       attachments?: TurnAttachment[];
       timestamp?: string;
       step?: number;
+      source?: string;
       id: string;
     }
   | { kind: 'tools'; calls: ToolCallItem[]; id: string }
@@ -296,6 +297,7 @@ export function groupRows(rows: StreamRow[]): Block[] {
         attachments: row.attachments,
         timestamp: row.timestamp,
         step: row.step,
+        source: row.source,
         id: row.clientKey ? `p-${row.clientKey}` : `p-${row.turnId}-${i}`,
       });
     } else {

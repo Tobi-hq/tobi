@@ -180,6 +180,48 @@ SandboxFsMode = Literal["host_shared", "proxied"]
 SandboxSessionState = Literal["ready", "starting", "suspended", "error", "destroyed"]
 PortProtocol = Literal["http", "https", "tcp"]
 PortForwardState = Literal["active", "starting", "stopped", "error"]
+FileSyncDirection = Literal["bidirectional", "upload", "download"]
+FileSyncState = Literal["idle", "syncing", "watching", "paused", "error", "stopped"]
+FileSyncConflictPolicy = Literal["newer", "local", "remote"]
+FileSyncEngine = Literal["native", "core_fallback"]
+
+
+class FileSyncChange(BaseModel):
+    """Single file mutation recorded during sandbox workspace synchronization."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    path: str
+    action: Literal["uploaded", "downloaded", "deleted_local", "deleted_remote"]
+    size: int = 0
+    ts: float | None = None
+
+
+class FileSyncStatus(BaseModel):
+    """Runtime status of workspace synchronization for a ``SandboxSession``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    sync_id: str = ""
+    session_id: str = ""
+    thread_id: str = ""
+    backend_id: str = ""
+    engine: FileSyncEngine = "core_fallback"
+    state: FileSyncState = "idle"
+    direction: FileSyncDirection = "bidirectional"
+    conflict: FileSyncConflictPolicy = "newer"
+    watch: bool = False
+    delete: bool = False
+    interval_ms: int = 1000
+    local_path: str = ""
+    remote_path: str = "."
+    ignore: list[str] = Field(default_factory=list)
+    files_uploaded: int = 0
+    files_downloaded: int = 0
+    files_deleted: int = 0
+    last_sync_at: float | None = None
+    last_error: str | None = None
+    recent_changes: list[FileSyncChange] = Field(default_factory=list)
 
 
 class PortForwardInfo(BaseModel):
@@ -210,6 +252,7 @@ class SandboxCapabilities(BaseModel):
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
+    supports_file_sync: bool = False
     supports_apply_patch: bool = False
     supports_grep: bool = False
     supports_glob: bool = False
@@ -233,6 +276,7 @@ class SandboxBackendInfo(BaseModel):
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
+    supports_file_sync: bool = False
     configured: bool = True
     capabilities: SandboxCapabilities = Field(default_factory=SandboxCapabilities)
 
@@ -252,6 +296,7 @@ class SandboxSessionStatus(BaseModel):
     workspace_handle: str | None = None
     policy: SandboxPolicy = "workspace-write"
     supports_port_forward: bool = False
+    supports_file_sync: bool = False
     health: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
 

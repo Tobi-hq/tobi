@@ -566,6 +566,16 @@ class KernelThreadsMixin:
                 backend_id=sandbox_backend,
                 user_shell_pref=shell_pref,
             )
+        if hasattr(sandbox_session, "set_sync_update_callback"):
+            sandbox_session.set_sync_update_callback(
+                lambda st_dict, tid=thread_id: self._on_sandbox_sync_updated(
+                    {
+                        "thread_id": tid,
+                        "session_id": st_dict.get("session_id", ""),
+                        "status": st_dict,
+                    }
+                )
+            )
         reg_sandbox = (
             sandbox_session
             if getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"

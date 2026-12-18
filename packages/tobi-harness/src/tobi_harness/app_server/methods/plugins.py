@@ -700,6 +700,13 @@ class PluginMethodsMixin:
                 info = getattr(st.sandbox_session, "info", None)
                 supports_pf = bool(getattr(info, "supports_port_forward", False))
             out["supports_port_forward"] = bool(supports_pf)
+        if "supports_file_sync" not in out:
+            supports_fs = getattr(st.sandbox_session, "_supports_file_sync", None)
+            if supports_fs is None:
+                supports_fs = bool(
+                    getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
+                )
+            out["supports_file_sync"] = bool(supports_fs)
         return out
 
     async def _rpc_sandbox_port_list(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -782,6 +789,98 @@ class PluginMethodsMixin:
             "forward_id": fid,
             "unforwarded": bool(ok),
         }
+
+    async def _rpc_sandbox_sync_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        if hasattr(st.sandbox_session, "sync_status"):
+            status = await st.sandbox_session.sync_status()
+        else:
+            status = {
+                "session_id": getattr(st.sandbox_session, "session_id", ""),
+                "thread_id": st.thread_id,
+                "backend_id": st.sandbox_backend,
+                "state": "idle",
+            }
+        data = status.model_dump() if hasattr(status, "model_dump") else dict(status or {})
+        data.setdefault("thread_id", st.thread_id)
+        data.setdefault("backend_id", st.sandbox_backend)
+        return data
+
+    async def _rpc_sandbox_sync_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        if not hasattr(st.sandbox_session, "sync_start"):
+            raise invalid_params(
+                f"Sandbox backend {st.sandbox_backend!r} does not support workspace file sync"
+            )
+        if hasattr(st.sandbox_session, "set_sync_update_callback"):
+            st.sandbox_session.set_sync_update_callback(
+                lambda st_dict, tid=st.thread_id: self._on_sandbox_sync_updated(
+                    {
+                        "thread_id": tid,
+                        "session_id": st_dict.get("session_id", ""),
+                        "status": st_dict,
+                    }
+                )
+            )
+        raw_interval = params.get("interval_ms", 1000)
+        if (
+            isinstance(raw_interval, bool)
+            or not isinstance(raw_interval, int)
+            or raw_interval < 100
+        ):
+            raise invalid_params("interval_ms must be an integer >= 100")
+        raw_ignore = params.get("ignore")
+        ignore_list = [str(x) for x in raw_ignore] if isinstance(raw_ignore, list) else None
+        status = await st.sandbox_session.sync_start(
+            local_path=str(params["local_path"]) if params.get("local_path") else None,
+            remote_path=str(params.get("remote_path") or "."),
+            direction=str(params.get("direction") or "bidirectional"),
+            watch=bool(params.get("watch", True)),
+            ignore=ignore_list,
+            delete=bool(params.get("delete", False)),
+            interval_ms=int(raw_interval),
+            conflict=str(params.get("conflict") or "newer"),
+        )
+        data = status.model_dump() if hasattr(status, "model_dump") else dict(status or {})
+        data.setdefault("thread_id", st.thread_id)
+        data.setdefault("backend_id", st.sandbox_backend)
+        return data
+
+    async def _rpc_sandbox_sync_stop(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        if not hasattr(st.sandbox_session, "sync_stop"):
+            raise invalid_params(
+                f"Sandbox backend {st.sandbox_backend!r} does not support workspace file sync"
+            )
+        sync_id = str(params["sync_id"]) if params.get("sync_id") else None
+        stopped = await st.sandbox_session.sync_stop(sync_id=sync_id)
+        return {
+            "thread_id": st.thread_id,
+            "sync_id": sync_id or "",
+            "stopped": bool(stopped),
+        }
+
+    async def _rpc_sandbox_sync_now(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        if not hasattr(st.sandbox_session, "sync_now"):
+            raise invalid_params(
+                f"Sandbox backend {st.sandbox_backend!r} does not support workspace file sync"
+            )
+        sync_id = str(params["sync_id"]) if params.get("sync_id") else None
+        direction = str(params["direction"]) if params.get("direction") else None
+        status = await st.sandbox_session.sync_now(sync_id=sync_id, direction=direction)
+        data = status.model_dump() if hasattr(status, "model_dump") else dict(status or {})
+        data.setdefault("thread_id", st.thread_id)
+        data.setdefault("backend_id", st.sandbox_backend)
+        return data
 
     async def _rpc_sandbox_session_suspend(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])

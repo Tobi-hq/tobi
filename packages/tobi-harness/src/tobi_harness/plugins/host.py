@@ -51,6 +51,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         on_thread_read: Callable[[str, str], Awaitable[dict[str, Any]] | dict[str, Any]]
         | None = None,
         on_trigger_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+        on_sandbox_sync_updated: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
         on_crash: Callable[[int | None], Awaitable[None] | None] | None = None,
     ) -> None:
         self._python_executable = (
@@ -69,6 +70,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self.on_log = on_log
         self.on_thread_read = on_thread_read
         self.on_trigger_event = on_trigger_event
+        self.on_sandbox_sync_updated = on_sandbox_sync_updated
         self.on_crash = on_crash
 
         self._proc: asyncio.subprocess.Process | None = None
@@ -170,6 +172,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                         "ui.updated",
                         "log.emit",
                         "host.thread.read",
+                        "sandbox.sync.updated",
                         "provider.v1",
                     ],
                 },
@@ -419,6 +422,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                 "ui.updated": self.on_ui_updated,
                 "log.emit": self.on_log,
                 "automation.trigger_event": self.on_trigger_event,
+                "sandbox.sync.updated": self.on_sandbox_sync_updated,
             }.get(method)
             if cb is not None:
                 with contextlib.suppress(Exception):

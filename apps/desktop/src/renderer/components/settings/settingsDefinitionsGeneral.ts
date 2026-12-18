@@ -76,6 +76,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     control: { type: 'segmented', options: ['Auto', 'On request', 'Off'] },
     keywords: ['intelligent ui', 'generative ui', 'widget', 'visual', 'interactive'],
   },
+  {
+    key: 'ui.auto_title',
+    category: 'general',
+    section: 'Appearance',
+    label: 'Auto-name conversations',
+    hint: 'Automatically generate a concise title in the background from your first message',
+    applies: 'immediate',
+    control: { type: 'switch' },
+    keywords: ['title', 'auto', 'rename', 'summary', 'naming'],
+  },
 
   // ---- General › Startup & Security ----------------------------------------
   {
@@ -208,6 +218,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     applies: 'immediate',
     control: { type: 'select', options: ['Inherit default'] },
     keywords: ['approval', 'approver', 'security', 'model'],
+  },
+  {
+    key: 'models.title',
+    category: 'models',
+    section: 'Role Defaults & Thinking',
+    label: 'Title generation model',
+    hint: 'Optional lightweight model for auto-naming conversations; falls back to the current thread model when unset',
+    applies: 'immediate',
+    control: { type: 'select', options: ['Inherit default'] },
+    keywords: ['title', 'naming', 'summary', 'lightweight', 'model'],
   },
   {
     key: 'models.effort',

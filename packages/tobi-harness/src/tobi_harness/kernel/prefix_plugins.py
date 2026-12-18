@@ -283,6 +283,26 @@ class KernelPrefixPluginsMixin:
     async def _on_plugin_trigger_event(self, payload: dict[str, Any]) -> None:
         await self.automations.on_plugin_trigger_event(dict(payload or {}))
 
+    def _on_sandbox_sync_updated(self, payload: dict[str, Any]) -> None:
+        data = dict(payload or {})
+        tid = str(data.get("thread_id") or "").strip()
+        session_id = str(data.get("session_id") or "").strip()
+        if not tid and session_id:
+            for candidate in getattr(self, "threads", {}).values():
+                sbx = getattr(candidate, "sandbox_session", None)
+                if getattr(sbx, "session_id", None) == session_id:
+                    tid = candidate.thread_id
+                    break
+        status_obj = data.get("status") if isinstance(data.get("status"), dict) else data
+        event_payload: dict[str, Any] = {
+            "thread_id": tid,
+            "session_id": session_id or str(status_obj.get("session_id") or ""),
+            "status": status_obj,
+        }
+        if tid and tid in getattr(self, "threads", {}):
+            self._emit(tid, "sandbox.sync.updated", event_payload)
+        self._emit_global("sandbox.sync.updated", event_payload)
+
     def _sync_slots(self) -> None:
         installed_manifests: list[Any] = []
         seen: set[str] = set()

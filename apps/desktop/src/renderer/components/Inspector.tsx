@@ -405,10 +405,13 @@ export const Inspector = memo(function Inspector({
             mcpServers={state.threadMcp}
             sandboxStatus={state.sandboxStatus}
             sandboxPorts={state.sandboxPorts}
+            sandboxSync={state.sandboxSync}
             sandboxBusy={state.sandboxBusy}
             onSetSandboxBusy={state.setSandboxBusy}
             onSetSandboxStatus={state.setSandboxStatus}
+            onSetSandboxSync={state.setSandboxSync}
             onReloadSandboxPorts={state.loadSandboxPorts}
+            onReloadSandboxSync={state.loadSandboxSync}
             onOpenUrlInBrowser={state.openUrlInBrowser}
             onOpenPlugins={onOpenPlugins}
           />

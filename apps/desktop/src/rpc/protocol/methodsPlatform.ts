@@ -356,6 +356,36 @@ export interface PlatformRpcMethodMap {
     params: { thread_id: string; forward_id?: string; remote_port?: number };
     result: { thread_id: string; forward_id: string; unforwarded: boolean };
   };
+  'sandbox.sync.status': {
+    params: { thread_id: string };
+    result: import('./plugins').SandboxFileSyncStatus;
+  };
+  'sandbox.sync.start': {
+    params: {
+      thread_id: string;
+      local_path?: string;
+      remote_path?: string;
+      direction?: 'bidirectional' | 'upload' | 'download';
+      watch?: boolean;
+      ignore?: string[];
+      delete?: boolean;
+      interval_ms?: number;
+      conflict?: 'newer' | 'local' | 'remote';
+    };
+    result: import('./plugins').SandboxFileSyncStatus;
+  };
+  'sandbox.sync.stop': {
+    params: { thread_id: string; sync_id?: string };
+    result: { thread_id: string; sync_id: string; stopped: boolean };
+  };
+  'sandbox.sync.now': {
+    params: {
+      thread_id: string;
+      sync_id?: string;
+      direction?: 'bidirectional' | 'upload' | 'download';
+    };
+    result: import('./plugins').SandboxFileSyncStatus;
+  };
   'remote.info': { params: { thread_id?: string }; result: Record<string, unknown> };
   'worktree.list': { params: { workspace_root?: string }; result: unknown[] | { worktrees: unknown[] } };
   'worktree.create': {

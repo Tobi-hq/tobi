@@ -34,6 +34,9 @@ stream.undoToHere: Undo to this point
 stream.toolCancelled: Cancelled
 stream.toolFailed: Failed
 stream.toolStreaming: Streaming
+stream.verbRan: Ran
+stream.verbRunning: Running
+stream.subagentWakeup: Subagent update
 stream.goalComplete: Goal complete
 stream.goalBlocked: Action required
 

@@ -338,6 +338,56 @@ class HostSandboxProxyMixin:
         res = await self.call("sandbox.port.list", {"session_id": session_id})
         return list(res.get("ports", []))
 
+    async def sandbox_sync_start(
+        self,
+        session_id: str,
+        *,
+        local_path: str = "",
+        remote_path: str = ".",
+        direction: str = "bidirectional",
+        watch: bool = True,
+        ignore: list[str] | None = None,
+        delete: bool = False,
+        interval_ms: int = 1000,
+        conflict: str = "newer",
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.sync.start",
+            {
+                "session_id": session_id,
+                "local_path": local_path,
+                "remote_path": remote_path,
+                "direction": direction,
+                "watch": bool(watch),
+                "ignore": list(ignore) if ignore is not None else [],
+                "delete": bool(delete),
+                "interval_ms": int(interval_ms),
+                "conflict": conflict,
+            },
+        )
+
+    async def sandbox_sync_stop(self, session_id: str, *, sync_id: str | None = None) -> bool:
+        res = await self.call(
+            "sandbox.sync.stop",
+            {"session_id": session_id, "sync_id": sync_id},
+        )
+        return bool(res.get("stopped", False))
+
+    async def sandbox_sync_now(
+        self,
+        session_id: str,
+        *,
+        sync_id: str | None = None,
+        direction: str | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.sync.now",
+            {"session_id": session_id, "sync_id": sync_id, "direction": direction},
+        )
+
+    async def sandbox_sync_status(self, session_id: str) -> dict[str, Any]:
+        return await self.call("sandbox.sync.status", {"session_id": session_id})
+
     # -- Provider Plugin v1 proxies -----------------------------------------
 
     async def provider_auth_start(

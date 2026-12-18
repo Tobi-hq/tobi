@@ -27,6 +27,7 @@ import {
   isToolCallRunning,
   lineRangeOfTool,
   pathOfTool,
+  runPurposeOfTool,
   scopeOfTool,
   strOr,
   tryParseJsonRecord,
@@ -132,7 +133,9 @@ export const ToolRow = memo(function ToolRow({
       : kind === 'edit'
         ? 'Edited'
         : kind === 'run'
-          ? 'Ran'
+          ? isRunning
+            ? t('stream.verbRunning')
+            : t('stream.verbRan')
           : searchTool
             ? 'Searched'
             : listTool
@@ -155,6 +158,7 @@ export const ToolRow = memo(function ToolRow({
                 ? 'description'
                 : 'extension';
 
+  const runPurpose = kind === 'run' ? runPurposeOfTool(call) : null;
   const cmd =
     kind === 'run'
       ? typeof args.command === 'string'
@@ -241,10 +245,20 @@ export const ToolRow = memo(function ToolRow({
             {planSummaryBadge.pill}
           </span>
         )}
-        {kind !== 'plan' && target && (
-          <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface truncate max-w-[380px]">
-            {target}
-          </code>
+        {kind === 'run' && runPurpose ? (
+          <span
+            title={runPurpose}
+            className="min-w-0 truncate font-body text-body-sm text-on-surface max-w-[460px]"
+          >
+            {runPurpose}
+          </span>
+        ) : (
+          kind !== 'plan' &&
+          target && (
+            <code className="rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface truncate max-w-[380px]">
+              {target}
+            </code>
+          )
         )}
         {lineRange && (
           <span className="rounded-sm bg-surface-container px-1 py-0 font-code text-[11px] text-on-surface-variant tabular-nums shrink-0">

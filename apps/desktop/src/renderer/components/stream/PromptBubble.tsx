@@ -192,6 +192,7 @@ export const PromptBubble = memo(function PromptBubble({
   blockId,
   turnId,
   flightId,
+  source,
   client,
   threadId,
   highlighted = false,
@@ -204,6 +205,7 @@ export const PromptBubble = memo(function PromptBubble({
   blockId?: string;
   turnId?: string;
   flightId?: string;
+  source?: string;
   client?: TobiRpcClient;
   threadId?: string;
   highlighted?: boolean;
@@ -386,6 +388,40 @@ export const PromptBubble = memo(function PromptBubble({
     flightPhase === 'hidden' && 'opacity-0',
     flightPhase === 'revealing' && 'opacity-100 transition-opacity duration-100 ease-out',
   );
+
+  if (source === 'subagent_wakeup') {
+    const isFailedWakeup = /^\[Subagent Failed\]/i.test(text);
+    const summaryText =
+      text.replace(/^\[(Subagent (?:Completed|Failed)|Subagents Finished)\]\s*/i, '').trim() ||
+      text;
+    return (
+      <div
+        data-block-id={blockId}
+        data-prompt-source="subagent_wakeup"
+        className={cx(
+          'flex items-center gap-gutter-xs py-gutter-2xs text-on-surface-variant',
+          highlighted && 'rounded-md bg-surface-container-low px-inset-sm',
+        )}
+      >
+        <div className="h-px flex-1 bg-hairline/70" />
+        <div className="inline-flex max-w-full items-center gap-gutter-xs rounded-full border border-hairline bg-surface-container-low/80 px-inset-sm py-gutter-2xs font-label text-label-sm text-on-surface-variant">
+          <Icon
+            name={isFailedWakeup ? 'error_outline' : 'smart_toy'}
+            size={14}
+            className={cx('shrink-0', isFailedWakeup ? 'text-status-error' : 'text-on-surface-variant')}
+          />
+          <span className="shrink-0">{t('stream.subagentWakeup')}</span>
+          <span aria-hidden="true" className="text-outline">
+            ·
+          </span>
+          <span className="min-w-0 truncate font-body text-body-sm text-on-surface">
+            {summaryText}
+          </span>
+        </div>
+        <div className="h-px flex-1 bg-hairline/70" />
+      </div>
+    );
+  }
 
   return (
     <div

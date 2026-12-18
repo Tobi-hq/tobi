@@ -90,6 +90,9 @@ class SandboxBackendRegistry:
                 supports_native_checkpoint=caps.supports_native_checkpoint,
                 supports_suspend_resume=caps.supports_suspend_resume,
                 supports_port_forward=caps.supports_port_forward,
+                supports_file_sync=bool(
+                    caps.supports_file_sync or d.get("fs_mode", "proxied") == "proxied"
+                ),
                 configured=is_configured,
                 capabilities=caps,
             )

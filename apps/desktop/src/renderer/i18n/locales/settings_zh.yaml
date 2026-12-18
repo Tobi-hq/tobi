@@ -22,6 +22,10 @@ settings:
     label: 智能交互界面
     hint: 允许模型在对话中按需渲染纯离线交互式图表、计算器与可视化小组件
     section: 外观
+  ui.auto_title:
+    label: 自动生成对话标题
+    hint: 发送首条消息后在后台调用模型自动总结简洁的会话标题
+    section: 外观
   app.startup:
     label: 启动时行为
     section: 启动与安全
@@ -62,6 +66,10 @@ settings:
   models.approver:
     label: 安全审批模型
     hint: 开启 AI 自动审批后，用于评估命令安全性并解释风险的后台模型
+    section: 角色默认与推理
+  models.title:
+    label: 标题生成模型
+    hint: 可选的轻量模型用于总结新会话标题；未指定时默认使用当前会话模型
     section: 角色默认与推理
   models.effort:
     label: 思考深度

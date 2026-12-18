@@ -218,8 +218,22 @@ export function summarizeToolGroup(calls: ToolCallItem[]): string {
   return running > 0 ? `${summary} (running)...` : summary;
 }
 
+export function runPurposeOfTool(call: ToolCallItem): string | null {
+  if (classifyTool(call.tool_name) !== 'run') return null;
+  const a = call.arguments ?? EMPTY_TOOL_ARGS;
+  for (const key of ['description', 'purpose', 'summary', 'label']) {
+    const v = strOr(a[key]);
+    if (v) return v;
+  }
+  return null;
+}
+
 export function pathOfTool(call: ToolCallItem): string | null {
   const a = call.arguments ?? EMPTY_TOOL_ARGS;
+  const runPurpose = runPurposeOfTool(call);
+  if (runPurpose) {
+    return runPurpose.length > 72 ? `${runPurpose.slice(0, 72)}…` : runPurpose;
+  }
   if (isSearchTool(call.tool_name)) {
     for (const key of ['pattern', 'query', 'path', 'file_path', 'rel_path']) {
       const v = a[key];

@@ -209,9 +209,18 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
       const attachments = rawAtts && rawAtts.length > 0 ? rawAtts : undefined;
       const timestamp = typeof evt.timestamp === 'string' && evt.timestamp ? evt.timestamp : undefined;
       const step = typeof p.step === 'number' && Number.isFinite(p.step) ? p.step : undefined;
+      const explicitSource = typeof p.source === 'string' && p.source ? p.source : undefined;
+      const source =
+        explicitSource ??
+        (/^\[(Subagent (?:Completed|Failed)|Subagents Finished)\]\s/.test(prompt)
+          ? 'subagent_wakeup'
+          : undefined);
       if (prompt || attachments) {
         ensureRows(ctx);
-        const optIdx = state.rows.findIndex((r) => r.type === 'prompt' && r.optimistic === true);
+        const optIdx =
+          source === 'subagent_wakeup'
+            ? -1
+            : state.rows.findIndex((r) => r.type === 'prompt' && r.optimistic === true);
         if (optIdx >= 0) {
           const existing = state.rows[optIdx];
           state.rows[optIdx] = {
@@ -224,9 +233,18 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
             attachments: attachments ?? (existing.type === 'prompt' ? existing.attachments : undefined),
             timestamp,
             step,
+            source,
           };
         } else {
-          state.rows.push({ type: 'prompt', text: prompt, turnId, attachments, timestamp, step });
+          state.rows.push({
+            type: 'prompt',
+            text: prompt,
+            turnId,
+            attachments,
+            timestamp,
+            step,
+            source,
+          });
         }
       }
       break;

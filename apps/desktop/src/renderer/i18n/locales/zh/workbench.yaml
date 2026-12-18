@@ -56,6 +56,11 @@ workbench.forwardPort: 映射
 workbench.stopForward: 停止端口映射
 workbench.noForwardedPorts: 暂无活跃端口映射
 workbench.portForwardFailed: "端口映射失败：{error}"
+workbench.fileSync: 实时文件同步
+workbench.startSync: 开启实时同步
+workbench.stopSync: 停止同步
+workbench.syncNow: 立即同步
+workbench.fileSyncFailed: "文件同步失败：{error}"
 workbench.suspend: 休眠
 workbench.resume: 唤醒
 workbench.loadingPlugins: 正在加载当前会话插件…

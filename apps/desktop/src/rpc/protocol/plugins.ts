@@ -456,6 +456,36 @@ export interface SandboxPortForwardInfo {
   error?: string | null;
 }
 
+export interface SandboxFileSyncChange {
+  path: string;
+  action: 'uploaded' | 'downloaded' | 'deleted_local' | 'deleted_remote' | string;
+  size: number;
+  ts?: number | null;
+}
+
+export interface SandboxFileSyncStatus {
+  sync_id: string;
+  session_id: string;
+  thread_id: string;
+  backend_id: string;
+  engine: 'native' | 'core_fallback' | string;
+  state: 'idle' | 'syncing' | 'watching' | 'paused' | 'error' | 'stopped' | string;
+  direction: 'bidirectional' | 'upload' | 'download' | string;
+  conflict: 'newer' | 'local' | 'remote' | string;
+  watch: boolean;
+  delete: boolean;
+  interval_ms: number;
+  local_path: string;
+  remote_path: string;
+  ignore: string[];
+  files_uploaded: number;
+  files_downloaded: number;
+  files_deleted: number;
+  last_sync_at?: number | null;
+  last_error?: string | null;
+  recent_changes?: SandboxFileSyncChange[];
+}
+
 export interface SandboxBackendInfo {
   backend_id: string;
   plugin_id?: string | null;
@@ -469,6 +499,7 @@ export interface SandboxBackendInfo {
   supports_native_checkpoint: boolean;
   supports_suspend_resume: boolean;
   supports_port_forward?: boolean;
+  supports_file_sync?: boolean;
   configured: boolean;
   missing_secrets?: string[];
   sandbox_enforcement?: SandboxEnforcementInfo;
@@ -481,6 +512,7 @@ export interface SandboxSessionStatus {
   state: 'ready' | 'starting' | 'suspended' | 'error' | string;
   fs_mode: SandboxFsMode;
   supports_port_forward?: boolean;
+  supports_file_sync?: boolean;
   health?: Record<string, unknown>;
   sandbox_enforcement?: SandboxEnforcementInfo;
 }

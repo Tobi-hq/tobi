@@ -35,6 +35,7 @@ export type StreamRow =
       attachments?: TurnAttachment[];
       timestamp?: string;
       step?: number;
+      source?: string;
     }
   | { type: 'assistant'; item: AssistantMessageItem }
   | { type: 'tool_call'; item: ToolCallItem }

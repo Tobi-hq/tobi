@@ -14,7 +14,12 @@ import type { SettingDef, SettingValue } from './model';
 // Constants & Pure Helpers
 // ---------------------------------------------------------------------------
 
-const ROLE_MODEL_KEYS = new Set(['models.default', 'models.subagent', 'models.approver']);
+const ROLE_MODEL_KEYS = new Set([
+  'models.default',
+  'models.subagent',
+  'models.approver',
+  'models.title',
+]);
 
 function parseRoleModelValue(raw: SettingValue | undefined): { provider: string; model: string } {
   const s = typeof raw === 'string' ? raw.trim() : '';
@@ -159,6 +164,7 @@ function SettingControl({
 
   if (ROLE_MODEL_KEYS.has(def.key)) {
     const parsed = parseRoleModelValue(value);
+    const isThreadTitle = def.key === 'models.title';
     return (
       <ModelSelectorPopover
         client={client}
@@ -168,9 +174,23 @@ function SettingControl({
         align="right"
         variant="pill"
         showClearButton={false}
-        defaultLabel={locale === 'zh' ? '跟随默认主模型' : 'Inherit default'}
+        defaultLabel={
+          isThreadTitle
+            ? locale === 'zh'
+              ? '跟随当前会话模型'
+              : 'Follow current thread model'
+            : locale === 'zh'
+              ? '跟随默认主模型'
+              : 'Inherit default'
+        }
         defaultHint={
-          locale === 'zh' ? '使用上方设置的默认主模型' : 'Use the default model configured above'
+          isThreadTitle
+            ? locale === 'zh'
+              ? '未指定时使用当前会话的模型生成标题'
+              : 'Use the current thread model when unset'
+            : locale === 'zh'
+              ? '使用上方设置的默认主模型'
+              : 'Use the default model configured above'
         }
         refreshToken={modelPickerRefreshToken}
         ariaLabel={ariaLabel ?? def.label}

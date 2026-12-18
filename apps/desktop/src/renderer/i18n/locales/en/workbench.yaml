@@ -56,6 +56,11 @@ workbench.forwardPort: Forward
 workbench.stopForward: Stop port forward
 workbench.noForwardedPorts: No active forwarded ports.
 workbench.portForwardFailed: "Failed to forward port: {error}"
+workbench.fileSync: File Sync
+workbench.startSync: Start watch
+workbench.stopSync: Stop watch
+workbench.syncNow: Sync now
+workbench.fileSyncFailed: "File sync failed: {error}"
 workbench.suspend: Suspend
 workbench.resume: Resume
 workbench.loadingPlugins: Loading thread plugins…

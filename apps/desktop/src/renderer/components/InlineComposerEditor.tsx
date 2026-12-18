@@ -128,7 +128,8 @@ export const InlineComposerEditor = forwardRef<InlineComposerEditorHandle, Props
     const activeMentionRef = useRef<SavedMentionSpan | null>(null);
     const activeSlashRef = useRef<SavedMentionSpan | null>(null);
     const isComposingRef = useRef(false);
-    const lastEmittedTextRef = useRef(value);
+    // Start at '' so remounting with a persisted draft in `value` hydrates the DOM.
+    const lastEmittedTextRef = useRef('');
     const [isEmpty, setIsEmpty] = useState(value.length === 0);
     const [hoveredSkill, setHoveredSkill] = useState<HoveredSkillChipState | null>(null);
     const hoverCloseTimerRef = useRef<number | null>(null);

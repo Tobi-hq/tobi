@@ -124,6 +124,7 @@ class ServerKernel(
             on_thread_read=self._on_plugin_thread_read,
             on_crash=self._on_plugin_host_crash,
             on_trigger_event=self._on_plugin_trigger_event,
+            on_sandbox_sync_updated=self._on_sandbox_sync_updated,
         )
         self.sandbox_registry = SandboxBackendRegistry(register_builtin=True)
         self.theme_registry = ThemeRegistry()
@@ -159,6 +160,8 @@ class ServerKernel(
         self.mcp_servers: list[dict[str, Any]] = []
         self.commands: dict[str, dict[str, Any]] = {}
         self._btw_tasks: dict[str, asyncio.Task[Any]] = {}
+        self._title_tasks: dict[str, asyncio.Task[Any]] = {}
+        self.title_generator_override: Any = None
         from ..providers.plugin_bridge import PluginProviderManager
         from ..runtime import BackgroundTaskManager, SubagentManager, SwarmBoard
 
@@ -341,6 +344,8 @@ class ServerKernel(
             st.active_turn_id = None
             st.active_task = None
         for t in list(getattr(self, "_btw_tasks", {}).values()):
+            t.cancel()
+        for t in list(getattr(self, "_title_tasks", {}).values()):
             t.cancel()
         if hasattr(self, "task_manager"):
             await self.task_manager.shutdown()

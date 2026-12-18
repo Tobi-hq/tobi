@@ -427,6 +427,16 @@ class KernelThreadContinuationMixin:
             plan_steps=copy.deepcopy(parent.plan_steps),
         )
         self.threads[new_id] = new_state
+        if hasattr(sandbox_session, "set_sync_update_callback"):
+            sandbox_session.set_sync_update_callback(
+                lambda st_dict, tid=new_id: self._on_sandbox_sync_updated(
+                    {
+                        "thread_id": tid,
+                        "session_id": st_dict.get("session_id", ""),
+                        "status": st_dict,
+                    }
+                )
+            )
         return new_state, horizon
 
     async def _rpc_thread_fork(self, params: dict[str, Any]) -> dict[str, Any]:

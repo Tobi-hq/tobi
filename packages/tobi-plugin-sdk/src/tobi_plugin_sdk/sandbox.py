@@ -18,6 +18,57 @@ if TYPE_CHECKING:
 SessionState = Literal["ready", "starting", "suspended", "destroyed", "error"]
 PortProtocol = Literal["http", "https", "tcp"]
 PortForwardState = Literal["active", "starting", "stopped", "error"]
+FileSyncDirection = Literal["bidirectional", "upload", "download"]
+FileSyncState = Literal["idle", "syncing", "watching", "paused", "error", "stopped"]
+FileSyncConflictPolicy = Literal["newer", "local", "remote"]
+FileSyncEngine = Literal["native", "core_fallback"]
+
+
+class FileSyncRequest(SdkModel):
+    """Parameters passed to :meth:`SandboxSession.sync_start`."""
+
+    local_path: str = ""
+    remote_path: str = "."
+    direction: FileSyncDirection = "bidirectional"
+    watch: bool = True
+    ignore: list[str] = Field(default_factory=list)
+    delete: bool = False
+    interval_ms: int = 1000
+    conflict: FileSyncConflictPolicy = "newer"
+
+
+class FileSyncChange(SdkModel):
+    """Single file mutation recorded during sandbox workspace synchronization."""
+
+    path: str
+    action: Literal["uploaded", "downloaded", "deleted_local", "deleted_remote"]
+    size: int = 0
+    ts: float | None = None
+
+
+class FileSyncStatus(SdkModel):
+    """Runtime status returned by ``sync_start``, ``sync_now``, and ``sync_status``."""
+
+    sync_id: str = ""
+    session_id: str = ""
+    thread_id: str = ""
+    backend_id: str = ""
+    engine: FileSyncEngine = "native"
+    state: FileSyncState = "idle"
+    direction: FileSyncDirection = "bidirectional"
+    conflict: FileSyncConflictPolicy = "newer"
+    watch: bool = False
+    delete: bool = False
+    interval_ms: int = 1000
+    local_path: str = ""
+    remote_path: str = "."
+    ignore: list[str] = Field(default_factory=list)
+    files_uploaded: int = 0
+    files_downloaded: int = 0
+    files_deleted: int = 0
+    last_sync_at: float | None = None
+    last_error: str | None = None
+    recent_changes: list[FileSyncChange] = Field(default_factory=list)
 
 
 class PortForwardRequest(SdkModel):
@@ -55,6 +106,7 @@ class SandboxCapabilities(SdkModel):
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
+    supports_file_sync: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -75,6 +127,7 @@ class SandboxSessionInfo(SdkModel):
     workspace_handle: str | None = None
     detail: str | None = None
     supports_port_forward: bool = False
+    supports_file_sync: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -175,6 +228,7 @@ class SandboxSession:
             "supports_glob": cls.fs_glob is not SandboxSession.fs_glob,
             "supports_apply_patch": cls.fs_apply_patch is not SandboxSession.fs_apply_patch,
             "supports_port_forward": cls.port_forward is not SandboxSession.port_forward,
+            "supports_file_sync": cls.sync_start is not SandboxSession.sync_start,
         }
 
     # -- Lifecycle -----------------------------------------------------------
@@ -262,6 +316,28 @@ class SandboxSession:
     async def port_list(self) -> list[PortForwardInfo]:
         return []
 
+    # -- Real-time workspace file sync ---------------------------------------
+    async def sync_start(self, req: FileSyncRequest) -> FileSyncStatus:
+        raise NotImplementedError("sync_start is not implemented by this sandbox backend")
+
+    async def sync_stop(self, sync_id: str | None = None) -> bool:
+        raise NotImplementedError("sync_stop is not implemented by this sandbox backend")
+
+    async def sync_now(
+        self,
+        sync_id: str | None = None,
+        *,
+        direction: FileSyncDirection | None = None,
+    ) -> FileSyncStatus:
+        raise NotImplementedError("sync_now is not implemented by this sandbox backend")
+
+    async def sync_status(self) -> FileSyncStatus:
+        return FileSyncStatus(
+            session_id=getattr(self, "session_id", ""),
+            backend_id=getattr(self, "backend_id", ""),
+            state="idle",
+        )
+
 
 class SandboxBackend:
     """Global descriptor and factory for creating :class:`SandboxSession` instances."""
@@ -275,6 +351,7 @@ class SandboxBackend:
     supports_native_checkpoint: bool = False
     supports_suspend_resume: bool = False
     supports_port_forward: bool = False
+    supports_file_sync: bool = False
     supports_grep: bool = True
     supports_glob: bool = True
     supports_apply_patch: bool = True
@@ -303,6 +380,7 @@ class SandboxBackend:
             supports_native_checkpoint=self.supports_native_checkpoint,
             supports_suspend_resume=self.supports_suspend_resume,
             supports_port_forward=self.supports_port_forward,
+            supports_file_sync=self.supports_file_sync,
             supports_grep=self.supports_grep,
             supports_glob=self.supports_glob,
             supports_apply_patch=self.supports_apply_patch,
@@ -318,6 +396,13 @@ __all__ = [
     "PortForwardState",
     "PortForwardRequest",
     "PortForwardInfo",
+    "FileSyncDirection",
+    "FileSyncState",
+    "FileSyncConflictPolicy",
+    "FileSyncEngine",
+    "FileSyncRequest",
+    "FileSyncChange",
+    "FileSyncStatus",
     "SandboxCapabilities",
     "SessionCreateRequest",
     "SandboxSessionInfo",

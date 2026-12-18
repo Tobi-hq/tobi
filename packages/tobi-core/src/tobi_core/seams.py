@@ -12,6 +12,8 @@ from .types import (
     CloudCostRates,
     CompactionPlan,
     ContextSegment,
+    FileSyncDirection,
+    FileSyncStatus,
     ProviderProtocol,
     SandboxBackendInfo,
     SandboxFsMode,
@@ -200,6 +202,35 @@ class SandboxSession(Protocol):
     async def checkpoint_create(self, turn_id: str) -> str: ...
 
     async def checkpoint_restore(self, checkpoint_id: str) -> bool: ...
+
+
+@runtime_checkable
+class SandboxFileSyncSession(Protocol):
+    """Optional real-time workspace synchronization extension for ``SandboxSession``."""
+
+    async def sync_start(
+        self,
+        *,
+        local_path: str | None = None,
+        remote_path: str = ".",
+        direction: FileSyncDirection = "bidirectional",
+        watch: bool = True,
+        ignore: list[str] | None = None,
+        delete: bool = False,
+        interval_ms: int = 1000,
+        conflict: str = "newer",
+    ) -> FileSyncStatus | dict[str, Any]: ...
+
+    async def sync_stop(self, sync_id: str | None = None) -> bool: ...
+
+    async def sync_now(
+        self,
+        sync_id: str | None = None,
+        *,
+        direction: FileSyncDirection | None = None,
+    ) -> FileSyncStatus | dict[str, Any]: ...
+
+    async def sync_status(self) -> FileSyncStatus | dict[str, Any]: ...
 
 
 @runtime_checkable
