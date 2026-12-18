@@ -337,8 +337,8 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 idleThreadIds={recentThreads
                   .filter(
                     (rt) =>
-                      !archivedThreadIds.includes(rt.thread_id) &&
-                      !runningAgentThreads.some((r) => r.thread_id === rt.thread_id),
+                      !(archivedThreadIds ?? []).includes(rt.thread_id) &&
+                      !runningAgentThreads.some((r) => r.threadId === rt.thread_id),
                   )
                   .map((rt) => rt.thread_id)}
                 workspaceRoot={resolvedWorkspaceRoot || activeWorkspaceRoot || null}
