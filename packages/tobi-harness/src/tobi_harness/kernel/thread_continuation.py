@@ -947,6 +947,17 @@ class KernelThreadContinuationMixin:
                         "sandbox_policy": parent.sandbox_policy,
                     },
                 )
+                # Preserve original thread timestamps so reloading does not scramble sidebar
+                # ordering or turn every reloaded conversation's relative time into "now".
+                parent_row = self.store.get_thread(parent_id)
+                if parent_row:
+                    ts_updates: dict[str, Any] = {}
+                    if parent_row.get("created_at") is not None:
+                        ts_updates["created_at"] = parent_row["created_at"]
+                    if parent_row.get("updated_at") is not None:
+                        ts_updates["updated_at"] = parent_row["updated_at"]
+                    if ts_updates:
+                        self.store.update_thread(new_id, **ts_updates)
                 self._emit_global(
                     "thread.created",
                     {

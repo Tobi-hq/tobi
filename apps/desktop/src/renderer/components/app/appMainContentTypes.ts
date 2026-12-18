@@ -42,6 +42,7 @@ export interface AppMainContentProps {
   streamStore: StreamStore;
   shell: StreamShellState;
   recentThreads: ThreadSummary[];
+  visibleThreads?: ThreadSummary[];
   visibleWorkspaces: string[];
   resolvedWorkspaceRoot: string;
   activeWorkspaceRoot: string;

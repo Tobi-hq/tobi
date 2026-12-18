@@ -39,6 +39,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     streamStore,
     shell,
     recentThreads,
+    visibleThreads,
     visibleWorkspaces,
     resolvedWorkspaceRoot,
     activeWorkspaceRoot,
@@ -335,7 +336,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
               <LazyPluginsView
                 client={client}
                 threadId={thread?.thread_id}
-                idleThreadIds={recentThreads
+                idleThreadIds={(visibleThreads ?? recentThreads)
                   .filter(
                     (rt) =>
                       !(archivedThreadIds ?? []).includes(rt.thread_id) &&

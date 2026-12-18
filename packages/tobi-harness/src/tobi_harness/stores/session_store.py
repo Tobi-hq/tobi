@@ -335,7 +335,7 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
             fields["goal_mode"] = int(bool(fields["goal_mode"]))
         if "llm_auto_approve" in fields:
             fields["llm_auto_approve"] = int(bool(fields["llm_auto_approve"]))
-        fields["updated_at"] = time.time()
+        fields.setdefault("updated_at", time.time())
         cols = ", ".join(f"{k}=?" for k in fields)
         vals = list(fields.values()) + [thread_id]
         with self._lock:

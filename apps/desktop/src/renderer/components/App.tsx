@@ -326,6 +326,7 @@ export function App() {
         streamStore={s.streamStore}
         shell={s.shell}
         recentThreads={s.recentThreads}
+        visibleThreads={derived.visibleThreads}
         visibleWorkspaces={derived.visibleWorkspaces}
         resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
         activeWorkspaceRoot={s.activeWorkspaceRoot}
