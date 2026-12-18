@@ -558,6 +558,7 @@ class AgentLoop:
                 )
                 st.engine.append_turn({"messages": turn_messages}, meta)
                 plan = await asyncio.to_thread(st.engine.on_turn, meta)
+                compacted = bool(plan is not None and plan.action != "HOLD" and plan.segments)
                 self._emit_fold_if_needed(st, turn_id, plan)
                 self._emit_telemetry(
                     st,
@@ -566,7 +567,10 @@ class AgentLoop:
                     output_tps=output_tps,
                     generation_ms=generation_ms,
                     ttft_ms=ttft_ms,
+                    use_engine_active=compacted,
                 )
+                if compacted:
+                    st.last_usage = TokenUsage()
                 last_prompt_tokens = resp.prompt_tokens
                 step_cursor += 1
                 st.turn_index = max(st.turn_index, step_cursor - 1)
@@ -644,6 +648,7 @@ class AgentLoop:
             step_cursor += len(outcome.tool_metas)
             st.turn_index = max(st.turn_index, step_cursor - (1 if loop_idx == 0 else 0))
             plan = await asyncio.to_thread(st.engine.on_turn, outcome.tool_metas[-1])
+            compacted = bool(plan is not None and plan.action != "HOLD" and plan.segments)
             self._emit_fold_if_needed(st, turn_id, plan)
             self._emit_telemetry(
                 st,
@@ -652,7 +657,10 @@ class AgentLoop:
                 output_tps=output_tps,
                 generation_ms=generation_ms,
                 ttft_ms=ttft_ms,
+                use_engine_active=compacted,
             )
+            if compacted:
+                st.last_usage = TokenUsage()
             last_prompt_tokens = resp.prompt_tokens
 
             if outcome.repeat_breaker_tripped:
@@ -730,6 +738,7 @@ class AgentLoop:
         output_tps: float | None = None,
         generation_ms: int | None = None,
         ttft_ms: int | None = None,
+        use_engine_active: bool = False,
     ) -> None:
         usage = TokenUsage(
             prompt_tokens=resp.prompt_tokens,
@@ -745,6 +754,7 @@ class AgentLoop:
             output_tps=output_tps,
             generation_ms=generation_ms,
             ttft_ms=ttft_ms,
+            use_engine_active=use_engine_active,
         )
         self.kernel._emit(
             st.thread_id,

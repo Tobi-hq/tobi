@@ -1018,6 +1018,21 @@ class KernelThreadsMixin:
                 "settings": emitted_settings,
             },
         )
+        if rebind_provider or "profile" in params or isinstance(params.get("compaction"), dict):
+            from tobi_core.types import TokenUsage
+
+            tel = self._build_telemetry(st, TokenUsage())
+            self._emit(
+                st.thread_id,
+                "item.completed",
+                {
+                    "turn_id": st.active_turn_id,
+                    "item_id": _uid("itm_tel"),
+                    "kind": "telemetry",
+                    "status": "completed",
+                    "telemetry": tel,
+                },
+            )
         return {
             "thread_id": st.thread_id,
             "provider": st.provider,

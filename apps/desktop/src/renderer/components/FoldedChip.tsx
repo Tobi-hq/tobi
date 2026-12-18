@@ -146,16 +146,23 @@ export const FoldedChip = memo(function FoldedChip({ item, client, threadId, onP
         )}
       </div>
 
-      {seg.summary && (
-        <div className="border-t border-hairline px-gutter-sm py-gutter-xs font-body text-body-sm text-on-surface-variant">
-          <span className="font-label text-label-sm text-on-surface">Summary · </span>
-          {seg.summary}
-        </div>
-      )}
-
       <Expandable open={open}>
         {(open || everOpened) && (
           <div className="border-t border-hairline bg-surface-container-lowest px-gutter-sm py-gutter-xs flex flex-col gap-gutter-xs">
+            {seg.summary && (
+              <ScrollArea
+                axis="y"
+                variant="compact"
+                noEndClearance
+                className="rounded-sm border border-hairline bg-surface-container-low"
+                viewportClassName="max-h-64 p-gutter-xs"
+              >
+                <div className="whitespace-pre-wrap break-words font-body text-body-sm text-on-surface-variant">
+                  <span className="font-label text-label-sm text-on-surface">Summary · </span>
+                  {seg.summary}
+                </div>
+              </ScrollArea>
+            )}
             <DelayedSkeleton loading={loading} rows={3} variant="code" />
             {error && (
               <span className="font-body text-body-sm text-error">archive.get failed: {error}</span>

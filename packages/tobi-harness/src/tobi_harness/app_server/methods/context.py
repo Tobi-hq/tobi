@@ -445,9 +445,12 @@ class ContextMethodsMixin:
             force=True,
             instructions=str(instructions).strip() if instructions else None,
         )
+        compacted = False
         if plan.action != "HOLD" and plan.segments:
             await asyncio.to_thread(st.engine.commit_fold, plan)
-        tel = self._build_telemetry(st, TokenUsage())
+            st.last_usage = TokenUsage()
+            compacted = True
+        tel = self._build_telemetry(st, TokenUsage(), use_engine_active=compacted)
         after_tokens = int(tel.get("est_active_tokens") or 0)
         saved_tokens = max(0, before_tokens - after_tokens)
         for sid in plan.segments:

@@ -356,6 +356,25 @@ class CompactContextEngine:
             if not eligible:
                 return CompactionPlan(action="HOLD", reason="no_eligible_segments")
 
+            if not force:
+                # Hysteresis guard: avoid firing an LLM summary on every single
+                # step (which destroys KV cache) when only a tiny segment is
+                # eligible to fold.
+                eligible_tokens = sum(max(1, s.raw_tokens) for s in eligible)
+                hysteresis_gap = max(
+                    0.0,
+                    self.config.compact_trigger_ratio - self.config.compact_target_low_ratio,
+                )
+                min_reclaim = int(self.config.context_budget * hysteresis_gap)
+                urgent_floor = int(self.config.context_budget * 0.05)
+                reclaim_floor = (
+                    urgent_floor
+                    if active_tokens >= self.config.context_budget * 0.92
+                    else min_reclaim
+                )
+                if reclaim_floor > 0 and eligible_tokens < reclaim_floor:
+                    return CompactionPlan(action="HOLD", reason="below_min_reclaim")
+
             return CompactionPlan(
                 action="COMPACT",
                 segments=[s.id for s in eligible],
@@ -480,6 +499,27 @@ class CompactContextEngine:
                         total += 1000
                     else:
                         total += len(str(x.get("text", ""))) // 4
+            tool_calls = m.get("tool_calls")
+            if isinstance(tool_calls, list):
+                for tc in tool_calls:
+                    if isinstance(tc, dict):
+                        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                        total += (
+                            len(str(fn.get("name") or tc.get("name") or ""))
+                            + len(str(fn.get("arguments") or ""))
+                        ) // 4
+            reasoning = m.get("reasoning_content")
+            if isinstance(reasoning, str) and reasoning:
+                total += len(reasoning) // 4
+            blocks = m.get("content_blocks")
+            if isinstance(blocks, list) and not isinstance(c, list):
+                for blk in blocks:
+                    if isinstance(blk, dict):
+                        btype = blk.get("type")
+                        if btype in ("thinking", "text"):
+                            total += len(str(blk.get("thinking") or blk.get("text") or "")) // 4
+                        elif btype == "tool_use":
+                            total += len(str(blk.get("input") or "")) // 4
         return total
 
 
@@ -537,11 +577,13 @@ def _make_segment(idx: int, turns: list[TurnMeta]) -> ContextSegment:
     for t in turns:
         files.extend(t.file_paths)
     uniq_files = list(dict.fromkeys(files))
-    if len(uniq_files) > 3:
-        short_names = [f.replace("\\", "/").rsplit("/", 1)[-1] or f for f in uniq_files[:3]]
-        goal = f"work on {', '.join(short_names)} (+{len(uniq_files) - 3} more)"
-    elif uniq_files:
-        goal = f"work on {', '.join(uniq_files)}"
+    uniq_short = list(
+        dict.fromkeys(f.replace("\\", "/").rsplit("/", 1)[-1] or f for f in uniq_files)
+    )
+    if len(uniq_short) > 3:
+        goal = f"work on {', '.join(uniq_short[:3])} (+{len(uniq_short) - 3} more)"
+    elif uniq_short:
+        goal = f"work on {', '.join(uniq_short)}"
     else:
         goal = f"steps {start}-{end}"
     return ContextSegment(

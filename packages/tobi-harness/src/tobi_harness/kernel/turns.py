@@ -364,7 +364,15 @@ class KernelTurnsMixin:
             st.sandbox_session is not None
             and getattr(st.sandbox_session, "fs_mode", "host_shared") == "proxied"
         ):
-            checkpoint = await st.sandbox_session.checkpoint_create(turn_id)
+            try:
+                checkpoint = await st.sandbox_session.checkpoint_create(turn_id)
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning(
+                    "Best-effort proxied sandbox checkpoint_create failed for %s: %s",
+                    st.thread_id,
+                    exc,
+                )
+                checkpoint = ""
         else:
             checkpoint = await asyncio.to_thread(self._capture_checkpoint, st, turn_id)
         if self._is_thread_cancelling(st.thread_id):
@@ -2093,6 +2101,7 @@ class KernelTurnsMixin:
         output_tps: float | None = None,
         generation_ms: int | None = None,
         ttft_ms: int | None = None,
+        use_engine_active: bool = False,
     ) -> dict[str, Any]:
         cost_model = st.cost_model
         now = time.time()
@@ -2144,7 +2153,11 @@ class KernelTurnsMixin:
         rates = cost_model.rates()
         prompt = usage.prompt_tokens or 1
         kv = usage.cached_tokens / prompt if usage.prompt_tokens else 0.0
-        est_active = usage.prompt_tokens or st.engine._active_tokens()
+        est_active = (
+            st.engine._active_tokens()
+            if use_engine_active
+            else (usage.prompt_tokens or st.engine._active_tokens())
+        )
         cliff = cost_model.long_context_cliff(est_active)
         is_estimated = cost_model.pricing_source == "estimated_ratio"
         cost_dict = {
