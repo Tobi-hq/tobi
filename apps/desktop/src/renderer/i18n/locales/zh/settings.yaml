@@ -253,3 +253,25 @@ settings.networkCard.redactPatterns: 额外正则脱敏规则
 settings.networkCard.redactPatternsHint: 导出会话 Trace 时额外抹除的正则表达式模式。
 settings.networkCard.sensitiveEnvVars: 额外敏感环境变量
 settings.networkCard.sensitiveEnvVarsHint: 导出 Trace 时需要遮蔽值的环境变量名。
+
+settings.memory.title: 记忆管理
+settings.memory.subtitle: 查看、编辑或删除持久化 Markdown 记忆文件。修改仅写入磁盘，在新会话或 /reload --apply 后生效。
+settings.memory.scopeAll: 全部
+settings.memory.scopeProject: 当前项目
+settings.memory.scopeGlobal: 全局
+settings.memory.newFile: 新建记忆
+settings.memory.refresh: 刷新
+settings.memory.emptyTitle: 暂无记忆文件
+settings.memory.emptyDesc: 创建 MEMORY.md 或专题笔记，即可在多次会话间保留项目认知。
+settings.memory.fileNamePlaceholder: topic-notes.md
+settings.memory.contentPlaceholder: 编写精简的 Markdown 笔记（切勿存放 API 密钥或令牌）…
+settings.memory.save: 保存
+settings.memory.saving: 保存中…
+settings.memory.cancel: 取消
+settings.memory.edit: 编辑
+settings.memory.delete: 删除
+settings.memory.confirmDeleteTitle: 确认删除记忆文件？
+settings.memory.confirmDeleteDesc: 将从磁盘永久删除 {name}（{scope}），是否继续？
+settings.memory.savedToast: 已保存 {name}（新会话或 /reload --apply 后生效）
+settings.memory.deletedToast: 已删除 {name}
+settings.memory.meta: '{lines} 行 · {size}'

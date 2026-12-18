@@ -32,6 +32,8 @@ export const IpcChannels = {
   WINDOW_IS_MAXIMIZED: 'tobi:window:is-maximized',
   /** main -> renderer: maximized state changed. Payload: boolean. */
   WINDOW_MAXIMIZED_CHANGED: 'tobi:window:maximized-changed',
+  /** main -> renderer: OS hardware back/forward navigation (mouse side buttons / macOS swipe). */
+  WINDOW_NAVIGATE: 'tobi:window:navigate',
   /** renderer -> main: open an http(s) URL in the user's browser. */
   OPEN_EXTERNAL: 'tobi:window:open-external',
   /** renderer -> main: trigger a native OS notification when unfocused/backgrounded. */

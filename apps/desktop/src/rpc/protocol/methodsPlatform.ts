@@ -321,6 +321,62 @@ export interface PlatformRpcMethodMap {
       default_config?: Record<string, unknown>;
     };
   };
+  'memory.list': {
+    params: { scope?: 'all' | 'project' | 'global'; workspace_root?: string; thread_id?: string };
+    result: {
+      workspace_root: string;
+      dirs: { project: string; global: string };
+      files: Array<{
+        scope: 'project' | 'global';
+        name: string;
+        path: string;
+        lines: number;
+        size_bytes: number;
+        updated_at: number;
+      }>;
+    };
+  };
+  'memory.read': {
+    params: { scope: 'project' | 'global'; name: string; workspace_root?: string; thread_id?: string };
+    result: {
+      scope: 'project' | 'global';
+      name: string;
+      path: string;
+      content: string;
+      lines: number;
+      size_bytes: number;
+      exists: boolean;
+    };
+  };
+  'memory.write': {
+    params: {
+      scope: 'project' | 'global';
+      name: string;
+      content: string;
+      workspace_root?: string;
+      thread_id?: string;
+    };
+    result: {
+      ok: boolean;
+      scope: 'project' | 'global';
+      name: string;
+      path: string;
+      lines: number;
+      size_bytes: number;
+      requires_new_thread: boolean;
+    };
+  };
+  'memory.delete': {
+    params: { scope: 'project' | 'global'; name: string; workspace_root?: string; thread_id?: string };
+    result: {
+      ok: boolean;
+      deleted: boolean;
+      scope: 'project' | 'global';
+      name: string;
+      path: string;
+      requires_new_thread: boolean;
+    };
+  };
   'sandbox.session.status': {
     params: { thread_id: string };
     result: SandboxSessionStatus;

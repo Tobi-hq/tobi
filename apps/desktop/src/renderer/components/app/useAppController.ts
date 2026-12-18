@@ -38,6 +38,8 @@ export function useAppController() {
   const [cliPathStatus, setCliPathStatus] = useState<CliPathStatus | null>(null);
   const visibleThreadIdsRef = useRef<Set<string>>(new Set());
   const secondaryThreadIdRef = useRef<string | null>(null);
+  const skipViewHistoryPushRef = useRef(false);
+  const pluginRailViewsRef = useRef<ReturnType<typeof resolveSlotEntries>>([]);
 
   useEffect(() => {
     let active = true;
@@ -126,6 +128,30 @@ export function useAppController() {
     () => resolveSlotEntries(s.slotEntries, 'workbench.left_rail', 'list'),
     [s.slotEntries],
   );
+  pluginRailViewsRef.current = pluginRailViews;
+
+  useEffect(() => {
+    if (skipViewHistoryPushRef.current) {
+      skipViewHistoryPushRef.current = false;
+      return;
+    }
+    let token: string | null = null;
+    if (s.view === 'automations') token = 'view:automations';
+    else if (s.view === 'plugins') token = 'view:plugins';
+    else if (s.view === 'settings') token = 'view:settings';
+    else if (s.view === 'plugin_view' && s.activePluginView) {
+      token = `plugin:${s.activePluginView.plugin_id}:${s.activePluginView.view_id}`;
+    } else {
+      return;
+    }
+    s.setNavHistory((prev) => {
+      if (prev.items[prev.index] === token) return prev;
+      const next = prev.items.slice(0, prev.index + 1);
+      next.push(token);
+      if (next.length > 50) next.shift();
+      return { items: next, index: next.length - 1 };
+    });
+  }, [s.view, s.activePluginView, s.setNavHistory]);
 
   const statusText = s.connecting
     ? 'connecting…'
@@ -185,6 +211,41 @@ export function useAppController() {
     refreshRecentThreads: bootstrap.refreshRecentThreads,
     refreshProjects: bootstrap.refreshProjects,
     isThreadOpenInSplit: (tid) => secondaryThreadIdRef.current === tid,
+    onNavigateViewTarget: (target) => {
+      if (target === 'view:automations') {
+        skipViewHistoryPushRef.current = true;
+        s.setView('automations');
+        return true;
+      }
+      if (target === 'view:plugins') {
+        skipViewHistoryPushRef.current = true;
+        s.setView('plugins');
+        return true;
+      }
+      if (target === 'view:settings') {
+        skipViewHistoryPushRef.current = true;
+        s.setView('settings');
+        return true;
+      }
+      if (target.startsWith('plugin:')) {
+        const rest = target.slice('plugin:'.length);
+        const sep = rest.indexOf(':');
+        if (sep > 0) {
+          const pluginId = rest.slice(0, sep);
+          const viewId = rest.slice(sep + 1);
+          const match = pluginRailViewsRef.current.find(
+            (v) => v.plugin_id === pluginId && v.view_id === viewId,
+          );
+          if (match) {
+            skipViewHistoryPushRef.current = true;
+            s.setActivePluginView(match);
+            s.setView('plugin_view');
+            return true;
+          }
+        }
+      }
+      return false;
+    },
   });
 
   const split = useSplitPanes({

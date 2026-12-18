@@ -82,6 +82,7 @@ export interface UseAppWorkspaceParams {
   refreshRecentThreads: () => Promise<void>;
   refreshProjects: () => Promise<void>;
   isThreadOpenInSplit?: (tid: string) => boolean;
+  onNavigateViewTarget?: (target: string) => boolean;
 }
 
 /** Manage thread opening/creation, history navigation, and workspace actions. */
@@ -136,6 +137,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
     refreshRecentThreads,
     refreshProjects,
     isThreadOpenInSplit,
+    onNavigateViewTarget,
   } = params;
 
   const { toast, notify } = useFeedback();
@@ -429,23 +431,35 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
     ],
   );
 
+  const navigateToHistoryTarget = useCallback(
+    (target: string | null) => {
+      if (target === null) {
+        goNewConversation(false);
+        return;
+      }
+      if (onNavigateViewTarget && onNavigateViewTarget(target)) {
+        return;
+      }
+      void resumeThread(target, false);
+    },
+    [goNewConversation, onNavigateViewTarget, resumeThread],
+  );
+
   const goBack = useCallback(() => {
     if (navHistory.index <= 0) return;
     const nextIdx = navHistory.index - 1;
     const target = navHistory.items[nextIdx];
     setNavHistory((prev) => ({ ...prev, index: nextIdx }));
-    if (target === null) goNewConversation(false);
-    else void resumeThread(target, false);
-  }, [goNewConversation, navHistory, resumeThread, setNavHistory]);
+    navigateToHistoryTarget(target);
+  }, [navHistory, navigateToHistoryTarget, setNavHistory]);
 
   const goForward = useCallback(() => {
     if (navHistory.index >= navHistory.items.length - 1) return;
     const nextIdx = navHistory.index + 1;
     const target = navHistory.items[nextIdx];
     setNavHistory((prev) => ({ ...prev, index: nextIdx }));
-    if (target === null) goNewConversation(false);
-    else void resumeThread(target, false);
-  }, [goNewConversation, navHistory, resumeThread, setNavHistory]);
+    navigateToHistoryTarget(target);
+  }, [navHistory, navigateToHistoryTarget, setNavHistory]);
 
   const projectActions = useWorkspaceProjects({
     client,

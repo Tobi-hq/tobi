@@ -176,7 +176,13 @@ export function SandboxBackendMenu({
       >
         <Icon name="deployed_code" size={16} className="text-on-surface-variant" />
         <span className="font-label text-label-md">
-          {activeBackend ? (activeBackend.name ?? activeBackend.backend_id) : t('newConv.sandboxDefault')}
+          {activeBackend
+            ? activeBackend.backend_id === 'local-os'
+              ? t('newConv.sandboxBackendLocalOs')
+              : activeBackend.backend_id === 'docker'
+                ? t('newConv.sandboxBackendDocker')
+                : (activeBackend.name ?? activeBackend.backend_id)
+            : t('newConv.sandboxDefault')}
         </span>
         <Icon name="keyboard_arrow_down" size={14} className="text-on-surface-variant/70" />
       </button>
@@ -210,6 +216,26 @@ export function SandboxBackendMenu({
           {sandboxBackends.map((b) => {
             const selected = b.backend_id === sandboxBackend;
             const supportsPolicy = b.supported_policies.includes(activePolicy);
+            const displayName =
+              b.backend_id === 'local-os'
+                ? t('newConv.sandboxBackendLocalOs')
+                : b.backend_id === 'docker'
+                  ? t('newConv.sandboxBackendDocker')
+                  : (b.name ?? b.backend_id);
+            const displayKind =
+              b.kind === 'local_os'
+                ? t('newConv.sandboxKindLocalOs')
+                : b.kind === 'local_container'
+                  ? t('newConv.sandboxKindLocalContainer')
+                  : b.kind === 'remote_cloud'
+                    ? t('newConv.sandboxKindRemoteCloud')
+                    : b.kind;
+            const displayFsMode =
+              b.fs_mode === 'host_shared'
+                ? t('newConv.sandboxFsHostShared')
+                : b.fs_mode === 'proxied'
+                  ? t('newConv.sandboxFsProxied')
+                  : b.fs_mode;
             return (
               <button
                 key={b.backend_id}
@@ -229,16 +255,16 @@ export function SandboxBackendMenu({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="font-label text-label-md text-on-surface">
-                      {b.name ?? b.backend_id}
+                      {displayName}
                     </span>
-                    <Tag>{b.kind}</Tag>
+                    <Tag>{displayKind}</Tag>
                     {!b.configured && <Tag tone="del">{t('newConv.sandboxUnconfigured')}</Tag>}
                     {b.configured && !supportsPolicy && (
                       <Tag tone="del">{t('newConv.sandboxNoPolicy', { policy: activePolicy })}</Tag>
                     )}
                   </div>
-                  <div className="font-code text-code-sm text-on-surface-variant truncate">
-                    {b.fs_mode}
+                  <div className="font-body text-body-xs text-on-surface-variant truncate">
+                    {displayFsMode}
                     {b.supports_suspend_resume ? ` · ${t('newConv.sandboxSuspendResume')}` : ''}
                     {b.supports_native_checkpoint ? ` · ${t('newConv.sandboxNativeSnapshot')}` : ''}
                   </div>

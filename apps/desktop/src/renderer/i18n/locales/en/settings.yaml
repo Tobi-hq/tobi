@@ -253,3 +253,25 @@ settings.networkCard.redactPatterns: Extra regex redact patterns
 settings.networkCard.redactPatternsHint: Regular expressions scrubbed from exported session traces.
 settings.networkCard.sensitiveEnvVars: Extra sensitive env var names
 settings.networkCard.sensitiveEnvVarsHint: Environment variables whose values are masked in exported traces.
+
+settings.memory.title: Agent Memory
+settings.memory.subtitle: Inspect, edit, or delete persistent Markdown memory files. Changes write to disk only and apply to new threads or /reload --apply.
+settings.memory.scopeAll: All
+settings.memory.scopeProject: Project
+settings.memory.scopeGlobal: Global
+settings.memory.newFile: New memory
+settings.memory.refresh: Refresh
+settings.memory.emptyTitle: No memory files yet
+settings.memory.emptyDesc: Create MEMORY.md or topic notes to persist facts across conversations.
+settings.memory.fileNamePlaceholder: topic-notes.md
+settings.memory.contentPlaceholder: Write concise Markdown notes (never store API keys or secrets)...
+settings.memory.save: Save
+settings.memory.saving: Saving…
+settings.memory.cancel: Cancel
+settings.memory.edit: Edit
+settings.memory.delete: Delete
+settings.memory.confirmDeleteTitle: Delete memory file?
+settings.memory.confirmDeleteDesc: Permanently delete {name} ({scope}) from disk?
+settings.memory.savedToast: Saved {name} (applies to new threads or /reload --apply)
+settings.memory.deletedToast: Deleted {name}
+settings.memory.meta: '{lines} lines · {size}'

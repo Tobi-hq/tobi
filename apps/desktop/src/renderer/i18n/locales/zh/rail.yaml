@@ -127,3 +127,11 @@ newConv.sandboxSuspendResume: 支持休眠/恢复
 newConv.sandboxNativeSnapshot: 原生快照
 newConv.tiboResetButton: RESET
 newConv.tiboClickHint: "额度已重置？前往 ChatGPT 订阅插件"
+
+newConv.sandboxBackendLocalOs: 本地系统沙箱
+newConv.sandboxBackendDocker: Docker 容器沙箱
+newConv.sandboxKindLocalOs: 本地系统
+newConv.sandboxKindLocalContainer: 本地容器
+newConv.sandboxKindRemoteCloud: 云端沙箱
+newConv.sandboxFsHostShared: 共享宿主机工作区
+newConv.sandboxFsProxied: 远端代理工作区

@@ -101,6 +101,16 @@ const bridge: TobiBridge = {
     };
   },
 
+  onWindowNavigate(listener: (direction: 'back' | 'forward') => void): () => void {
+    const handler = (_evt: unknown, direction: 'back' | 'forward') => {
+      if (direction === 'back' || direction === 'forward') listener(direction);
+    };
+    ipcRenderer.on(IpcChannels.WINDOW_NAVIGATE, handler);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.WINDOW_NAVIGATE, handler);
+    };
+  },
+
   openExternal(url: string): Promise<void> {
     return ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL, url);
   },

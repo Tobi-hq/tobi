@@ -61,6 +61,36 @@ export function useAppKeybindings({
   onSplitDown,
 }: UseAppKeybindingsParams): void {
   useEffect(() => {
+    let lastNavAt = 0;
+    const triggerNav = (direction: 'back' | 'forward') => {
+      const now = Date.now();
+      if (now - lastNavAt < 80) return;
+      lastNavAt = now;
+      if (direction === 'back') goBack();
+      else goForward();
+    };
+    const unsub = window.tobi?.onWindowNavigate?.((direction) => {
+      triggerNav(direction);
+    });
+    const onMouseBtn = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        triggerNav('back');
+      } else if (e.button === 4) {
+        e.preventDefault();
+        triggerNav('forward');
+      }
+    };
+    window.addEventListener('mouseup', onMouseBtn, true);
+    window.addEventListener('auxclick', onMouseBtn, true);
+    return () => {
+      unsub?.();
+      window.removeEventListener('mouseup', onMouseBtn, true);
+      window.removeEventListener('auxclick', onMouseBtn, true);
+    };
+  }, [goBack, goForward]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.body.dataset.recordingKeybinding === '1') return;
 

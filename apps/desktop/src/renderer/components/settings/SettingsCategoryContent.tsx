@@ -20,6 +20,7 @@ import { ArchivedThreadsSection } from './ArchivedThreadsSection';
 import { AutomationsSettingsSection } from './AutomationsSettingsSection';
 import { CliPathCard } from './CliPathCard';
 import { CreditsSection } from './CreditsSection';
+import { MemoryManagerCard } from './MemoryManagerCard';
 import { NetworkResilienceCard } from './NetworkResilienceCard';
 import { PermissionsSandboxCard } from './PermissionsSandboxCard';
 import { AdvancedSection, KeybindingsSection } from './SettingsAdvancedSections';
@@ -65,6 +66,7 @@ export interface SettingsCategoryContentProps {
   doctor: Record<string, unknown> | null;
   doctorBusy: boolean;
   archivedThreads: ThreadSummary[];
+  workspaceFolders?: string[];
   resolveSettingOptions: (def: SettingDef) => string[];
   onSetValue: (def: SettingDef, next: SettingValue) => void;
   onSelectThemeId: (themeId: string) => void;
@@ -111,6 +113,7 @@ export function SettingsCategoryContent({
   doctor,
   doctorBusy,
   archivedThreads,
+  workspaceFolders,
   resolveSettingOptions,
   onSetValue,
   onSelectThemeId,
@@ -241,7 +244,14 @@ export function SettingsCategoryContent({
       )}
 
       {category === 'context' && (
-        <AgentCompactionCard client={client} scope={scope} onNotice={onNotice} />
+        <>
+          <MemoryManagerCard
+            client={client}
+            workspaceFolders={workspaceFolders}
+            onNotice={onNotice}
+          />
+          <AgentCompactionCard client={client} scope={scope} onNotice={onNotice} />
+        </>
       )}
 
       {category === 'shell' && (

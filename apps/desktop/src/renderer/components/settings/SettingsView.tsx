@@ -274,6 +274,7 @@ export const SettingsView = memo(function SettingsView({
                   doctor={state.doctor}
                   doctorBusy={state.doctorBusy}
                   archivedThreads={archivedThreads}
+                  workspaceFolders={workspaceFolders}
                   resolveSettingOptions={state.resolveSettingOptions}
                   onSetValue={state.setValue}
                   onSelectThemeId={state.setSelectedThemeId}

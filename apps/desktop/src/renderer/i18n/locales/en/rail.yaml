@@ -127,3 +127,11 @@ newConv.sandboxSuspendResume: suspend/resume
 newConv.sandboxNativeSnapshot: native snapshot
 newConv.tiboResetButton: RESET
 newConv.tiboClickHint: "Quota reset? Open ChatGPT subscription plugin"
+
+newConv.sandboxBackendLocalOs: Local OS Sandbox
+newConv.sandboxBackendDocker: Docker Container Sandbox
+newConv.sandboxKindLocalOs: Local OS
+newConv.sandboxKindLocalContainer: Local Container
+newConv.sandboxKindRemoteCloud: Cloud Sandbox
+newConv.sandboxFsHostShared: Shared host workspace
+newConv.sandboxFsProxied: Remote proxied workspace

@@ -135,6 +135,20 @@ function createWindow(): void {
   mainWindow.on('maximize', () => pushMaximized(true));
   mainWindow.on('unmaximize', () => pushMaximized(false));
 
+  const pushNavigate = (direction: 'back' | 'forward') => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IpcChannels.WINDOW_NAVIGATE, direction);
+    }
+  };
+  mainWindow.on('app-command', (_evt, cmd) => {
+    if (cmd === 'browser-backward') pushNavigate('back');
+    else if (cmd === 'browser-forward') pushNavigate('forward');
+  });
+  mainWindow.on('swipe', (_evt, direction) => {
+    if (direction === 'left') pushNavigate('back');
+    else if (direction === 'right') pushNavigate('forward');
+  });
+
   mainWindow.webContents.on('preload-error', (_evt, preloadPath, error) => {
     process.stderr.write(`[tobi-main] preload failed: ${preloadPath}: ${error?.message ?? error}\n`);
   });

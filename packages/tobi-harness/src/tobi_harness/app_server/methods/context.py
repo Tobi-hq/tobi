@@ -560,6 +560,176 @@ class ContextMethodsMixin:
             result["output_path"] = resolved_out
         return result
 
+    # ------------------------------------------------------------------
+    # Persistent Agent Memory RPCs (memory.*) — disk-only, KV-safe
+    # ------------------------------------------------------------------
+    def _memory_workspace_root(self, params: dict[str, Any]) -> str:
+        ws = str(params.get("workspace_root") or "").strip()
+        if ws:
+            return ws
+        tid = str(params.get("thread_id") or "").strip()
+        if tid:
+            st = self.threads.get(tid)
+            if st is not None:
+                return st.workspace_root
+            row = self.store.get_thread(tid)
+            if row and row.get("workspace_root"):
+                return str(row["workspace_root"])
+        return self.default_workspace
+
+    async def _rpc_memory_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...runtime.memory_store import (
+            global_memory_dir,
+            list_memory_files,
+            resolve_project_memory_dir,
+        )
+
+        ws = self._memory_workspace_root(params)
+        scope = str(params.get("scope") or "all").strip().lower()
+        if scope not in ("all", "project", "global"):
+            raise invalid_params(
+                f"invalid scope: {scope!r} (expected 'all', 'project', or 'global')"
+            )
+        dirs = {
+            "project": resolve_project_memory_dir(ws),
+            "global": global_memory_dir(),
+        }
+        scopes = ("project", "global") if scope == "all" else (scope,)
+        files_out: list[dict[str, Any]] = []
+        for sc in scopes:
+            base = dirs[sc]
+            for f in list_memory_files(base):
+                try:
+                    stat = f.stat()
+                    raw = f.read_text(encoding="utf-8", errors="replace")
+                    line_cnt = len(raw.splitlines())
+                    size_b = len(raw.encode("utf-8", errors="replace"))
+                    mtime = float(stat.st_mtime)
+                except OSError:
+                    line_cnt, size_b, mtime = 0, 0, 0.0
+                files_out.append(
+                    {
+                        "scope": sc,
+                        "name": f.name,
+                        "path": str(f),
+                        "lines": line_cnt,
+                        "size_bytes": size_b,
+                        "updated_at": mtime,
+                    }
+                )
+        return {
+            "workspace_root": ws,
+            "dirs": {"project": str(dirs["project"]), "global": str(dirs["global"])},
+            "files": files_out,
+        }
+
+    async def _rpc_memory_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...runtime.memory_store import _resolve_memory_target, _resolve_scope_dir
+
+        ws = self._memory_workspace_root(params)
+        scope = str(params.get("scope") or "").strip().lower()
+        name = str(params.get("name") or "").strip()
+        if scope not in ("project", "global"):
+            raise invalid_params(f"invalid scope: {scope!r} (expected 'project' or 'global')")
+        if not name:
+            raise invalid_params("name is required")
+        try:
+            target = _resolve_memory_target(_resolve_scope_dir(ws, scope), name)
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        if not target.is_file():
+            return {
+                "scope": scope,
+                "name": target.name,
+                "path": str(target),
+                "content": "",
+                "lines": 0,
+                "size_bytes": 0,
+                "exists": False,
+            }
+        text = target.read_text(encoding="utf-8", errors="replace")
+        return {
+            "scope": scope,
+            "name": target.name,
+            "path": str(target),
+            "content": text,
+            "lines": len(text.splitlines()),
+            "size_bytes": len(text.encode("utf-8", errors="replace")),
+            "exists": True,
+        }
+
+    async def _rpc_memory_write(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...runtime.memory_store import (
+            MEMORY_FILE_MAX_BYTES,
+            _atomic_write_text,
+            _resolve_memory_target,
+            _resolve_scope_dir,
+            detect_memory_secret,
+        )
+
+        ws = self._memory_workspace_root(params)
+        scope = str(params.get("scope") or "").strip().lower()
+        name = str(params.get("name") or "").strip()
+        content = params.get("content")
+        if scope not in ("project", "global"):
+            raise invalid_params(f"invalid scope: {scope!r} (expected 'project' or 'global')")
+        if not name:
+            raise invalid_params("name is required")
+        if not isinstance(content, str):
+            raise invalid_params("content must be a string")
+        secret_hit = detect_memory_secret(content)
+        if secret_hit:
+            raise invalid_params(
+                f"Refused to save memory: detected {secret_hit}; never store credentials in memory"
+            )
+        final_text = content if (not content or content.endswith("\n")) else f"{content}\n"
+        total_bytes = len(final_text.encode("utf-8", errors="replace"))
+        if total_bytes > MEMORY_FILE_MAX_BYTES:
+            raise invalid_params(
+                f"memory file exceeds max size ({total_bytes} > {MEMORY_FILE_MAX_BYTES} B)"
+            )
+        try:
+            target = _resolve_memory_target(_resolve_scope_dir(ws, scope), name)
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        _atomic_write_text(target, final_text)
+        return {
+            "ok": True,
+            "scope": scope,
+            "name": target.name,
+            "path": str(target),
+            "lines": len(final_text.splitlines()),
+            "size_bytes": total_bytes,
+            "requires_new_thread": True,
+        }
+
+    async def _rpc_memory_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...runtime.memory_store import _resolve_memory_target, _resolve_scope_dir
+
+        ws = self._memory_workspace_root(params)
+        scope = str(params.get("scope") or "").strip().lower()
+        name = str(params.get("name") or "").strip()
+        if scope not in ("project", "global"):
+            raise invalid_params(f"invalid scope: {scope!r} (expected 'project' or 'global')")
+        if not name:
+            raise invalid_params("name is required")
+        try:
+            target = _resolve_memory_target(_resolve_scope_dir(ws, scope), name)
+        except ValueError as exc:
+            raise invalid_params(str(exc)) from exc
+        deleted = False
+        if target.exists() and target.is_file():
+            target.unlink()
+            deleted = True
+        return {
+            "ok": True,
+            "deleted": deleted,
+            "scope": scope,
+            "name": target.name,
+            "path": str(target),
+            "requires_new_thread": True,
+        }
+
 
 _BTW_ALLOWED_TOOLS = frozenset({"read_file", "grep", "glob", "archive", "read_conversation"})
 _BTW_BLOCKED_FRAGMENTS = (

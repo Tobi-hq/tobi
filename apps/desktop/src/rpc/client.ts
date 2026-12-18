@@ -66,6 +66,8 @@ export interface TobiBridge {
   restartServer?: () => Promise<TransportStatus>;
   /** Subscribe to main-process backend reload notifications. */
   onServerReloaded?: (listener: (evt: ServerReloadEvent) => void) => () => void;
+  /** Subscribe to OS hardware back/forward navigation (mouse side buttons / macOS swipe). */
+  onWindowNavigate?: (listener: (direction: 'back' | 'forward') => void) => () => void;
   /** Open a native OS folder picker and return the chosen path (or null if cancelled). */
   pickWorkspaceDir?: () => Promise<string | null>;
   /** Resolve the host filesystem path of a dropped `File` (via Electron `webUtils`). */
