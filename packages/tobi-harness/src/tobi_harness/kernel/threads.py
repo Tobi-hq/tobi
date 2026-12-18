@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import os
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,27 @@ from ..sandbox.session import LocalOsSandboxSession
 from ..tools.registry import ToolRegistry, ToolSpec
 from .approval_rules import normalize_approval_policy
 from .state import _MUTATING_SANDBOX_SWITCH, ThreadState, _iso_now, _uid
+
+_SANDBOX_POLICY_RANK: dict[str, int] = {
+    "read-only": 0,
+    "workspace-write": 1,
+    "danger-full-access": 2,
+}
+_APPROVAL_POLICY_RANK: dict[str, int] = {
+    "always-ask": 0,
+    "on-request": 1,
+    "never": 2,
+}
+
+
+def _is_sandbox_policy_tightened(old_policy: str, new_policy: str) -> bool:
+    return _SANDBOX_POLICY_RANK.get(new_policy, 1) < _SANDBOX_POLICY_RANK.get(old_policy, 1)
+
+
+def _is_approval_policy_tightened(old_policy: str, new_policy: str) -> bool:
+    old_norm = normalize_approval_policy(old_policy)
+    new_norm = normalize_approval_policy(new_policy)
+    return _APPROVAL_POLICY_RANK.get(new_norm, 1) < _APPROVAL_POLICY_RANK.get(old_norm, 1)
 
 
 def _load_workspace_config(workspace_root: str | None) -> dict[str, Any]:
@@ -578,7 +600,13 @@ class KernelThreadsMixin:
             )
         reg_sandbox = (
             sandbox_session
-            if getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
+            if (
+                sandbox_session is not None
+                and (
+                    sandbox_backend != "local-os"
+                    or getattr(sandbox_session, "fs_mode", "host_shared") == "proxied"
+                )
+            )
             else sandbox
         )
         registry = ToolRegistry(
@@ -830,16 +858,31 @@ class KernelThreadsMixin:
         if params.get("sandbox_policy") and params["sandbox_policy"] != st.sandbox_policy:
             if active:
                 raise RpcError(SANDBOX_SWITCH_FORBIDDEN, _MUTATING_SANDBOX_SWITCH)
-            self.sandbox_registry.validate_policy(st.sandbox_backend, params["sandbox_policy"])
-            st.sandbox_policy = params["sandbox_policy"]
-            st.sandbox.policy = params["sandbox_policy"]
+            old_sandbox_policy = st.sandbox_policy
+            new_sandbox_policy = params["sandbox_policy"]
+            self.sandbox_registry.validate_policy(st.sandbox_backend, new_sandbox_policy)
             if st.sandbox_session is not None:
-                st.sandbox_session.policy = params["sandbox_policy"]
-                if hasattr(st.sandbox_session, "_launcher"):
-                    st.sandbox_session._launcher.policy = params["sandbox_policy"]
+                set_policy_fn = getattr(st.sandbox_session, "set_policy", None)
+                if callable(set_policy_fn):
+                    res = set_policy_fn(new_sandbox_policy)
+                    if inspect.isawaitable(res):
+                        await res
+                else:
+                    st.sandbox_session.policy = new_sandbox_policy
+                    if hasattr(st.sandbox_session, "_launcher"):
+                        st.sandbox_session._launcher.policy = new_sandbox_policy
+                    if hasattr(st.sandbox_session, "_fs_helper"):
+                        st.sandbox_session._fs_helper.policy = new_sandbox_policy
+            st.sandbox_policy = new_sandbox_policy
+            st.sandbox.policy = new_sandbox_policy
+            if _is_sandbox_policy_tightened(old_sandbox_policy, new_sandbox_policy):
+                st.allow_thread_tools.clear()
             self.store.update_thread(st.thread_id, sandbox_policy=st.sandbox_policy)
         prev_identity = (st.provider, st.model, st.reasoning_effort)
         rebind_provider = False
+        provider_changed = False
+        model_changed = False
+        explicit_protocol = bool(params.get("provider_protocol"))
         if "provider" in params and params["provider"]:
             from ..providers import PROVIDER_PRESETS, load_config
 
@@ -848,31 +891,101 @@ class KernelThreadsMixin:
             provs = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
             entry = provs.get(prov_name) if isinstance(provs.get(prov_name), dict) else {}
             preset = PROVIDER_PRESETS.get(prov_name)
+            plugin_host = getattr(self, "plugin_host", None)
+            pmeta = plugin_host.get_provider_meta(prov_name) if plugin_host is not None else None
             st.provider = prov_name
             self.store.update_thread(st.thread_id, provider=st.provider)
-            if not params.get("provider_protocol"):
-                new_proto = entry.get("protocol") or (preset.protocol if preset else None)
+            if not explicit_protocol:
+                p_proto = None
+                if isinstance(pmeta, dict):
+                    p_proto = (
+                        pmeta.get("protocol_id")
+                        if pmeta.get("mode") == "custom_transport" and pmeta.get("protocol_id")
+                        else pmeta.get("protocol")
+                    )
+                new_proto = (
+                    entry.get("protocol") or p_proto or (preset.protocol if preset else None)
+                )
                 if new_proto:
-                    st.provider_protocol = new_proto
+                    st.provider_protocol = new_proto  # type: ignore[assignment]
                     self.store.update_thread(st.thread_id, provider_protocol=st.provider_protocol)
             if not params.get("model"):
-                new_model = entry.get("default_model") or (preset.default_model if preset else None)
+                new_model = (
+                    entry.get("default_model")
+                    or (pmeta.get("default_model") if isinstance(pmeta, dict) else None)
+                    or (preset.default_model if preset else None)
+                )
                 if new_model:
-                    st.model = new_model
+                    st.model = str(new_model)
                     st.cost_model.set_model(st.model)
                     self.store.update_thread(st.thread_id, model=st.model)
             if not params.get("billing_mode"):
-                new_billing = entry.get("billing_mode") or (preset.billing_mode if preset else None)
+                new_billing = (
+                    entry.get("billing_mode")
+                    or (pmeta.get("billing_mode") if isinstance(pmeta, dict) else None)
+                    or (preset.billing_mode if preset else None)
+                )
                 if new_billing:
-                    st.billing_mode = new_billing
+                    st.billing_mode = str(new_billing)  # type: ignore[assignment]
                     st.cost_model.billing_mode = st.billing_mode
+                    st.cost_model.set_model(st.model)
                     self.store.update_thread(st.thread_id, billing_mode=st.billing_mode)
+            if not params.get("profile"):
+                new_profile = (
+                    entry.get("profile")
+                    or (pmeta.get("profile") if isinstance(pmeta, dict) else None)
+                    or (preset.profile if preset else None)
+                )
+                if not new_profile:
+                    api_base_str = str(entry.get("api_base") or "")
+                    is_local_prov = (
+                        prov_name.lower() in ("local-vllm", "ollama", "vllm", "sglang", "lmstudio")
+                        or st.billing_mode == "self_hosted"
+                        or api_base_str.startswith(
+                            ("http://127.0.0.1", "http://localhost", "http://0.0.0.0")
+                        )
+                    )
+                    new_profile = (
+                        "local-vllm" if is_local_prov else (cfg.get("profile") or "frontier-cloud")
+                    )
+                if new_profile in ("frontier-cloud", "midtier-fast", "local-vllm"):
+                    st.profile_name = new_profile  # type: ignore[assignment]
+                    self.store.update_thread(st.thread_id, profile=st.profile_name)
+            provider_changed = True
             rebind_provider = True
         if "model" in params and params["model"]:
             st.model = params["model"]
             st.cost_model.set_model(st.model)
             self.store.update_thread(st.thread_id, model=st.model)
+            model_changed = True
             rebind_provider = True
+        if (model_changed or provider_changed) and not explicit_protocol:
+            from ..providers import resolve_thread_defaults
+
+            plugin_host = getattr(self, "plugin_host", None)
+            pmeta_cur = (
+                plugin_host.get_provider_meta(st.provider)
+                if (plugin_host is not None and st.provider)
+                else None
+            )
+            resolved_proto: Any = None
+            if isinstance(pmeta_cur, dict):
+                resolved_proto = (
+                    pmeta_cur.get("protocol_id")
+                    if pmeta_cur.get("mode") == "custom_transport" and pmeta_cur.get("protocol_id")
+                    else pmeta_cur.get("protocol")
+                )
+            if not resolved_proto:
+                resolved_defaults = resolve_thread_defaults(
+                    provider=st.provider,
+                    model=st.model,
+                    provider_protocol=None,
+                    workspace_root=st.workspace_root,
+                )
+                resolved_proto = resolved_defaults.get("provider_protocol")
+            if resolved_proto and resolved_proto != st.provider_protocol:
+                st.provider_protocol = resolved_proto
+                self.store.update_thread(st.thread_id, provider_protocol=st.provider_protocol)
         if "profile" in params and params["profile"]:
             prof_val = str(params["profile"]).strip()
             if prof_val not in ("frontier-cloud", "midtier-fast", "local-vllm"):
@@ -888,9 +1001,14 @@ class KernelThreadsMixin:
         if "billing_mode" in params and params["billing_mode"]:
             st.billing_mode = params["billing_mode"]
             st.cost_model.billing_mode = st.billing_mode
+            st.cost_model.set_model(st.model)
             self.store.update_thread(st.thread_id, billing_mode=st.billing_mode)
         if "approval_policy" in params and params["approval_policy"]:
-            st.approval_policy = normalize_approval_policy(params["approval_policy"])
+            old_approval_policy = st.approval_policy
+            new_approval_policy = normalize_approval_policy(params["approval_policy"])
+            st.approval_policy = new_approval_policy
+            if _is_approval_policy_tightened(old_approval_policy, new_approval_policy):
+                st.allow_thread_tools.clear()
             self.store.update_thread(st.thread_id, approval_policy=st.approval_policy)
         raw_effort = (
             params.get("reasoning_effort") if "reasoning_effort" in params else params.get("effort")

@@ -4,7 +4,7 @@
  * Renders a compact single-line summary chip ("Compacted: <goal> · N steps saved")
  * and lazy-loads archived raw steps via `archive.get` RPC only when expanded.
  */
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../rpc/client';
 import type { FoldedSegmentItem } from '../../rpc/protocol';
 import {
@@ -54,10 +54,33 @@ export const FoldedChip = memo(function FoldedChip({ item, client, threadId, onP
   const [optimisticPinned, setOptimisticPinned] = useState(seg.pinned);
   const pinAction = useOptimisticAction();
   const stepsSaved = seg.archived_steps.length;
+  const archivedStepsKey = seg.archived_steps.join(',');
+  const scopeKey = `${threadId}\0${seg.segment_id}\0${archivedStepsKey}`;
+  const prevScopeKeyRef = useRef(scopeKey);
+  const requestGenRef = useRef(0);
+  const loadingRef = useRef(false);
 
   useEffect(() => {
     setOptimisticPinned(seg.pinned);
   }, [seg.pinned]);
+
+  useEffect(() => {
+    return () => {
+      requestGenRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (prevScopeKeyRef.current === scopeKey) return;
+    prevScopeKeyRef.current = scopeKey;
+    requestGenRef.current += 1;
+    loadingRef.current = false;
+    setOpen(false);
+    setEverOpened(false);
+    setLoading(false);
+    setSteps(null);
+    setError(null);
+  }, [scopeKey]);
 
   function handlePinToggle() {
     if (!onPin) return;
@@ -76,7 +99,9 @@ export const FoldedChip = memo(function FoldedChip({ item, client, threadId, onP
     const willOpen = !open;
     setOpen(willOpen);
     if (willOpen) setEverOpened(true);
-    if (!willOpen || steps) return;
+    if (!willOpen || steps || loading || loadingRef.current) return;
+    const gen = ++requestGenRef.current;
+    loadingRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -84,11 +109,16 @@ export const FoldedChip = memo(function FoldedChip({ item, client, threadId, onP
         thread_id: threadId,
         step_ids: seg.archived_steps,
       });
+      if (requestGenRef.current !== gen) return;
       setSteps(res.steps);
     } catch (e) {
+      if (requestGenRef.current !== gen) return;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (requestGenRef.current === gen) {
+        loadingRef.current = false;
+        setLoading(false);
+      }
     }
   }
 

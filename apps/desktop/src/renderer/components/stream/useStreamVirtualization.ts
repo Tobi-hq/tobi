@@ -179,6 +179,7 @@ export function useStreamVirtualization({
   const nodeToIdRef = useRef<WeakMap<Element, string>>(new WeakMap());
   const activeScrollerRef = useRef<HTMLElement | null>(null);
   const prevThreadIdRef = useRef(threadId);
+  const lastJumpedHighlightRef = useRef<string | null>(null);
   const [measureVersion, setMeasureVersion] = useState(0);
   const [viewport, setViewport] = useState<ViewportSnapshot | null>(() => {
     const sc = scrollerRef?.current;
@@ -189,6 +190,7 @@ export function useStreamVirtualization({
   useEffect(() => {
     if (prevThreadIdRef.current === threadId) return;
     prevThreadIdRef.current = threadId;
+    lastJumpedHighlightRef.current = null;
     measuredHeightsRef.current.clear();
     const sc = scrollerRef?.current ?? activeScrollerRef.current;
     setViewport(sc ? readViewport(sc) : null);
@@ -353,13 +355,19 @@ export function useStreamVirtualization({
   }, []);
 
   useLayoutEffect(() => {
+    if (!highlightedBlockId) {
+      lastJumpedHighlightRef.current = null;
+      return;
+    }
     if (!virtualized || highlightIdx < 0) return;
+    if (lastJumpedHighlightRef.current === highlightedBlockId) return;
     const scroller = activeScrollerRef.current ?? scrollerRef?.current ?? findScrollAncestor(containerRef.current);
     if (!scroller) return;
+    lastJumpedHighlightRef.current = highlightedBlockId;
     const targetTop = Math.max(0, (offsets[highlightIdx] ?? 0) - 16);
     scroller.scrollTop = targetTop;
     setViewport({ scrollTop: targetTop, height: scroller.clientHeight || 800, atBottom: false });
-  }, [virtualized, highlightIdx, offsets, scrollerRef, containerRef]);
+  }, [virtualized, highlightedBlockId, highlightIdx, offsets, scrollerRef, containerRef]);
 
   const paddingTop = virtualized && startIdx > 0 ? offsets[startIdx] ?? 0 : 0;
   let paddingBottom = 0;

@@ -207,15 +207,24 @@ class PluginCustomTransport:
                     parse_error=tc.get("parse_error"),
                 )
             )
+        prompt_tokens = int(raw.get("prompt_tokens") or 0)
+        cached_tokens = int(raw.get("cached_tokens") or 0)
+        cache_write_tokens = int(raw.get("cache_write_tokens") or 0)
+        raw_uncached = raw.get("uncached_tokens")
+        uncached_tokens = (
+            max(0, prompt_tokens - cached_tokens - cache_write_tokens)
+            if raw_uncached is None
+            else int(raw_uncached)
+        )
         return ProviderResponse(
             text=str(raw.get("text") or ""),
             tool_calls=tcs,
             reasoning_content=raw.get("reasoning_content"),
             content_blocks=list(raw.get("content_blocks") or []),
-            prompt_tokens=int(raw.get("prompt_tokens") or 0),
-            cached_tokens=int(raw.get("cached_tokens") or 0),
-            uncached_tokens=int(raw.get("uncached_tokens") or 0),
-            cache_write_tokens=int(raw.get("cache_write_tokens") or 0),
+            prompt_tokens=prompt_tokens,
+            cached_tokens=cached_tokens,
+            uncached_tokens=uncached_tokens,
+            cache_write_tokens=cache_write_tokens,
             completion_tokens=int(raw.get("completion_tokens") or 0),
             raw=dict(raw.get("raw") or {}),
             stop_reason=raw.get("stop_reason"),

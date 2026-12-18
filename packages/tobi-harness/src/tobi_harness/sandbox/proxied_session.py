@@ -36,6 +36,7 @@ from .local_session import _glob_match, _uid
 PLUGIN_PERMISSION_DENIED = getattr(_errors, "PLUGIN_PERMISSION_DENIED", -32012)
 PLUGIN_HOST_UNAVAILABLE = getattr(_errors, "PLUGIN_HOST_UNAVAILABLE", -32013)
 SANDBOX_BACKEND_NOT_FOUND = getattr(_errors, "SANDBOX_BACKEND_NOT_FOUND", -32014)
+SANDBOX_SWITCH_FORBIDDEN = getattr(_errors, "SANDBOX_SWITCH_FORBIDDEN", -32006)
 
 
 def _is_method_unsupported(exc: Exception) -> bool:
@@ -160,7 +161,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         self.thread_id = thread_id
         self.workspace_root = workspace_root
         self.workspace_handle = workspace_handle
-        self.policy: SandboxPolicy = policy
+        self._policy: SandboxPolicy = policy
         self.fs_mode: SandboxFsMode = info.fs_mode
         self.kind = info.kind
         self._state: SandboxSessionState = state
@@ -227,10 +228,45 @@ class ProxiedSandboxSession(SandboxSessionProto):
             return await res
         return res
 
+    @property
+    def policy(self) -> SandboxPolicy:
+        """Active sandbox policy for this proxied session."""
+        return self._policy
+
+    @policy.setter
+    def policy(self, value: SandboxPolicy) -> None:
+        self.set_policy(value)
+
+    def set_policy(self, policy: SandboxPolicy) -> None:
+        """Reject post-creation policy switches on remote proxied sessions."""
+        if policy == self._policy:
+            return
+        raise RpcError(
+            SANDBOX_SWITCH_FORBIDDEN,
+            (
+                f"Proxied sandbox session {self.backend_id!r} cannot change sandbox_policy "
+                f"from {self._policy!r} to {policy!r} after creation; start a new thread instead"
+            ),
+            {
+                "session_id": self.session_id,
+                "backend_id": self.backend_id,
+                "current_policy": self._policy,
+                "requested_policy": policy,
+            },
+        )
+
     def command_allowed(self, command: str) -> tuple[bool, str]:
-        if self.policy == "read-only":
-            # Read-only enforcement is handled by the proxied backend and approval gate.
-            return True, ""
+        """Enforce ``[permissions].deny`` rules before dispatching to the proxied backend."""
+        from ..kernel.approval_rules import classify_command_risk
+
+        assessment = classify_command_risk(
+            command,
+            policy=self.policy,
+            workspace_root=self.workspace_root,
+            os_enforced=True,
+        )
+        if assessment.permission_override == "deny":
+            return False, assessment.reason
         return True, ""
 
     async def run(
@@ -380,6 +416,19 @@ class ProxiedSandboxSession(SandboxSessionProto):
         exec_id: str | None = None,
     ) -> dict[str, Any]:
         self._ensure_alive()
+        cmd_str = command if isinstance(command, str) else " ".join(str(p) for p in command)
+        allowed, reason = self.command_allowed(cmd_str)
+        if not allowed:
+            return {
+                "exit_code": 126,
+                "stdout": "",
+                "stderr": reason,
+                "timed_out": False,
+                "duration_s": 0.0,
+                "policy": self.policy,
+                "blocked": True,
+                "argv": [],
+            }
         eid = exec_id or _uid("exec")
         params: dict[str, Any] = {
             "exec_id": eid,

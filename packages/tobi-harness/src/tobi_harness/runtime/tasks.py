@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import time
 import uuid
 from collections import deque
@@ -24,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..sandbox.os_sandbox import WindowsJobObject, scrub_env, wrap_argv_for_sandbox
 from ..sandbox.process_tree import kill_process_tree
 from ..sandbox.shell_resolver import is_blacklisted
 from ..sandbox.subproc import spawn_async
@@ -61,6 +63,7 @@ class BackgroundTask:
     _total_bytes: int = 0
     _reader_tasks: list[asyncio.Task[Any]] = field(default_factory=list)
     _wait_task: asyncio.Task[Any] | None = None
+    _job: WindowsJobObject | None = None
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
 
     def duration_s(self) -> float:
@@ -158,6 +161,28 @@ class BackgroundTaskManager:
         if not cmd:
             return {"ok": False, "blocked": True, "exit_code": 2, "error": "empty command"}
 
+        # Reject background host spawns when running under container or remote/proxied
+        # sandboxes so background tasks can never escape isolation onto the bare host.
+        sandbox_kind = getattr(sandbox, "kind", None)
+        sandbox_fs_mode = getattr(sandbox, "fs_mode", None)
+        sandbox_backend_id = str(getattr(sandbox, "backend_id", "") or "")
+        if (
+            sandbox_fs_mode == "proxied"
+            or sandbox_kind in ("local_container", "remote_cloud", "remote_container", "cloud_vm")
+            or (sandbox_backend_id and sandbox_backend_id != "local-os")
+        ):
+            backend_label = sandbox_backend_id or str(sandbox_kind or sandbox_fs_mode or "isolated")
+            return {
+                "ok": False,
+                "blocked": True,
+                "exit_code": 126,
+                "error": (
+                    f"background shell tasks are not supported under sandbox backend "
+                    f"{backend_label!r} (would bypass container/remote isolation); "
+                    "run the command in the foreground without background/wait_ms"
+                ),
+            }
+
         # Check sandbox policy on both SandboxLauncher and SandboxSession.
         if hasattr(sandbox, "command_allowed"):
             allowed, reason = sandbox.command_allowed(cmd)
@@ -165,7 +190,9 @@ class BackgroundTaskManager:
                 return {"ok": False, "blocked": True, "exit_code": 126, "error": reason}
 
         work_dir = cwd or getattr(sandbox, "workspace_root", None) or os.getcwd()
-        shell = getattr(sandbox, "shell", None)
+        workspace_root = str(getattr(sandbox, "workspace_root", None) or work_dir)
+        launcher_obj = getattr(sandbox, "_launcher", sandbox)
+        shell = getattr(launcher_obj, "shell", None)
         if shell is not None and hasattr(shell, "wrap"):
             argv = shell.wrap(cmd)
         else:
@@ -183,13 +210,46 @@ class BackgroundTaskManager:
             }
 
         policy = getattr(sandbox, "policy", "workspace-write")
-        proc_env = {**os.environ, **(env or {})}
+        isolate_network = bool(getattr(launcher_obj, "isolate_network", False))
+        allow_fallback = bool(getattr(launcher_obj, "allow_sandbox_fallback", True))
+        try:
+            wrapped_argv, _enforcement = wrap_argv_for_sandbox(
+                argv,
+                workspace_root=workspace_root,
+                policy=policy,
+                cwd=work_dir,
+                isolate_network=isolate_network,
+                allow_fallback=allow_fallback,
+            )
+        except RuntimeError as exc:
+            return {"ok": False, "blocked": True, "exit_code": 126, "error": str(exc)}
+
+        proc_env = scrub_env(
+            os.environ,
+            extra_env=env,
+            policy=policy,
+            workspace_root=workspace_root,
+        )
+        existing_upper = {k.upper() for k in proc_env}
+        if "PYTHONUTF8" not in existing_upper:
+            proc_env["PYTHONUTF8"] = "1"
+        if "PYTHONIOENCODING" not in existing_upper:
+            proc_env["PYTHONIOENCODING"] = "utf-8"
+
         proc = await spawn_async(
-            argv,
+            wrapped_argv,
             cwd=work_dir,
             env=proc_env,
             stdin=asyncio.subprocess.PIPE,
         )
+        job: WindowsJobObject | None = None
+        if sys.platform == "win32":
+            job = WindowsJobObject()
+            if job.active:
+                job.assign_pid(proc.pid)
+            else:
+                job.close()
+                job = None
         task = BackgroundTask(
             task_id=_task_uid(),
             thread_id=thread_id,
@@ -200,6 +260,7 @@ class BackgroundTaskManager:
             is_daemon=bool(is_daemon),
             pid=proc.pid,
             process=proc,
+            _job=job,
         )
         self._tasks[task.task_id] = task
         task._reader_tasks = [
@@ -274,6 +335,8 @@ class BackgroundTaskManager:
                 if rc != 0 and not task.error:
                     task.error = f"process exited with code {rc}"
         except asyncio.CancelledError:
+            if task._job is not None:
+                task._job.terminate(1)
             if task.pid is not None and task.status == "running":
                 kill_process_tree(task.pid)
                 task.status = "killed"
@@ -281,6 +344,9 @@ class BackgroundTaskManager:
             task.status = "failed"
             task.error = str(exc)
         finally:
+            if task._job is not None:
+                task._job.close()
+                task._job = None
             task.ended_at = time.time()
             task.ended_mono = time.monotonic()
             task.done_event.set()
@@ -350,6 +416,8 @@ class BackgroundTaskManager:
             raise KeyError(f"unknown task_id: {task_id}")
         if task.status == "running":
             task.status = "killed"
+            if task._job is not None:
+                task._job.terminate(1)
             if task.pid is not None:
                 kill_process_tree(task.pid)
             if task.process is not None and task.process.stdin is not None:

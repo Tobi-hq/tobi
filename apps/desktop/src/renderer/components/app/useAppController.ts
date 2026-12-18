@@ -209,6 +209,10 @@ export function useAppController() {
     setTheme: s.setTheme,
     setTelemetry: s.setTelemetry,
     setThread: s.setThread,
+    setTier: s.setTier,
+    setSelectedProvider: s.setSelectedProvider,
+    setSelectedModel: s.setSelectedModel,
+    setReasoningEffort: s.setReasoningEffort,
     setAgentMode: s.setAgentMode,
     setLlmAutoApprove: s.setLlmAutoApprove,
     setDiffRefresh: s.setDiffRefresh,
@@ -282,7 +286,9 @@ export function useAppController() {
     setCommandOutputModal: s.setCommandOutputModal,
     setPendingQuote: s.setPendingQuote,
     setThreadComposerFocusSeq: s.setThreadComposerFocusSeq,
+    selectedProvider: s.selectedProvider,
     setSelectedProvider: s.setSelectedProvider,
+    selectedModel: s.selectedModel,
     setSelectedModel: s.setSelectedModel,
     reasoningEffort: s.reasoningEffort,
     setReasoningEffort: s.setReasoningEffort,
@@ -299,6 +305,7 @@ export function useAppController() {
   useEffect(() => {
     s.setComposerError(null);
     s.setPlanDoc(null);
+    s.setWidgetDoc(null);
     s.lastAutoOpenedPlanIdRef.current = null;
   }, [s.thread?.thread_id]);
 

@@ -11,6 +11,7 @@ from typing import Any
 
 from ...errors import (
     CHECKPOINT_NOT_FOUND,
+    PLUGIN_PERMISSION_DENIED,
     TURN_ALREADY_RUNNING,
     RpcError,
     invalid_params,
@@ -606,10 +607,41 @@ class WorkspaceMethodsMixin:
 
         cwd = str(params.get("cwd") or "").strip()
         tid = params.get("thread_id")
-        if not cwd and tid:
-            cwd = self._require_thread(str(tid)).workspace_root
-        if not cwd:
-            cwd = self.default_workspace
+        st = self._require_thread(str(tid)) if tid else None
+        if st is not None:
+            if st.sandbox_policy == "read-only":
+                raise RpcError(
+                    PLUGIN_PERMISSION_DENIED,
+                    "terminal.create is disabled when thread sandbox_policy is 'read-only'",
+                    {"thread_id": st.thread_id, "sandbox_policy": st.sandbox_policy},
+                )
+            if not cwd:
+                cwd = st.workspace_root
+            allowed_roots = [
+                Path(st.workspace_root).resolve(),
+                *(Path(r).resolve() for r in (st.additional_roots or ()) if str(r or "").strip()),
+            ]
+            try:
+                requested_path = Path(cwd).resolve()
+            except OSError as exc:
+                raise invalid_params(f"invalid cwd: {exc}") from exc
+            if not any(requested_path.is_relative_to(ar) for ar in allowed_roots):
+                raise invalid_params("cwd is outside authorized workspace roots")
+            cwd = str(requested_path)
+        else:
+            authorized_roots = self._authorized_workspace_roots()
+            if cwd:
+                try:
+                    requested_path = Path(cwd).resolve()
+                except OSError as exc:
+                    raise invalid_params(f"invalid cwd: {exc}") from exc
+                if not any(requested_path.is_relative_to(ar) for ar in authorized_roots):
+                    raise invalid_params("cwd is outside authorized workspace roots")
+                cwd = str(requested_path)
+            else:
+                cwd = str(self.default_workspace or "").strip()
+                if not cwd:
+                    raise invalid_params("thread_id or cwd is required")
 
         cols = int(params.get("cols") or 80)
         rows = int(params.get("rows") or 24)

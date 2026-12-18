@@ -27,6 +27,7 @@ from .agent_loop_helpers import (
     DEFAULT_TEMPERATURE,
     DEFAULT_WRAP_UP_MAX_TOKENS,
     _content_char_count,
+    _estimate_overhead_tokens,
     _is_context_overflow,
     _is_response_truncated,
     _resolve_horizon_msg_idx,
@@ -350,7 +351,18 @@ class AgentLoop:
             ok=True,
         )
         st.engine.append_turn({"messages": [wrap_user, wrap_asst]}, wrap_meta)
-        plan = await asyncio.to_thread(st.engine.on_turn, wrap_meta)
+        wrap_overhead = _estimate_overhead_tokens(getattr(st, "static_prefix", ""), tools_schema)
+        wrap_observed = (
+            int(resp.prompt_tokens) + int(resp.completion_tokens or 0)
+            if resp is not None and int(resp.prompt_tokens or 0) > 0
+            else 0
+        )
+        plan = await self._run_engine_on_turn(
+            st,
+            wrap_meta,
+            observed_prompt_tokens=wrap_observed,
+            overhead_tokens=wrap_overhead,
+        )
         self._emit_fold_if_needed(st, turn_id, plan)
         if resp is not None:
             self._emit_telemetry(
@@ -362,6 +374,125 @@ class AgentLoop:
                 ttft_ms=ttft_ms,
             )
         st.turn_index = max(st.turn_index, step_cursor)
+
+    def _sync_summarize_context(self, st: Any, *, temperature: float) -> None:
+        summarize_fn = getattr(st.engine, "summarize_fn", None)
+        bind_ctx = getattr(summarize_fn, "_bind_runtime_context", None)
+        if callable(bind_ctx):
+            bind_ctx(
+                effort=getattr(st, "reasoning_effort", None),
+                engine=st.engine,
+                temperature=temperature,
+            )
+
+    def _accrue_compaction_billing(self, st: Any, before_totals: dict[str, Any]) -> None:
+        after_totals = dict(getattr(st.engine, "compaction_totals", {}) or {})
+        delta_calls = int(after_totals.get("compaction_calls", 0)) - int(
+            before_totals.get("compaction_calls", 0)
+        )
+        if delta_calls <= 0:
+            return
+        d_prompt = max(
+            0,
+            int(after_totals.get("prompt_tokens", 0)) - int(before_totals.get("prompt_tokens", 0)),
+        )
+        d_cached = max(
+            0,
+            int(after_totals.get("cached_tokens", 0)) - int(before_totals.get("cached_tokens", 0)),
+        )
+        d_cache_write = max(
+            0,
+            int(after_totals.get("cache_write_tokens", 0))
+            - int(before_totals.get("cache_write_tokens", 0)),
+        )
+        if "uncached_tokens" in after_totals:
+            d_uncached = max(
+                0,
+                int(after_totals.get("uncached_tokens", 0))
+                - int(before_totals.get("uncached_tokens", 0)),
+            )
+        else:
+            d_uncached = max(0, d_prompt - d_cached - d_cache_write)
+        d_completion = max(
+            0,
+            int(after_totals.get("completion_tokens", 0))
+            - int(before_totals.get("completion_tokens", 0)),
+        )
+        if d_prompt <= 0 and d_completion <= 0:
+            return
+
+        if hasattr(st, "automation_total_tokens"):
+            st.automation_total_tokens += d_prompt + d_completion
+
+        cost_model = getattr(st, "cost_model", None)
+        engine_cost_model = getattr(st.engine, "cost_model", None)
+        # CompactContextEngine.commit_fold() already bills self.cost_model when wired;
+        # only bill st.cost_model here if it is a distinct instance or engine has none.
+        if cost_model is not None and engine_cost_model is not cost_model:
+            comp_usage = TokenUsage(
+                prompt_tokens=d_prompt,
+                cached_tokens=d_cached,
+                uncached_tokens=d_uncached,
+                cache_write_tokens=d_cache_write,
+                completion_tokens=d_completion,
+            )
+            rec_fn = getattr(cost_model, "record_llm_call", None)
+            if callable(rec_fn):
+                rec_fn(time.time())
+            cost_model.turn_cost(comp_usage)
+            cost_model.savings(comp_usage)
+
+        automations = getattr(self.kernel, "automations", None)
+        if getattr(st, "run_id", None) and automations is not None:
+            pricing_source = getattr(cost_model, "pricing_source", "estimated_ratio")
+            cost_usd = (
+                None
+                if cost_model is None or pricing_source == "estimated_ratio"
+                else cost_model.session_cost_usd
+            )
+            viol_status, viol_reason = automations.check_run_guardrails(
+                st.run_id,
+                cost_usd=cost_usd,
+                pricing_source=pricing_source,
+                total_tokens=getattr(st, "automation_total_tokens", 0),
+                turns_used=getattr(st, "automation_llm_turns", 0),
+            )
+            if viol_status is not None and getattr(st, "automation_guardrail_status", None) is None:
+                st.automation_guardrail_status = viol_status
+                st.automation_guardrail_reason = viol_reason
+
+    async def _run_engine_on_turn(
+        self,
+        st: Any,
+        meta: TurnMeta,
+        *,
+        observed_prompt_tokens: int | None = None,
+        overhead_tokens: int = 0,
+    ) -> Any:
+        before_totals = dict(getattr(st.engine, "compaction_totals", {}) or {})
+        on_turn_fn = st.engine.on_turn
+        accepts_obs = False
+        try:
+            sig = inspect.signature(on_turn_fn)
+            params = sig.parameters
+            has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            accepts_obs = has_varkw or (
+                "observed_prompt_tokens" in params and "overhead_tokens" in params
+            )
+        except (TypeError, ValueError):
+            accepts_obs = False
+
+        if accepts_obs:
+            plan = await asyncio.to_thread(
+                on_turn_fn,
+                meta,
+                observed_prompt_tokens=observed_prompt_tokens,
+                overhead_tokens=overhead_tokens,
+            )
+        else:
+            plan = await asyncio.to_thread(on_turn_fn, meta)
+        self._accrue_compaction_billing(st, before_totals)
+        return plan
 
     async def run_turn(
         self,
@@ -395,6 +526,8 @@ class AgentLoop:
         eff_max_parallel: int = settings["max_parallel_tools"]
 
         tools_schema = st.registry.schema()
+        overhead_tokens = _estimate_overhead_tokens(getattr(st, "static_prefix", ""), tools_schema)
+        self._sync_summarize_context(st, temperature=eff_temperature)
         pending_user: list[dict[str, Any]] = [
             {"role": "user", "content": build_user_message_content(prompt, image_blocks)}
         ]
@@ -461,11 +594,14 @@ class AgentLoop:
                     ):
                         step_overflow_retries += 1
                         emergency_compactions += 1
+                        before_totals = dict(getattr(st.engine, "compaction_totals", {}) or {})
                         plan = await asyncio.to_thread(
                             st.engine.compact, _EMERGENCY_COMPACT_INSTRUCTIONS
                         )
+                        self._accrue_compaction_billing(st, before_totals)
                         self._emit_fold_if_needed(st, turn_id, plan)
                         if plan is not None and plan.action != "HOLD":
+                            last_prompt_tokens = 0
                             self.kernel.store.update_thread(
                                 st.thread_id, horizon_step=st.engine.horizon_step
                             )
@@ -563,7 +699,17 @@ class AgentLoop:
                     ok=True,
                 )
                 st.engine.append_turn({"messages": turn_messages}, meta)
-                plan = await asyncio.to_thread(st.engine.on_turn, meta)
+                observed_tokens = (
+                    int(resp.prompt_tokens) + int(resp.completion_tokens or 0)
+                    if int(resp.prompt_tokens or 0) > 0
+                    else 0
+                )
+                plan = await self._run_engine_on_turn(
+                    st,
+                    meta,
+                    observed_prompt_tokens=observed_tokens,
+                    overhead_tokens=overhead_tokens,
+                )
                 compacted = bool(plan is not None and plan.action != "HOLD" and plan.segments)
                 self._emit_fold_if_needed(st, turn_id, plan)
                 self._emit_telemetry(
@@ -575,9 +721,7 @@ class AgentLoop:
                     ttft_ms=ttft_ms,
                     use_engine_active=compacted,
                 )
-                if compacted:
-                    st.last_usage = TokenUsage()
-                last_prompt_tokens = resp.prompt_tokens
+                last_prompt_tokens = 0 if compacted else int(resp.prompt_tokens or 0)
                 step_cursor += 1
                 st.turn_index = max(st.turn_index, step_cursor - 1)
 
@@ -628,7 +772,12 @@ class AgentLoop:
                     st.engine.append_turn(
                         {"messages": [{"role": "assistant", "content": notice}]}, notice_meta
                     )
-                    notice_plan = await asyncio.to_thread(st.engine.on_turn, notice_meta)
+                    notice_plan = await self._run_engine_on_turn(
+                        st,
+                        notice_meta,
+                        observed_prompt_tokens=last_prompt_tokens or None,
+                        overhead_tokens=overhead_tokens,
+                    )
                     self._emit_fold_if_needed(st, turn_id, notice_plan)
                     step_cursor += 1
                     st.turn_index = max(st.turn_index, step_cursor - 1)
@@ -654,7 +803,17 @@ class AgentLoop:
 
             step_cursor += len(outcome.tool_metas)
             st.turn_index = max(st.turn_index, step_cursor - (1 if loop_idx == 0 else 0))
-            plan = await asyncio.to_thread(st.engine.on_turn, outcome.tool_metas[-1])
+            observed_tokens = (
+                int(resp.prompt_tokens) + int(resp.completion_tokens or 0)
+                if int(resp.prompt_tokens or 0) > 0
+                else 0
+            )
+            plan = await self._run_engine_on_turn(
+                st,
+                outcome.tool_metas[-1],
+                observed_prompt_tokens=observed_tokens,
+                overhead_tokens=overhead_tokens,
+            )
             compacted = bool(plan is not None and plan.action != "HOLD" and plan.segments)
             self._emit_fold_if_needed(st, turn_id, plan)
             self._emit_telemetry(
@@ -666,9 +825,7 @@ class AgentLoop:
                 ttft_ms=ttft_ms,
                 use_engine_active=compacted,
             )
-            if compacted:
-                st.last_usage = TokenUsage()
-            last_prompt_tokens = resp.prompt_tokens
+            last_prompt_tokens = 0 if compacted else int(resp.prompt_tokens or 0)
 
             if outcome.repeat_breaker_tripped:
                 b_tool, b_count, b_err = outcome.breaker_info or (
@@ -696,7 +853,12 @@ class AgentLoop:
                     {"messages": [{"role": "assistant", "content": summary_text}]},
                     breaker_meta,
                 )
-                breaker_plan = await asyncio.to_thread(st.engine.on_turn, breaker_meta)
+                breaker_plan = await self._run_engine_on_turn(
+                    st,
+                    breaker_meta,
+                    observed_prompt_tokens=last_prompt_tokens or None,
+                    overhead_tokens=overhead_tokens,
+                )
                 self._emit_fold_if_needed(st, turn_id, breaker_plan)
                 step_cursor += 1
                 st.turn_index = max(st.turn_index, step_cursor - 1)
@@ -715,7 +877,6 @@ class AgentLoop:
             )
 
         self.kernel.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
-        _ = last_prompt_tokens
 
     def _emit_fold_if_needed(self, st: Any, turn_id: str, plan: Any) -> None:
         if plan is None or plan.action == "HOLD":

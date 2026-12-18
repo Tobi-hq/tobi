@@ -78,9 +78,10 @@ async def test_llm_auto_approve_allows_safe_command_without_modal(tmp_path: Path
         st = k._require_thread(tid)
         st.subscribers.append(events.append)
 
-        # Chained `;` triggers approval gate under on-request, then fake_approver allows it.
+        # Package installation triggers approval gate under on-request without violating
+        # Layer-1 structural invariants, so fake_approver can auto-allow it.
         decision = await k._request_approval(
-            st, "turn_01", "shell", {"command": "echo hi; echo ok"}, "command chaining"
+            st, "turn_01", "shell", {"command": "npm install lodash"}, "package installation"
         )
         assert decision == "allow_once"
         assert len(calls) == 1

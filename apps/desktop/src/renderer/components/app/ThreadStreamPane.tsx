@@ -177,9 +177,12 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     });
   }, [landmarks, threadId]);
 
+  const lastCommandOutputIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     nearBottomRef.current = true;
     setIsScrolledUp(false);
+    lastCommandOutputIdRef.current = null;
   }, [threadId]);
 
   const streamTick = useMemo(() => {
@@ -217,7 +220,8 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     const el = scroller.current;
     if (!el) return;
     const last = rows[rows.length - 1];
-    if (last?.type === 'command_output') {
+    if (last?.type === 'command_output' && last.id !== lastCommandOutputIdRef.current) {
+      lastCommandOutputIdRef.current = last.id;
       nearBottomRef.current = true;
       setIsScrolledUp(false);
     }
@@ -374,6 +378,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
           {pendingPlanApproval && (
             <div className="mx-auto w-full max-w-[1200px] px-6 pb-6 lg:px-8">
               <PlanReviewCard
+                key={pendingPlanApproval.approval_id}
                 approval={pendingPlanApproval}
                 client={client}
                 threadId={threadId}

@@ -10,12 +10,42 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from tobi_core.types import SandboxPolicy
+
 from .. import errors as _errors
 from ..errors import INVALID_PARAMS, RpcError
 from ..stores.session_store import SessionStore
 from .models import AutomationDefinition, AutomationRecord, TrustState
 
 PLUGIN_PERMISSION_DENIED = getattr(_errors, "PLUGIN_PERMISSION_DENIED", -32012)
+
+SANDBOX_POLICY_RANK: dict[str, int] = {
+    "read-only": 0,
+    "workspace-write": 1,
+    "danger-full-access": 2,
+}
+
+
+def min_restrictive_sandbox_policy(
+    requested: str,
+    granted: str | None,
+) -> SandboxPolicy:
+    """Return the more restrictive of ``requested`` and ``granted`` sandbox policies.
+
+    Ordering: ``read-only`` < ``workspace-write`` < ``danger-full-access``.
+    Unknown policy values fail closed to ``read-only``.
+    """
+    req_rank = SANDBOX_POLICY_RANK.get(str(requested or "").strip(), 0)
+    if granted is None or not str(granted).strip():
+        grant_rank = req_rank
+    else:
+        grant_rank = SANDBOX_POLICY_RANK.get(str(granted).strip(), 0)
+    eff_rank = min(req_rank, grant_rank)
+    if eff_rank == 2:
+        return "danger-full-access"
+    if eff_rank == 1:
+        return "workspace-write"
+    return "read-only"
 
 
 def validate_repo_definition(defn: AutomationDefinition) -> None:
@@ -178,6 +208,11 @@ def scan_repo_automations(
         else:
             trust_state = "trusted"
             enabled = bool(trust_row.get("enabled", True)) and validation_error is None
+            granted_policy = trust_row.get("granted_policy")
+            if granted_policy:
+                defn.execution.sandbox_policy = min_restrictive_sandbox_policy(
+                    defn.execution.sandbox_policy, str(granted_policy)
+                )
 
         records.append(
             AutomationRecord(
@@ -197,7 +232,9 @@ def scan_repo_automations(
 
 
 __all__ = [
+    "SANDBOX_POLICY_RANK",
     "compute_trust_diff",
+    "min_restrictive_sandbox_policy",
     "parse_automation_toml_bytes",
     "scan_repo_automations",
     "validate_repo_definition",

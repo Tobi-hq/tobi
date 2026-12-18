@@ -85,6 +85,9 @@ export const DeclarativeUiRenderer = memo(function DeclarativeUiRenderer({
 
   useEffect(() => {
     scopeGenRef.current += 1;
+    setBusyAction(null);
+    setError(null);
+    setNotice(null);
   }, [pluginId, threadId, viewId]);
 
   useEffect(() => {

@@ -94,9 +94,23 @@ export function useSplitPaneThread({
 
   const isThreadOpenElsewhereRef = useRef(isThreadOpenElsewhere);
   isThreadOpenElsewhereRef.current = isThreadOpenElsewhere;
+  const onThreadLoadedRef = useRef(onThreadLoaded);
+  onThreadLoadedRef.current = onThreadLoaded;
+  const onPendingApprovalChangeRef = useRef(onPendingApprovalChange);
+  onPendingApprovalChangeRef.current = onPendingApprovalChange;
 
-  const loadThread = useCallback(async () => {
+  const running =
+    shell.activeTurn !== null
+      ? shell.activeTurn.status === 'running'
+      : Boolean(thread?.active_turn && thread.active_turn.status === 'running');
+
+  useEffect(() => {
+    setPrompt('');
+  }, [threadId]);
+
+  const loadThread = useCallback(async (isActive?: () => boolean) => {
     const attached = await client.attachThread(threadId, 0);
+    if (isActive && !isActive()) return;
     const { threadSnap, seeded, latestTelemetry } = seedStreamFromAttach(attached);
     client.advanceSeq(threadSnap.thread_id, seeded.headSeq);
     streamStore.setState(seeded);
@@ -107,12 +121,12 @@ export function useSplitPaneThread({
     setAgentMode(flagsToAgentMode(threadSnap.plan_mode, threadSnap.goal_mode));
     setLlmAutoApprove(Boolean(threadSnap.llm_auto_approve));
     setComposerError(null);
-    onThreadLoaded(threadSnap);
-  }, [client, onThreadLoaded, streamStore, threadId]);
+    onThreadLoadedRef.current(threadSnap);
+  }, [client, streamStore, threadId]);
 
   useEffect(() => {
     let active = true;
-    void loadThread().catch((e) => {
+    void loadThread(() => active).catch((e) => {
       if (!active) return;
       setComposerError(e instanceof Error ? e.message : String(e));
     });
@@ -152,16 +166,54 @@ export function useSplitPaneThread({
             const hasGm = typeof settings.goal_mode === 'boolean';
             if (hasPm || hasGm) {
               setThread((prev) => {
-                const nextPm = hasPm ? (settings.plan_mode as boolean) : Boolean(prev?.plan_mode);
-                const nextGm = hasGm ? (settings.goal_mode as boolean) : Boolean(prev?.goal_mode);
+                if (!prev || prev.thread_id !== threadId) return prev;
+                const nextPm = hasPm ? (settings.plan_mode as boolean) : Boolean(prev.plan_mode);
+                const nextGm = hasGm ? (settings.goal_mode as boolean) : Boolean(prev.goal_mode);
                 setAgentMode(flagsToAgentMode(nextPm, nextGm));
-                return prev ? { ...prev, plan_mode: nextPm, goal_mode: nextGm } : prev;
+                return { ...prev, plan_mode: nextPm, goal_mode: nextGm };
               });
             }
             if (typeof settings.llm_auto_approve === 'boolean') {
-              setLlmAutoApprove(settings.llm_auto_approve);
+              const la = settings.llm_auto_approve;
+              setLlmAutoApprove(la);
               setThread((prev) =>
-                prev ? { ...prev, llm_auto_approve: settings.llm_auto_approve as boolean } : prev,
+                prev && prev.thread_id === threadId ? { ...prev, llm_auto_approve: la } : prev,
+              );
+            }
+            const hasProvider = typeof settings.provider === 'string';
+            const hasModel = typeof settings.model === 'string';
+            if (hasProvider || hasModel) {
+              setThread((prev) => {
+                if (!prev || prev.thread_id !== threadId) return prev;
+                return {
+                  ...prev,
+                  ...(hasProvider ? { provider: settings.provider as string } : {}),
+                  ...(hasModel ? { model: settings.model as string } : {}),
+                };
+              });
+            }
+            const hasSandbox = typeof settings.sandbox_policy === 'string';
+            const hasApproval = typeof settings.approval_policy === 'string';
+            if (hasSandbox || hasApproval) {
+              setThread((prev) => {
+                if (!prev || prev.thread_id !== threadId) return prev;
+                const nextSandbox = hasSandbox
+                  ? (settings.sandbox_policy as Thread['sandbox_policy'])
+                  : prev.sandbox_policy;
+                const nextApproval = hasApproval
+                  ? (settings.approval_policy as Thread['approval_policy'])
+                  : prev.approval_policy;
+                setTier(policiesToTier(nextSandbox, nextApproval));
+                return { ...prev, sandbox_policy: nextSandbox, approval_policy: nextApproval };
+              });
+            }
+            if (typeof settings.reasoning_effort === 'string' || settings.reasoning_effort === null) {
+              const rawEff = settings.reasoning_effort as Effort | 'default' | '' | null;
+              const nextEffState: Effort | 'default' = !rawEff || rawEff === 'default' ? 'default' : rawEff;
+              const nextThreadEff: Effort | null = !rawEff || rawEff === 'default' ? null : rawEff;
+              setReasoningEffort(nextEffState);
+              setThread((prev) =>
+                prev && prev.thread_id === threadId ? { ...prev, reasoning_effort: nextThreadEff } : prev,
               );
             }
           }
@@ -206,6 +258,12 @@ export function useSplitPaneThread({
   useEffect(() => {
     onPendingApprovalChange(firstApproval);
   }, [firstApproval, onPendingApprovalChange]);
+
+  useEffect(() => {
+    return () => {
+      onPendingApprovalChangeRef.current?.(null);
+    };
+  }, [threadId]);
 
   const localCommands: LocalCommandContext = useMemo(
     () => ({
@@ -318,6 +376,7 @@ export function useSplitPaneThread({
         await runSlashCommand(text);
         return;
       }
+      if (running) return;
       const flightId = claimPendingFlight();
       const clientKey = nextOptimisticClientKey();
       setPrompt('');
@@ -343,7 +402,7 @@ export function useSplitPaneThread({
         setComposerError(`turn.start failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     },
-    [client, prompt, runSlashCommand, streamStore, threadId],
+    [client, prompt, runSlashCommand, running, streamStore, threadId],
   );
 
   const cancelTurn = useCallback(async () => {
@@ -364,7 +423,7 @@ export function useSplitPaneThread({
           ...tierToPolicies(next),
         });
         setThread((prev) =>
-          prev
+          prev && prev.thread_id === threadId
             ? {
                 ...prev,
                 sandbox_policy: updated.sandbox_policy ?? prev.sandbox_policy,
@@ -389,7 +448,7 @@ export function useSplitPaneThread({
           model: modelName,
         });
         setThread((prev) =>
-          prev
+          prev && prev.thread_id === threadId
             ? {
                 ...prev,
                 provider: updated.provider ?? provName,
@@ -414,7 +473,7 @@ export function useSplitPaneThread({
           reasoning_effort: next,
         });
         setThread((prev) =>
-          prev
+          prev && prev.thread_id === threadId
             ? {
                 ...prev,
                 reasoning_effort: updated.reasoning_effort ?? (next === 'default' ? null : next),
@@ -445,7 +504,7 @@ export function useSplitPaneThread({
         );
         setAgentMode(resolved);
         setThread((prev) =>
-          prev
+          prev && prev.thread_id === threadId
             ? {
                 ...prev,
                 plan_mode: Boolean(updated.plan_mode ?? flags.plan_mode),
@@ -472,7 +531,9 @@ export function useSplitPaneThread({
         });
         const resolved = Boolean(updated.llm_auto_approve ?? next);
         setLlmAutoApprove(resolved);
-        setThread((prev) => (prev ? { ...prev, llm_auto_approve: resolved } : prev));
+        setThread((prev) =>
+          prev && prev.thread_id === threadId ? { ...prev, llm_auto_approve: resolved } : prev,
+        );
       } catch (e) {
         setLlmAutoApprove(previous);
         setComposerError(`AI auto-approval unchanged: ${e instanceof Error ? e.message : String(e)}`);
@@ -526,11 +587,6 @@ export function useSplitPaneThread({
     },
     [streamStore],
   );
-
-  const running =
-    shell.activeTurn !== null
-      ? shell.activeTurn.status === 'running'
-      : Boolean(thread?.active_turn && thread.active_turn.status === 'running');
 
   return {
     streamStore,

@@ -851,6 +851,23 @@ class ToolRegistry(ToolRegistryProto):
         """Allow unrestricted host file access when running under ``danger-full-access``."""
         return getattr(self.sandbox, "policy", None) == "danger-full-access"
 
+    def _is_read_only(self) -> bool:
+        """Return True when the active sandbox policy forbids mutations."""
+        return getattr(self.sandbox, "policy", None) == "read-only"
+
+    def _is_plan_mode(self) -> bool:
+        """Return True when the active thread is in read-only Plan Mode."""
+        ctx = _CURRENT_TOOL_CTX.get()
+        if isinstance(ctx, tuple) and ctx and getattr(ctx[0], "plan_mode", False):
+            return True
+        if self.plan_handler is not None and self.thread_id:
+            threads = getattr(self.plan_handler, "threads", None)
+            if isinstance(threads, dict):
+                st = threads.get(self.thread_id)
+                if getattr(st, "plan_mode", False):
+                    return True
+        return False
+
     def _h_read_file(
         self,
         path: str,
@@ -915,6 +932,27 @@ class ToolRegistry(ToolRegistryProto):
         return res
 
     def _h_apply_patch(self, path: str, patch: str):
+        if self._is_read_only():
+            return core.ToolResult(
+                ok=False,
+                error="apply_patch blocked: read-only sandbox policy forbids file edits",
+                exit_code=126,
+                tool_name="apply_patch",
+                is_edit=True,
+                file_paths=[path],
+            )
+        if self._is_plan_mode():
+            return core.ToolResult(
+                ok=False,
+                error=(
+                    "apply_patch blocked: Plan Mode is active (read-only) until the plan "
+                    "is approved via exit_plan_mode"
+                ),
+                exit_code=126,
+                tool_name="apply_patch",
+                is_edit=True,
+                file_paths=[path],
+            )
         allow_outside = self._allow_outside_workspace()
         target = core.resolve_within(
             self.workspace_root,
@@ -1034,6 +1072,28 @@ class ToolRegistry(ToolRegistryProto):
         content: str = "",
         append: bool = False,
     ):
+        act = str(action or "").strip().lower()
+        if act in ("write", "delete"):
+            if self._is_read_only():
+                return core.ToolResult(
+                    ok=False,
+                    error=(
+                        f"memory(action={act!r}) blocked: "
+                        "read-only sandbox policy forbids memory mutations"
+                    ),
+                    exit_code=126,
+                    tool_name="memory",
+                )
+            if self._is_plan_mode():
+                return core.ToolResult(
+                    ok=False,
+                    error=(
+                        f"memory(action={act!r}) blocked: Plan Mode is active (read-only) "
+                        "until the plan is approved via exit_plan_mode"
+                    ),
+                    exit_code=126,
+                    tool_name="memory",
+                )
         from ..runtime.memory_store import execute_memory_tool
 
         return execute_memory_tool(
@@ -1202,6 +1262,26 @@ class ToolRegistry(ToolRegistryProto):
                     tool_name="task",
                 )
             if act == "send_input":
+                if self._is_read_only():
+                    return core.ToolResult(
+                        ok=False,
+                        error=(
+                            "task(action='send_input') blocked: "
+                            "read-only sandbox policy forbids sending interactive input"
+                        ),
+                        exit_code=126,
+                        tool_name="task",
+                    )
+                if self._is_plan_mode():
+                    return core.ToolResult(
+                        ok=False,
+                        error=(
+                            "task(action='send_input') blocked: Plan Mode is active (read-only) "
+                            "until the plan is approved via exit_plan_mode"
+                        ),
+                        exit_code=126,
+                        tool_name="task",
+                    )
                 res = await self.task_manager.send_input(task_id, str(input or ""))
                 return core.ToolResult(
                     ok=bool(res.get("ok")),

@@ -11,11 +11,12 @@ underlying ledger remains untouched and raw step outputs remain in
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ..types import CompactConfig, CompactionPlan, ContextSegment, TurnMeta
+from ..types import CompactConfig, CompactionPlan, ContextSegment, TokenUsage, TurnMeta
 
 # (messages, max_tokens, timeout_s) -> (summary_text_or_none, usage_meta)
 SummarizeFn = Callable[[list[dict[str, Any]], int, float], tuple[str | None, dict[str, Any]]]
@@ -64,12 +65,17 @@ class CompactContextEngine:
         self._rendered_steps: list[int | None] | None = None
         self._last_meta: TurnMeta | None = None
         self._lock = threading.RLock()
-        self.compaction_totals = {
+        self.compaction_totals: dict[str, Any] = {
             "compaction_calls": 0,
             "prompt_tokens": 0,
             "cached_tokens": 0,
+            "uncached_tokens": 0,
+            "cache_write_tokens": 0,
             "completion_tokens": 0,
+            "cost_usd": 0.0,
+            "cache_saved_usd": 0.0,
         }
+        self.last_compaction_result: dict[str, Any] | None = None
 
     # -- properties -------------------------------------------------------
     @property
@@ -118,9 +124,11 @@ class CompactContextEngine:
 
         # Identify steps whose messages are purely tool-result continuations of a
         # preceding assistant tool_calls step so we never split a tool group across
-        # two segments unless the preceding segment was already folded.
+        # two segments unless the preceding segment was already folded. Also compute
+        # CJK-aware per-step token estimates from the canonical ledger.
         pos = 0
         step_tool_only: dict[int, bool] = {}
+        step_tokens: dict[int, int] = {}
         for i, m in enumerate(self._turn_metas):
             count = (
                 self._turn_entry_counts[i]
@@ -133,6 +141,9 @@ class CompactContextEngine:
             )
             step_tool_only[m.step] = (
                 step_tool_only[m.step] and is_tool if m.step in step_tool_only else is_tool
+            )
+            step_tokens[m.step] = step_tokens.get(m.step, 0) + sum(
+                _estimate_message_tokens(self._ledger[k]) for k in range(pos, end_pos)
             )
             pos = end_pos
 
@@ -150,12 +161,12 @@ class CompactContextEngine:
                     meta.has_error != cur[-1].has_error or _boundary(meta) or len(cur) >= max_steps
                 )
             ) or (was_folded and meta.step > old[prev_id].end_step):
-                segs.append(_make_segment(idx, cur))
+                segs.append(_make_segment(idx, cur, step_tokens=step_tokens))
                 idx += 1
                 cur = [meta]
             else:
                 cur.append(meta)
-        segs.append(_make_segment(idx, cur))
+        segs.append(_make_segment(idx, cur, step_tokens=step_tokens))
 
         for s in segs:
             prev = old.get(s.id)
@@ -317,9 +328,18 @@ class CompactContextEngine:
         return idx
 
     # -- decision & compaction --------------------------------------------
-    def on_turn(self, meta: TurnMeta) -> CompactionPlan | None:
+    def on_turn(
+        self,
+        meta: TurnMeta,
+        *,
+        observed_prompt_tokens: int | None = None,
+        overhead_tokens: int = 0,
+    ) -> CompactionPlan | None:
         """Evaluate compaction budget after a turn and commit any resulting fold plan."""
-        plan = self.decide()
+        plan = self.decide(
+            observed_prompt_tokens=observed_prompt_tokens,
+            overhead_tokens=overhead_tokens,
+        )
         if plan.action != "HOLD":
             self.commit_fold(plan)
         return plan
@@ -329,10 +349,14 @@ class CompactContextEngine:
         *,
         force: bool = False,
         instructions: str | None = None,
+        observed_prompt_tokens: int | None = None,
+        overhead_tokens: int = 0,
     ) -> CompactionPlan:
         """Return a ``CompactionPlan`` (``HOLD`` or ``COMPACT``) for eligible unpinned segments."""
         with self._lock:
-            active_tokens = self._active_tokens()
+            est_tokens = self._active_tokens() + max(0, int(overhead_tokens or 0))
+            obs_tokens = max(0, int(observed_prompt_tokens or 0))
+            active_tokens = max(est_tokens, obs_tokens)
             trigger = self.config.context_budget * self.config.compact_trigger_ratio
             if not force and active_tokens < trigger:
                 return CompactionPlan(action="HOLD", reason="below_threshold")
@@ -389,24 +413,81 @@ class CompactContextEngine:
             self.commit_fold(plan)
         return plan
 
-    def _record_compaction_meta(self, meta: dict[str, Any] | None) -> None:
+    def _record_compaction_meta(self, meta: dict[str, Any] | None) -> dict[str, Any]:
         self.compaction_totals["compaction_calls"] += 1
+        prompt_toks = 0
+        cached_toks = 0
+        uncached_toks = 0
+        cache_write_toks = 0
+        completion_toks = 0
         if isinstance(meta, dict):
-            self.compaction_totals["prompt_tokens"] += int(meta.get("prompt_tokens") or 0)
-            self.compaction_totals["cached_tokens"] += int(meta.get("cached_tokens") or 0)
-            self.compaction_totals["completion_tokens"] += int(meta.get("completion_tokens") or 0)
+            prompt_toks = int(meta.get("prompt_tokens") or 0)
+            cached_toks = int(meta.get("cached_tokens") or 0)
+            cache_write_toks = int(meta.get("cache_write_tokens") or 0)
+            if "uncached_tokens" in meta and meta.get("uncached_tokens") is not None:
+                uncached_toks = int(meta.get("uncached_tokens") or 0)
+            else:
+                uncached_toks = max(0, prompt_toks - cached_toks - cache_write_toks)
+            completion_toks = int(meta.get("completion_tokens") or 0)
+            self.compaction_totals["prompt_tokens"] += prompt_toks
+            self.compaction_totals["cached_tokens"] += cached_toks
+            self.compaction_totals["uncached_tokens"] = (
+                int(self.compaction_totals.get("uncached_tokens", 0)) + uncached_toks
+            )
+            self.compaction_totals["cache_write_tokens"] = (
+                int(self.compaction_totals.get("cache_write_tokens", 0)) + cache_write_toks
+            )
+            self.compaction_totals["completion_tokens"] += completion_toks
 
-    def commit_fold(self, plan: CompactionPlan) -> None:
+        cost_usd: float | None = None
+        cache_saved_usd: float | None = None
+        if self.cost_model is not None and (prompt_toks > 0 or completion_toks > 0):
+            usage = TokenUsage(
+                prompt_tokens=prompt_toks,
+                cached_tokens=cached_toks,
+                uncached_tokens=uncached_toks,
+                cache_write_tokens=cache_write_toks,
+                completion_tokens=completion_toks,
+            )
+            rec_fn = getattr(self.cost_model, "record_llm_call", None)
+            if callable(rec_fn):
+                rec_fn(time.time())
+            turn_cost_fn = getattr(self.cost_model, "turn_cost", None)
+            if callable(turn_cost_fn):
+                cost_usd = turn_cost_fn(usage)
+                if isinstance(cost_usd, (int, float)):
+                    self.compaction_totals["cost_usd"] = float(
+                        self.compaction_totals.get("cost_usd", 0.0)
+                    ) + float(cost_usd)
+            savings_fn = getattr(self.cost_model, "savings", None)
+            if callable(savings_fn):
+                cache_saved_usd = savings_fn(usage)
+                if isinstance(cache_saved_usd, (int, float)):
+                    self.compaction_totals["cache_saved_usd"] = float(
+                        self.compaction_totals.get("cache_saved_usd", 0.0)
+                    ) + float(cache_saved_usd)
+
+        return {
+            "prompt_tokens": prompt_toks,
+            "cached_tokens": cached_toks,
+            "uncached_tokens": uncached_toks,
+            "cache_write_tokens": cache_write_toks,
+            "completion_tokens": completion_toks,
+            "cost_usd": cost_usd,
+            "cache_saved_usd": cache_saved_usd,
+        }
+
+    def commit_fold(self, plan: CompactionPlan) -> dict[str, Any] | None:
         """Commit a CompactionPlan; advance horizon_step monotonically forward only."""
         if plan.action == "HOLD" or not plan.segments:
-            return
+            return None
         with self._lock:
             seg_by_id = {s.id: s for s in self._segments}
             target_ids = [
                 sid for sid in plan.segments if sid in seg_by_id and not seg_by_id[sid].folded
             ]
             if not target_ids:
-                return
+                return None
             targets_snapshot = [seg_by_id[sid] for sid in target_ids]
             summarize_fn = self.summarize_fn
             summarize_messages: list[dict[str, Any]] | None = None
@@ -427,8 +508,17 @@ class CompactContextEngine:
                 llm_summary = raw.strip()
 
         with self._lock:
+            fold_meta: dict[str, Any] = {
+                "prompt_tokens": 0,
+                "cached_tokens": 0,
+                "uncached_tokens": 0,
+                "cache_write_tokens": 0,
+                "completion_tokens": 0,
+                "cost_usd": None,
+                "cache_saved_usd": None,
+            }
             if summarize_fn is not None and summarize_messages is not None:
-                self._record_compaction_meta(summary_meta)
+                fold_meta = self._record_compaction_meta(summary_meta)
             seg_by_id = {s.id: s for s in self._segments}
             targets = [
                 seg_by_id[sid]
@@ -436,7 +526,7 @@ class CompactContextEngine:
                 if sid in seg_by_id and not seg_by_id[sid].folded
             ]
             if not targets:
-                return
+                return None
 
             new_horizon = self._horizon_step
             for idx, seg in enumerate(targets):
@@ -452,12 +542,19 @@ class CompactContextEngine:
                         ]
                         seg.summary = _summarize(seg, seg_turns or self._turn_metas)
                 if seg.summary_tokens == 0:
-                    seg.summary_tokens = max(1, len(seg.summary) // 4)
+                    seg.summary_tokens = max(1, _estimate_tokens(seg.summary))
                 new_horizon = max(new_horizon, seg.end_step)
 
             self._horizon_step = max(self._horizon_step, new_horizon)
             self._rendered_cache = None
             self._rendered_steps = None
+            fold_result: dict[str, Any] = {
+                "folded_segments": [s.id for s in targets],
+                "horizon_step": self._horizon_step,
+                **fold_meta,
+            }
+            self.last_compaction_result = dict(fold_result)
+            return fold_result
 
     def set_pinned(self, segment_id: str, pinned: bool) -> bool:
         """Pin or unpin a single segment by ID to exclude it from automatic compaction."""
@@ -486,46 +583,59 @@ class CompactContextEngine:
         return self._turn_metas[-1].step if self._turn_metas else 0
 
     def _active_tokens(self) -> int:
-        total = 0
-        for m in self.render():
-            c = m.get("content", "")
-            if not isinstance(c, list):
-                total += len(str(c)) // 4
-            else:
-                for x in c:
-                    if not isinstance(x, dict):
-                        continue
-                    if x.get("type") == "image":
-                        total += 1000
-                    else:
-                        total += len(str(x.get("text", ""))) // 4
-            tool_calls = m.get("tool_calls")
-            if isinstance(tool_calls, list):
-                for tc in tool_calls:
-                    if isinstance(tc, dict):
-                        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
-                        total += (
-                            len(str(fn.get("name") or tc.get("name") or ""))
-                            + len(str(fn.get("arguments") or ""))
-                        ) // 4
-            reasoning = m.get("reasoning_content")
-            if isinstance(reasoning, str) and reasoning:
-                total += len(reasoning) // 4
-            blocks = m.get("content_blocks")
-            if isinstance(blocks, list) and not isinstance(c, list):
-                for blk in blocks:
-                    if isinstance(blk, dict):
-                        btype = blk.get("type")
-                        if btype in ("thinking", "text"):
-                            total += len(str(blk.get("thinking") or blk.get("text") or "")) // 4
-                        elif btype == "tool_use":
-                            total += len(str(blk.get("input") or "")) // 4
-        return total
+        return sum(_estimate_message_tokens(m) for m in self.render())
 
 
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+
+
+def _estimate_tokens(text: str) -> int:
+    """Estimate token count for ``text`` (ASCII ~4 chars/tok, non-ASCII/CJK ~1 char/tok)."""
+    if not text:
+        return 0
+    if text.isascii():
+        return len(text) // 4
+    non_ascii = sum(1 for ch in text if ord(ch) > 127)
+    ascii_chars = len(text) - non_ascii
+    return (ascii_chars // 4) + non_ascii
+
+
+def _estimate_message_tokens(m: dict[str, Any]) -> int:
+    total = 0
+    c = m.get("content", "")
+    if not isinstance(c, list):
+        total += _estimate_tokens(str(c))
+    else:
+        for x in c:
+            if not isinstance(x, dict):
+                continue
+            if x.get("type") == "image":
+                total += 1000
+            else:
+                total += _estimate_tokens(str(x.get("text", "")))
+    tool_calls = m.get("tool_calls")
+    if isinstance(tool_calls, list):
+        for tc in tool_calls:
+            if isinstance(tc, dict):
+                fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                total += _estimate_tokens(
+                    str(fn.get("name") or tc.get("name") or "") + str(fn.get("arguments") or "")
+                )
+    reasoning = m.get("reasoning_content")
+    if isinstance(reasoning, str) and reasoning:
+        total += _estimate_tokens(reasoning)
+    blocks = m.get("content_blocks")
+    if isinstance(blocks, list) and not isinstance(c, list):
+        for blk in blocks:
+            if isinstance(blk, dict):
+                btype = blk.get("type")
+                if btype in ("thinking", "text"):
+                    total += _estimate_tokens(str(blk.get("thinking") or blk.get("text") or ""))
+                elif btype == "tool_use":
+                    total += _estimate_tokens(str(blk.get("input") or ""))
+    return total
 
 
 def _assistant_tool_calls(msg: dict[str, Any]) -> list[tuple[str, str]] | None:
@@ -567,12 +677,21 @@ def _boundary(a: TurnMeta) -> bool:
     return False
 
 
-def _make_segment(idx: int, turns: list[TurnMeta]) -> ContextSegment:
+def _make_segment(
+    idx: int,
+    turns: list[TurnMeta],
+    *,
+    step_tokens: dict[int, int] | None = None,
+) -> ContextSegment:
     start = turns[0].step
     end = turns[-1].step
     has_err = any(t.has_error for t in turns)
     status = "done" if not has_err else "active"
     raw_tokens = sum(max(1, t.raw_chars // 4) for t in turns)
+    if step_tokens is not None:
+        seen_steps = dict.fromkeys(t.step for t in turns)
+        ledger_tokens = sum(step_tokens.get(st, 0) for st in seen_steps)
+        raw_tokens = max(raw_tokens, ledger_tokens)
     files: list[str] = []
     for t in turns:
         files.extend(t.file_paths)

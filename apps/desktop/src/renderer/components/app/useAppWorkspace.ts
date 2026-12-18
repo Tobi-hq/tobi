@@ -335,6 +335,7 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
       activeProjectId,
       client,
       ensureConnected,
+      llmAutoApprove,
       managedProjects,
       notify,
       openThread,

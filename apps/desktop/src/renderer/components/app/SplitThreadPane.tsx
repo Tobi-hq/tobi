@@ -3,8 +3,9 @@
  * empty New Conversation landing view bound to the split slot, or an active
  * `ThreadView` powered by `useSplitPaneThread`.
  */
-import { Suspense, lazy, memo, useCallback, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { TobiRpcClient, TransportStatus } from '../../../rpc/client';
+import type { StreamStore } from '../../state/stream';
 import type {
   ActivityEvent,
   CommandDescriptor,
@@ -58,6 +59,9 @@ export interface SplitThreadPaneProps {
   isThreadOpenElsewhere: (tid: string, exclude: 'primary' | 'secondary') => boolean;
   onSecondaryThreadChange: (thread: Thread | null) => void;
   onPendingApprovalChange: (approval: PendingApproval | null) => void;
+  onSecondaryInspectorBridgeChange?: (
+    bridge: { streamStore: StreamStore; onSendWidgetPrompt: (text: string) => void } | null,
+  ) => void;
   client: TobiRpcClient;
   transportStatus: TransportStatus;
   serverReloadSeq: number;
@@ -140,7 +144,9 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
     isThreadOpenElsewhere,
     onSecondaryThreadChange,
     onPendingApprovalChange,
+    onSecondaryInspectorBridgeChange,
     client,
+    transportStatus,
     serverReloadSeq,
     recentThreads,
     providers,
@@ -200,6 +206,27 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
     onTasksRefreshNeeded,
   });
 
+  const sendTurnRef = useRef(sp.sendTurn);
+  sendTurnRef.current = sp.sendTurn;
+  const runningRef = useRef(sp.running);
+  runningRef.current = sp.running;
+
+  const sendSecondaryWidgetPrompt = useCallback((text: string) => {
+    const clean = text.trim();
+    if (!clean || runningRef.current) return;
+    void sendTurnRef.current(clean);
+  }, []);
+
+  useEffect(() => {
+    onSecondaryInspectorBridgeChange?.({
+      streamStore: sp.streamStore,
+      onSendWidgetPrompt: sendSecondaryWidgetPrompt,
+    });
+    return () => {
+      onSecondaryInspectorBridgeChange?.(null);
+    };
+  }, [onSecondaryInspectorBridgeChange, sendSecondaryWidgetPrompt, sp.streamStore]);
+
   if (!sp.thread) {
     return (
       <main
@@ -249,6 +276,7 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       onBackToParent={(pid) => onSelectPaneThread(pid)}
       workspaceRoot={sp.thread.workspace_root}
       running={sp.running}
+      disabled={!transportStatus.connected}
       runningBackgroundCount={runningBackgroundCount}
       runningThreads={runningAgentThreads}
       runningSubagents={runningSubagents}
@@ -306,7 +334,7 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       }}
       onSendWidgetPrompt={(text) => {
         onFocus();
-        if (text.trim()) void sp.sendTurn(text.trim());
+        if (text.trim() && !sp.running) void sp.sendTurn(text.trim());
       }}
       telemetry={sp.telemetry}
       onPin={(id, p) => void sp.onPin(id, p)}
@@ -473,6 +501,7 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
     },
     [
       client,
+      llmAutoApprove,
       managedProjects,
       onSelectPaneThread,
       agentMode,

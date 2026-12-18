@@ -29,42 +29,44 @@ export function seedStreamFromAttach(
       ? attached.replay_events
       : [];
 
+  const baseline = initialState();
+  for (const a of threadSnap.pending_approvals ?? []) {
+    baseline.pendingApprovals[a.approval_id] = a;
+  }
+  if (threadSnap.pending_plan_approval) {
+    baseline.pendingPlanApproval = threadSnap.pending_plan_approval;
+  }
+  if (threadSnap.pending_question) {
+    baseline.pendingQuestion = threadSnap.pending_question;
+  }
+
   const normalizedReplay = replayEvents.map((evt) =>
     evt.replay === true ? evt : { ...evt, replay: evt.replay ?? true },
   );
-  let seeded = applyEvents(initialState(), normalizedReplay);
+  let seeded = applyEvents(baseline, normalizedReplay);
   if (initialOptimisticPrompt && seeded.rows.length === 0) {
     seeded = appendOptimisticPrompt(seeded, initialOptimisticPrompt);
   }
 
-  for (const a of threadSnap.pending_approvals ?? []) {
-    seeded.pendingApprovals[a.approval_id] = a;
-  }
   if (seeded.activeTurn?.status === 'cancelled') {
     seeded.planGoal = '';
     seeded.planSteps = [];
   } else if (
     Boolean(threadSnap.active_turn_id) ||
-    Boolean(threadSnap.pending_plan_approval) ||
+    Boolean(seeded.pendingPlanApproval) ||
     seeded.planSteps.length === 0
   ) {
     if (typeof threadSnap.plan_goal === 'string') {
       seeded.planGoal = threadSnap.plan_goal;
     }
     if (Array.isArray(threadSnap.plan_steps) && threadSnap.plan_steps.length > 0) {
-      const isIdle = !threadSnap.active_turn_id && !threadSnap.pending_plan_approval;
+      const isIdle = !threadSnap.active_turn_id && !seeded.pendingPlanApproval;
       seeded.planSteps = isIdle
         ? threadSnap.plan_steps.map((s) =>
             s.status === 'in_progress' ? { ...s, status: 'abandoned' } : s,
           )
         : threadSnap.plan_steps;
     }
-  }
-  if (threadSnap.pending_plan_approval) {
-    seeded.pendingPlanApproval = threadSnap.pending_plan_approval;
-  }
-  if (threadSnap.pending_question) {
-    seeded.pendingQuestion = threadSnap.pending_question;
   }
   if (
     threadSnap.active_turn_id &&
@@ -94,6 +96,34 @@ export function seedStreamFromAttach(
       }
       return r;
     });
+    let approvalsChanged = false;
+    const nextApprovals = { ...seeded.pendingApprovals };
+    for (const [aid, ap] of Object.entries(nextApprovals)) {
+      const apTurnId = (ap as unknown as { turn_id?: string }).turn_id;
+      if (!staleTurnId || !apTurnId || apTurnId === staleTurnId) {
+        delete nextApprovals[aid];
+        approvalsChanged = true;
+      }
+    }
+    if (approvalsChanged) {
+      seeded.pendingApprovals = nextApprovals;
+    }
+    if (
+      seeded.pendingPlanApproval &&
+      (!staleTurnId ||
+        !seeded.pendingPlanApproval.turn_id ||
+        seeded.pendingPlanApproval.turn_id === staleTurnId)
+    ) {
+      seeded.pendingPlanApproval = null;
+    }
+    if (
+      seeded.pendingQuestion &&
+      (!staleTurnId ||
+        !seeded.pendingQuestion.turn_id ||
+        seeded.pendingQuestion.turn_id === staleTurnId)
+    ) {
+      seeded.pendingQuestion = null;
+    }
   }
   seeded.headSeq = Math.max(seeded.headSeq, headSeq ?? 0);
 

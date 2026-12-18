@@ -41,6 +41,7 @@ export interface ThreadViewProps {
   onBackToParent?: (parentThreadId: string) => void;
   workspaceRoot?: string | null;
   running: boolean;
+  disabled?: boolean;
   runningBackgroundCount?: number;
   runningThreads?: RunningAgentThread[];
   runningSubagents?: SubagentRunRecord[];

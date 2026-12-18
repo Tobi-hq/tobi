@@ -1547,7 +1547,7 @@ def classify_command_risk(
             category="policy_deny",
             reason=f"command denied by [permissions].deny rule {denied_pat!r}",
             requires_approval=True,
-            blocked_in_sandbox=(policy != "danger-full-access"),
+            blocked_in_sandbox=True,
             blocked_in_plan_mode=True,
             matched_rule=denied_pat,
             permission_override="deny",

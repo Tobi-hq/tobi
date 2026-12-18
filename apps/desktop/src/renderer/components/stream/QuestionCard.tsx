@@ -23,10 +23,12 @@ export const QuestionCard = memo(function QuestionCard({
   question,
   client,
   threadId,
+  keyboardEnabled = true,
 }: {
   question: PendingQuestion;
   client: TobiRpcClient;
   threadId: string;
+  keyboardEnabled?: boolean;
 }) {
   const { t } = useI18n();
   const questions = useMemo(() => question.questions ?? [], [question.questions]);
@@ -36,6 +38,7 @@ export const QuestionCard = memo(function QuestionCard({
   const [drafts, setDrafts] = useState<Record<string, DraftAnswer>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const otherInputRef = useRef<HTMLInputElement>(null);
 
   const safeIdx = Math.min(Math.max(stepIdx, 0), Math.max(0, questions.length - 1));
@@ -136,13 +139,28 @@ export const QuestionCard = memo(function QuestionCard({
   }, [busy, hasAnyAnswer, isLastStep, questions.length, submit]);
 
   useEffect(() => {
-    if (collapsed || busy || !activeQ) return undefined;
+    if (!keyboardEnabled || collapsed || busy || !activeQ) return undefined;
     const allowOther = activeQ.allow_other !== false || activeQ.options.length === 0;
     const totalRows = activeQ.options.length + (allowOther ? 1 : 0);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typeof document !== 'undefined' && document.querySelector('[role="dialog"], [aria-modal="true"]')) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
+      const myPane = cardRef.current?.closest('main') ?? null;
+      if (myPane) {
+        if (myPane.getAttribute('data-pane-focused') === 'false') return;
+        const targetPane = target?.closest?.('main') ?? null;
+        if (targetPane && targetPane !== myPane) return;
+        const activeEl =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        const activePane = activeEl?.closest?.('main') ?? null;
+        if (activePane && activePane !== myPane) return;
+      }
       const inEditable =
         target != null &&
         (target.tagName === 'INPUT' ||
@@ -211,6 +229,7 @@ export const QuestionCard = memo(function QuestionCard({
     collapsed,
     focusedRowIdx,
     handlePrimaryAction,
+    keyboardEnabled,
     questions.length,
     submit,
     toggleOption,
@@ -225,7 +244,10 @@ export const QuestionCard = memo(function QuestionCard({
   const otherActive = activeDraft.otherText.trim().length > 0;
 
   return (
-    <div className="mb-3 overflow-hidden rounded-2xl border border-hairline bg-surface-container-lowest shadow-popover">
+    <div
+      ref={cardRef}
+      className="mb-3 overflow-hidden rounded-2xl border border-hairline bg-surface-container-lowest shadow-popover"
+    >
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Icon name="help_outline" size={16} className="shrink-0 text-on-surface-variant" />

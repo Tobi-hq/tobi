@@ -14,6 +14,7 @@ and recursion invariants:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import re
 import shutil
@@ -26,10 +27,22 @@ from typing import Any
 
 from tobi_core.types import TokenUsage, TurnMeta
 
+from ..kernel.approval_rules import normalize_approval_policy
 from ..paths import tobi_home
 from ..sandbox.subproc import run_sync
 from ..tools.core import ToolResult
 from ..tools.registry import ToolSpec, _obj_schema
+
+_SANDBOX_POLICY_RANK: dict[str, int] = {
+    "read-only": 0,
+    "workspace-write": 1,
+    "danger-full-access": 2,
+}
+_APPROVAL_POLICY_RANK: dict[str, int] = {
+    "always-ask": 0,
+    "on-request": 1,
+    "never": 2,
+}
 
 SUBAGENT_RESULT_INLINE_CHARS = 6_000
 
@@ -725,6 +738,61 @@ class SubagentManager:
             None,
         )
 
+    def _sync_parent_policy_to_child_sync(self, parent: Any, child: Any) -> None:
+        """Propagate tightened parent sandbox/approval policies down to an existing child."""
+        if parent is None or child is None:
+            return
+        store = getattr(self.kernel, "store", None)
+        parent_sbx = str(getattr(parent, "sandbox_policy", "") or "")
+        child_sbx = str(getattr(child, "sandbox_policy", "") or "")
+        if (
+            parent_sbx in _SANDBOX_POLICY_RANK
+            and child_sbx in _SANDBOX_POLICY_RANK
+            and _SANDBOX_POLICY_RANK[parent_sbx] < _SANDBOX_POLICY_RANK[child_sbx]
+        ):
+            child.sandbox_policy = parent_sbx
+            if getattr(child, "sandbox", None) is not None:
+                child.sandbox.policy = parent_sbx
+            child_sess = getattr(child, "sandbox_session", None)
+            parent_sess = getattr(parent, "sandbox_session", None)
+            if child_sess is not None and child_sess is not parent_sess:
+                set_policy_fn = getattr(child_sess, "set_policy", None)
+                if callable(set_policy_fn):
+                    res = set_policy_fn(parent_sbx)
+                    if inspect.isawaitable(res):
+                        try:
+                            asyncio.get_running_loop().create_task(res)
+                        except RuntimeError:
+                            pass
+                else:
+                    child_sess.policy = parent_sbx
+                    if hasattr(child_sess, "_launcher"):
+                        child_sess._launcher.policy = parent_sbx
+                    if hasattr(child_sess, "_fs_helper"):
+                        child_sess._fs_helper.policy = parent_sbx
+            if hasattr(child, "allow_thread_tools"):
+                child.allow_thread_tools.clear()
+            if store is not None and hasattr(store, "update_thread"):
+                try:
+                    store.update_thread(child.thread_id, sandbox_policy=parent_sbx)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        parent_ap_raw = getattr(parent, "approval_policy", None)
+        child_ap_raw = getattr(child, "approval_policy", None)
+        if parent_ap_raw and child_ap_raw:
+            parent_ap = normalize_approval_policy(parent_ap_raw)
+            child_ap = normalize_approval_policy(child_ap_raw)
+            if _APPROVAL_POLICY_RANK.get(parent_ap, 1) < _APPROVAL_POLICY_RANK.get(child_ap, 1):
+                child.approval_policy = parent_ap
+                if hasattr(child, "allow_thread_tools"):
+                    child.allow_thread_tools.clear()
+                if store is not None and hasattr(store, "update_thread"):
+                    try:
+                        store.update_thread(child.thread_id, approval_policy=parent_ap)
+                    except Exception:  # noqa: BLE001
+                        pass
+
     def _ensure_child_thread(
         self,
         parent: Any,
@@ -736,6 +804,7 @@ class SubagentManager:
         child_tid = run.child_thread_id
         existing = self.kernel.threads.get(child_tid)
         if existing is not None:
+            self._sync_parent_policy_to_child_sync(parent, existing)
             self._attach_child_listener(child_tid, run)
             return existing
 
@@ -787,6 +856,19 @@ class SubagentManager:
             sender_name=handle,
             child_thread_id=child_tid,
         )
+        parent_backend = str(getattr(parent, "sandbox_backend", "local-os") or "local-os")
+        parent_session = getattr(parent, "sandbox_session", None)
+        inherited_session = (
+            parent_session
+            if (
+                parent_session is not None
+                and (
+                    parent_backend != "local-os"
+                    or getattr(parent_session, "fs_mode", "host_shared") == "proxied"
+                )
+            )
+            else None
+        )
         title = f"{run.role} ({run.profile})"
         child_st = self.kernel._new_thread_state(
             thread_id=child_tid,
@@ -806,6 +888,8 @@ class SubagentManager:
             readonly_roots=list(getattr(parent, "readonly_roots", []) or ()),
             parent_thread_id=parent.thread_id,
             subagent_run_id=run.run_id,
+            sandbox_backend=parent_backend,
+            sandbox_session=inherited_session,
             extra_core_tools=board_tools,
             allow_subagent_tool=False,
             allowed_tools=list(run.allowed_tools),
@@ -1012,6 +1096,7 @@ class SubagentManager:
         )
 
         parent_st = getattr(self.kernel, "threads", {}).get(run.thread_id)
+        self._sync_parent_policy_to_child_sync(parent_st, child_st)
         run.done_event.clear()
         run.status = "running"
         run.result_text = ""

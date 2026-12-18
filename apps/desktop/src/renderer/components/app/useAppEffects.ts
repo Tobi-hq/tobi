@@ -7,12 +7,12 @@
  */
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { TobiRpcClient, TransportStatus } from '../../../rpc/client';
-import type { CommandDescriptor, Telemetry, Thread, ThreadEventParams } from '../../../rpc/protocol';
+import type { CommandDescriptor, Effort, Telemetry, Thread, ThreadEventParams } from '../../../rpc/protocol';
 import { parseTelemetry } from '../../../rpc/parse.mjs';
 import { useI18n } from '../../i18n';
 import type { StreamStore } from '../../state/stream';
 import { applyPluginThemeById } from '../../state/theme';
-import { flagsToAgentMode, type AgentMode } from '../Composer';
+import { flagsToAgentMode, policiesToTier, type AgentMode, type SecurityTier } from '../Composer';
 import { pullSettings, type SettingValue } from '../settings/model';
 import { maybeSendSystemNotification, useFeedback } from '../ui';
 import type { Theme } from './storage';
@@ -31,6 +31,10 @@ export interface UseAppEffectsParams {
   setTheme: Dispatch<SetStateAction<Theme>>;
   setTelemetry: Dispatch<SetStateAction<Telemetry | null>>;
   setThread: Dispatch<SetStateAction<Thread | null>>;
+  setTier?: Dispatch<SetStateAction<SecurityTier>>;
+  setSelectedProvider?: Dispatch<SetStateAction<string | undefined>>;
+  setSelectedModel?: Dispatch<SetStateAction<string | undefined>>;
+  setReasoningEffort?: Dispatch<SetStateAction<Effort | 'default'>>;
   setAgentMode?: Dispatch<SetStateAction<AgentMode>>;
   setLlmAutoApprove?: Dispatch<SetStateAction<boolean>>;
   setDiffRefresh: Dispatch<SetStateAction<number>>;
@@ -66,6 +70,10 @@ export function useAppEffects({
   setTheme,
   setTelemetry,
   setThread,
+  setTier,
+  setSelectedProvider,
+  setSelectedModel,
+  setReasoningEffort,
   setAgentMode,
   setLlmAutoApprove,
   setDiffRefresh,
@@ -190,10 +198,11 @@ export function useAppEffects({
           const hasGm = typeof s.goal_mode === 'boolean';
           if (hasPm || hasGm) {
             setThread((prev) => {
-              const nextPm = hasPm ? (s.plan_mode as boolean) : Boolean(prev?.plan_mode);
-              const nextGm = hasGm ? (s.goal_mode as boolean) : Boolean(prev?.goal_mode);
+              if (!prev || prev.thread_id !== evt.thread_id) return prev;
+              const nextPm = hasPm ? (s.plan_mode as boolean) : Boolean(prev.plan_mode);
+              const nextGm = hasGm ? (s.goal_mode as boolean) : Boolean(prev.goal_mode);
               setAgentMode?.(flagsToAgentMode(nextPm, nextGm));
-              return prev ? { ...prev, plan_mode: nextPm, goal_mode: nextGm } : prev;
+              return { ...prev, plan_mode: nextPm, goal_mode: nextGm };
             });
             if (!activeThreadIdRef.current) {
               setAgentMode?.(
@@ -207,7 +216,47 @@ export function useAppEffects({
           const la = s.llm_auto_approve;
           if (typeof la === 'boolean') {
             setLlmAutoApprove?.(la);
-            setThread((prev) => (prev ? { ...prev, llm_auto_approve: la } : prev));
+            setThread((prev) =>
+              prev && prev.thread_id === evt.thread_id ? { ...prev, llm_auto_approve: la } : prev,
+            );
+          }
+          const hasProvider = typeof s.provider === 'string';
+          const hasModel = typeof s.model === 'string';
+          if (hasProvider) setSelectedProvider?.(s.provider as string);
+          if (hasModel) setSelectedModel?.(s.model as string);
+          if (hasProvider || hasModel) {
+            setThread((prev) => {
+              if (!prev || prev.thread_id !== evt.thread_id) return prev;
+              return {
+                ...prev,
+                ...(hasProvider ? { provider: s.provider as string } : {}),
+                ...(hasModel ? { model: s.model as string } : {}),
+              };
+            });
+          }
+          const hasSandbox = typeof s.sandbox_policy === 'string';
+          const hasApproval = typeof s.approval_policy === 'string';
+          if (hasSandbox || hasApproval) {
+            setThread((prev) => {
+              if (!prev || prev.thread_id !== evt.thread_id) return prev;
+              const nextSandbox = hasSandbox
+                ? (s.sandbox_policy as Thread['sandbox_policy'])
+                : prev.sandbox_policy;
+              const nextApproval = hasApproval
+                ? (s.approval_policy as Thread['approval_policy'])
+                : prev.approval_policy;
+              setTier?.(policiesToTier(nextSandbox, nextApproval));
+              return { ...prev, sandbox_policy: nextSandbox, approval_policy: nextApproval };
+            });
+          }
+          if (typeof s.reasoning_effort === 'string' || s.reasoning_effort === null) {
+            const rawEff = s.reasoning_effort as Effort | 'default' | '' | null;
+            const nextEffState: Effort | 'default' = !rawEff || rawEff === 'default' ? 'default' : rawEff;
+            const nextThreadEff: Effort | null = !rawEff || rawEff === 'default' ? null : rawEff;
+            setReasoningEffort?.(nextEffState);
+            setThread((prev) =>
+              prev && prev.thread_id === evt.thread_id ? { ...prev, reasoning_effort: nextThreadEff } : prev,
+            );
           }
         }
         return;
@@ -375,10 +424,14 @@ export function useAppEffects({
     setDiffRefresh,
     setLlmAutoApprove,
     setAgentMode,
+    setReasoningEffort,
+    setSelectedModel,
+    setSelectedProvider,
     setTasksRefreshToken,
     setTelemetry,
     setTheme,
     setThread,
+    setTier,
     setTransportStatus,
     streamStore,
     t,

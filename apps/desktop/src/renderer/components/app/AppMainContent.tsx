@@ -7,6 +7,7 @@
  */
 import { Suspense, lazy, memo, useCallback, useState, type DragEvent } from 'react';
 import { isLocalRestartableTransport } from '../../../rpc/client';
+import type { StreamStore } from '../../state/stream';
 import { useI18n } from '../../i18n';
 import { folderName } from '../LeftRail';
 import { ThreadView } from '../ThreadView';
@@ -46,6 +47,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
     telemetryOpen,
     setTelemetryOpen,
     railControls,
+    serverReloadSeq,
     setServerReloadSeq,
     refreshExtensions,
     refreshProviders,
@@ -138,6 +140,10 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
   const { t } = useI18n();
   const { toast, notify } = useFeedback();
   const [dragZone, setDragZone] = useState<SplitDropZone>(null);
+  const [secondaryInspectorBridge, setSecondaryInspectorBridge] = useState<{
+    streamStore: StreamStore;
+    onSendWidgetPrompt: (text: string) => void;
+  } | null>(null);
   const parentIsArchived = Boolean(
     thread?.parent_thread_id &&
       !thread.subagent_meta &&
@@ -145,8 +151,18 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
   );
 
   const hasSplit = Boolean(split.secondaryPane);
-  const inspectorThread =
-    split.focusedPane === 'secondary' && split.secondaryThread ? split.secondaryThread : thread;
+  const secondaryInspectorActive = Boolean(
+    split.focusedPane === 'secondary' && split.secondaryThread,
+  );
+  const inspectorThread = secondaryInspectorActive ? split.secondaryThread : thread;
+  const inspectorStreamStore =
+    secondaryInspectorActive && secondaryInspectorBridge
+      ? secondaryInspectorBridge.streamStore
+      : streamStore;
+  const inspectorSendWidgetPrompt =
+    secondaryInspectorActive && secondaryInspectorBridge
+      ? secondaryInspectorBridge.onSendWidgetPrompt
+      : onSendWidgetPrompt;
 
   const computeDropZone = useCallback((e: DragEvent<HTMLDivElement>): SplitDropZone => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -400,6 +416,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onBackToParent={handleBackToParent}
                     workspaceRoot={thread.workspace_root}
                     running={running}
+                    disabled={!transportStatus.connected}
                     runningBackgroundCount={runningBackgroundCount}
                     runningThreads={runningAgentThreads}
                     runningSubagents={runningSubagents}
@@ -610,9 +627,10 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                       isThreadOpenElsewhere={split.isThreadOpenElsewhere}
                       onSecondaryThreadChange={split.setSecondaryThread}
                       onPendingApprovalChange={split.setSecondaryPendingApproval}
+                      onSecondaryInspectorBridgeChange={setSecondaryInspectorBridge}
                       client={client}
                       transportStatus={transportStatus}
-                      serverReloadSeq={transportStatus.connected ? 1 : 0}
+                      serverReloadSeq={serverReloadSeq ?? (transportStatus.connected ? 1 : 0)}
                       recentThreads={recentThreads}
                       managedProjects={managedProjects}
                       resolvedWorkspaceRoot={resolvedWorkspaceRoot}
@@ -691,7 +709,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 selectedModel={selectedModel}
                 sendShortcut={sendShortcut}
                 vimMode={vimMode}
-                streamStore={streamStore}
+                streamStore={inspectorStreamStore}
                 onClose={() => setInspectorOpen(false)}
                 onOpenPlugins={() => setView('plugins')}
                 onOpenThread={(tid) => void resumeThread(tid)}
@@ -699,7 +717,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                 tabRequest={inspectorTabRequest}
                 planDoc={planDoc}
                 widgetDoc={widgetDoc}
-                onSendWidgetPrompt={onSendWidgetPrompt}
+                onSendWidgetPrompt={inspectorSendWidgetPrompt}
               />
             )}
           </>

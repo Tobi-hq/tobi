@@ -13,8 +13,9 @@ export function TelemetryDetailsSection({ telemetry }: { telemetry: Telemetry })
   const pTok = Math.max(0, telemetry.prompt_tokens);
   const cTok = Math.max(0, telemetry.cached_tokens);
   const oTok = Math.max(0, telemetry.output_tokens);
-  const tokSum = pTok + cTok + oTok;
-  const pPct = tokSum > 0 ? (pTok / tokSum) * 100 : 0;
+  const uncachedTok = Math.max(0, pTok - cTok);
+  const tokSum = uncachedTok + cTok + oTok;
+  const pPct = tokSum > 0 ? (uncachedTok / tokSum) * 100 : 0;
   const cPct = tokSum > 0 ? (cTok / tokSum) * 100 : 0;
   const oPct = tokSum > 0 ? Math.max(0, 100 - pPct - cPct) : 0;
 

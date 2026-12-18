@@ -36,6 +36,7 @@ from .models import (
     ACTIVE_RUN_STATUSES,
     AutomationDefinition,
 )
+from .repo_loader import min_restrictive_sandbox_policy
 
 
 class AutomationSchedulerMixin:
@@ -59,6 +60,25 @@ class AutomationSchedulerMixin:
                     },
                 )
         defn = AutomationDefinition.model_validate(rec["definition"])
+        if rec["source"] == "repo":
+            ws = rec.get("workspace_root") or (
+                str(Path(workspace_root).resolve()) if workspace_root else self.default_workspace
+            )
+            trust_row = None
+            if rec.get("rel_path"):
+                trust_row = self.store.get_automation_trust(ws, rel_path=rec["rel_path"])
+            if trust_row is None:
+                trust_row = self.store.get_automation_trust(ws, automation_id=defn.id)
+            granted = trust_row.get("granted_policy") if trust_row else None
+            if granted:
+                eff_policy = min_restrictive_sandbox_policy(
+                    defn.execution.sandbox_policy, str(granted)
+                )
+                defn.execution.sandbox_policy = eff_policy
+                if isinstance(rec.get("definition"), dict) and isinstance(
+                    rec["definition"].get("execution"), dict
+                ):
+                    rec["definition"]["execution"]["sandbox_policy"] = eff_policy
         self._validate_definition(defn)
         return rec, defn
 

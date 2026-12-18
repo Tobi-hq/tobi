@@ -174,6 +174,9 @@ class AcpAdapter:
         self._thread_to_session: dict[str, str] = {}
         self._active_turn: dict[str, str] = {}  # acp_session_id -> turn_id
         self._pending_approvals: dict[str, dict[str, Any]] = {}  # thread_id -> approval
+        self._pending_permission_requests: dict[
+            int | str, tuple[str, str, str | None, asyncio.Future[dict[str, Any]]]
+        ] = {}
         self._event_task: asyncio.Task[None] | None = None
         self._outbound_events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._writer_task: asyncio.Task[None] | None = None
@@ -213,10 +216,14 @@ class AcpAdapter:
                     break
                 if "method" in msg:
                     await self._handle_incoming(msg)
-                # responses to our own outgoing requests are ignored (adapter is
-                # primarily server; capability requests are best-effort)
+                elif "id" in msg and ("result" in msg or "error" in msg):
+                    await self._handle_response(msg)
             return 0
         finally:
+            for _rid, (_sid, _tid, _aid, fut) in list(self._pending_permission_requests.items()):
+                if not fut.done():
+                    fut.cancel()
+            self._pending_permission_requests.clear()
             if self._writer_task is not None and not self._writer_task.done():
                 self._writer_task.cancel()
                 try:
@@ -260,8 +267,9 @@ class AcpAdapter:
             return await self._on_session_prompt(params)
         if method == "session/cancel":
             return await self._on_session_cancel(params)
+        if method == "session/set_mode":
+            return await self._on_session_set_mode(params)
         if method in (
-            "session/set_mode",
             "session/set_model",
             "session/update",
             "session/request_permission",
@@ -366,6 +374,47 @@ class AcpAdapter:
             cancel_params["turn_id"] = turn_id
         await self._rpc("turn.cancel", cancel_params)
         return {"ok": True}
+
+    async def _on_session_set_mode(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_initialized()
+        acp_session_id = params.get("sessionId") or params.get("session_id")
+        thread_id = self._sessions.get(acp_session_id) if acp_session_id else None
+        if thread_id is None:
+            raise ValueError(f"unknown session: {acp_session_id}")
+        raw_mode = (
+            params["modeId"]
+            if "modeId" in params
+            else (params["mode_id"] if "mode_id" in params else params.get("mode"))
+        )
+        cfg = _map_acp_mode_to_thread_config(raw_mode)
+        await self._rpc("thread.configure", {"thread_id": thread_id, **cfg})
+        return {"ok": True, "sessionId": acp_session_id, "threadId": thread_id, **cfg}
+
+    async def _handle_response(self, msg: dict[str, Any]) -> None:
+        """Handle an incoming JSON-RPC response to an outgoing adapter request."""
+        rid = msg.get("id")
+        if rid is None:
+            return
+        pending = self._pending_permission_requests.pop(rid, None)
+        if pending is None:
+            return
+        _acp_session_id, thread_id, approval_id, fut = pending
+        if not fut.done():
+            fut.set_result(msg)
+        last = getattr(self, "_last_permission_request", None)
+        if last is not None and last[0] == rid:
+            self._last_permission_request = None
+        self._pending_approvals.pop(thread_id, None)
+        if approval_id is not None:
+            decision = _extract_permission_decision(msg)
+            await self._rpc(
+                "approval.resolve",
+                {
+                    "thread_id": thread_id,
+                    "approval_id": approval_id,
+                    "decision": decision,
+                },
+            )
 
     # -- kernel event -> ACP session/update --------------------------------
 
@@ -482,23 +531,26 @@ class AcpAdapter:
                 ],
             },
         }
-        await self._channel.write(request)
-        # The ADE's response (a JSON-RPC response with matching id) is handled by
-        # a dedicated reader; for headless tests the ACP helper calls
-        # resolve_permission directly.
+        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._pending_permission_requests[rid] = (acp_session_id, thread_id, approval_id, fut)
         self._last_permission_request = (rid, acp_session_id, thread_id, approval_id)
+        await self._channel.write(request)
 
     async def resolve_permission(self, decision: str) -> dict[str, Any]:
         """Resolve the most recent permission request (maps to approval.resolve)."""
         req = getattr(self, "_last_permission_request", None)
         if req is None:
             return {"accepted": False, "reason": "no pending permission"}
-        _rid, _acp_session_id, thread_id, approval_id = req
+        rid, _acp_session_id, thread_id, approval_id = req
+        pending = self._pending_permission_requests.pop(rid, None)
+        if pending is not None and not pending[3].done():
+            pending[3].set_result({"result": {"decision": decision}})
         result = await self._rpc(
             "approval.resolve",
             {"thread_id": thread_id, "approval_id": approval_id, "decision": decision},
         )
         self._last_permission_request = None
+        self._pending_approvals.pop(thread_id, None)
         return result
 
     async def _emit_available_commands(self, acp_session_id: str, thread_id: str) -> None:
@@ -626,6 +678,164 @@ def _pick(obj: Any, *keys: str) -> Any:
             if k in obj:
                 return obj[k]
     return None
+
+
+_VALID_SANDBOX_POLICIES = frozenset({"read-only", "workspace-write", "danger-full-access"})
+_VALID_APPROVAL_POLICIES = frozenset({"always-ask", "on-request", "never"})
+
+_ACP_MODE_PRESETS: dict[str, dict[str, Any]] = {
+    "read-only": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": False,
+    },
+    "readonly": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": False,
+    },
+    "read_only": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": False,
+    },
+    "ask": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": False,
+    },
+    "plan": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": True,
+    },
+    "plan-mode": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": True,
+    },
+    "plan_mode": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": True,
+    },
+    "architect": {
+        "sandbox_policy": "read-only",
+        "approval_policy": "always-ask",
+        "plan_mode": True,
+    },
+    "auto": {
+        "sandbox_policy": "workspace-write",
+        "approval_policy": "on-request",
+        "plan_mode": False,
+    },
+    "sandbox": {
+        "sandbox_policy": "workspace-write",
+        "approval_policy": "on-request",
+        "plan_mode": False,
+    },
+    "sandbox-auto": {
+        "sandbox_policy": "workspace-write",
+        "approval_policy": "on-request",
+        "plan_mode": False,
+    },
+    "workspace-write": {
+        "sandbox_policy": "workspace-write",
+        "approval_policy": "on-request",
+        "plan_mode": False,
+    },
+    "code": {
+        "sandbox_policy": "workspace-write",
+        "approval_policy": "on-request",
+        "plan_mode": False,
+    },
+    "default": {
+        "sandbox_policy": "workspace-write",
+        "approval_policy": "on-request",
+        "plan_mode": False,
+    },
+    "full": {
+        "sandbox_policy": "danger-full-access",
+        "approval_policy": "never",
+        "plan_mode": False,
+    },
+    "full-access": {
+        "sandbox_policy": "danger-full-access",
+        "approval_policy": "never",
+        "plan_mode": False,
+    },
+    "danger-full-access": {
+        "sandbox_policy": "danger-full-access",
+        "approval_policy": "never",
+        "plan_mode": False,
+    },
+    "bypass": {
+        "sandbox_policy": "danger-full-access",
+        "approval_policy": "never",
+        "plan_mode": False,
+    },
+    "always-ask": {"approval_policy": "always-ask"},
+    "on-request": {"approval_policy": "on-request"},
+    "never": {"approval_policy": "never"},
+}
+
+
+def _map_acp_mode_to_thread_config(raw_mode: Any) -> dict[str, Any]:
+    """Translate an ACP ``session/set_mode`` argument into ``thread.configure`` fields."""
+    if isinstance(raw_mode, str):
+        key = raw_mode.strip().lower()
+        preset = _ACP_MODE_PRESETS.get(key)
+        if preset is None:
+            raise ValueError(f"unknown mode: {raw_mode!r}")
+        return dict(preset)
+    if isinstance(raw_mode, dict):
+        cfg: dict[str, Any] = {}
+        if "sandbox_policy" in raw_mode and raw_mode["sandbox_policy"] is not None:
+            sp = str(raw_mode["sandbox_policy"]).strip()
+            if sp not in _VALID_SANDBOX_POLICIES:
+                raise ValueError(f"unknown sandbox_policy: {sp!r}")
+            cfg["sandbox_policy"] = sp
+        if "approval_policy" in raw_mode and raw_mode["approval_policy"] is not None:
+            ap = str(raw_mode["approval_policy"]).strip()
+            if ap not in _VALID_APPROVAL_POLICIES:
+                raise ValueError(f"unknown approval_policy: {ap!r}")
+            cfg["approval_policy"] = ap
+        if "plan_mode" in raw_mode and raw_mode["plan_mode"] is not None:
+            cfg["plan_mode"] = bool(raw_mode["plan_mode"])
+        if not cfg:
+            raise ValueError("session/set_mode requires a non-empty mode")
+        return cfg
+    raise ValueError(f"unknown mode: {raw_mode!r}")
+
+
+def _extract_permission_decision(msg: dict[str, Any]) -> str:
+    """Extract a canonical ``approval.resolve`` decision from an ACP permission response."""
+    if msg.get("error") is not None:
+        return "deny"
+    result = msg.get("result")
+    raw: Any = None
+    if isinstance(result, str):
+        raw = result
+    elif isinstance(result, dict):
+        outcome = result.get("outcome")
+        if isinstance(outcome, dict):
+            if outcome.get("outcome") == "cancelled":
+                return "deny"
+            raw = outcome.get("optionId") or outcome.get("option_id") or outcome.get("decision")
+        elif isinstance(outcome, str):
+            raw = outcome
+        if raw is None:
+            raw = result.get("optionId") or result.get("option_id") or result.get("decision")
+    if not isinstance(raw, str):
+        return "deny"
+    norm = raw.strip().lower()
+    if norm in ("allow_once", "allow"):
+        return "allow_once"
+    if norm in ("allow_thread", "allow_always"):
+        return "allow_thread"
+    if norm == "allow_prefix":
+        return "allow_prefix"
+    return "deny"
 
 
 def _tobi_version() -> str:

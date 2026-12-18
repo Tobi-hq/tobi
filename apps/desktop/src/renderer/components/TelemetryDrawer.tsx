@@ -113,7 +113,10 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
   const prefixBarPct = budget > 0 ? Math.min(100, (prefixTokens / budget) * 100) : 0;
   const convBarPct = budget > 0 ? Math.min(100 - prefixBarPct, (convTokens / budget) * 100) : 0;
   const showUsdCost =
-    telemetry !== null && telemetry.cost.pricing_source !== 'estimated_ratio';
+    telemetry !== null &&
+    telemetry.cost.pricing_source !== 'estimated_ratio' &&
+    telemetry.cost.billing_mode !== 'subscription' &&
+    telemetry.cost.billing_mode !== 'self_hosted';
   const showQuota = Boolean(
     quota?.supported && ((quota.windows?.length ?? 0) > 0 || Boolean(quota.note)),
   );

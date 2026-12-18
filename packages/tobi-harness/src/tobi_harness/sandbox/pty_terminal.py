@@ -176,7 +176,9 @@ def resolve_interactive_shell(
     return None
 
 
-def _build_pty_env(shell_kind: str) -> dict[str, str]:
+def _build_pty_env(shell_kind: str, *, workspace_root: str | None = None) -> dict[str, str]:
+    from .os_sandbox import scrub_env
+
     overrides = {
         "TERM": "xterm-256color",
         "COLORTERM": "truecolor",
@@ -185,17 +187,22 @@ def _build_pty_env(shell_kind: str) -> dict[str, str]:
     }
     if shell_kind == "git-bash":
         overrides["CHERE_INVOKING"] = "1"
+    scrubbed = scrub_env(
+        os.environ,
+        extra_env=overrides,
+        policy="workspace-write",
+        workspace_root=workspace_root,
+    )
+    if sys.platform != "win32":
+        return scrubbed
     env: dict[str, str] = {}
-    upper_seen: dict[str, str] = {}
-    for k, v in os.environ.items():
+    upper_seen: set[str] = set()
+    for k, v in scrubbed.items():
         up = k.upper()
-        if up in overrides:
+        if up in upper_seen:
             continue
-        if sys.platform == "win32" and up in upper_seen:
-            continue
-        upper_seen[up] = k
+        upper_seen.add(up)
         env[k] = v
-    env.update(overrides)
     return env
 
 
@@ -505,7 +512,7 @@ if sys.platform == "win32":
                 si.lpAttributeList = attr_list_ptr
                 pi = _PROCESS_INFORMATION()
 
-                env_map = _build_pty_env(self.spec.kind)
+                env_map = _build_pty_env(self.spec.kind, workspace_root=self.cwd)
                 env_block = "\0".join(f"{k}={v}" for k, v in env_map.items()) + "\0\0"
                 env_buf = ctypes.create_string_buffer(env_block.encode("utf-16-le"))
                 cmd_buf = ctypes.create_unicode_buffer(_win32_build_cmdline(self.spec.argv))
@@ -664,7 +671,7 @@ class _PosixPtySession(_BasePtySession):
             self._proc = subprocess.Popen(
                 spec.argv,
                 cwd=cwd,
-                env=_build_pty_env(spec.kind),
+                env=_build_pty_env(spec.kind, workspace_root=cwd),
                 stdin=slave_fd,
                 stdout=slave_fd,
                 stderr=slave_fd,

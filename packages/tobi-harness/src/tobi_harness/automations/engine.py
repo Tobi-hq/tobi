@@ -37,6 +37,8 @@ from .models import (
     AutomationRecord,
 )
 from .repo_loader import (
+    SANDBOX_POLICY_RANK,
+    min_restrictive_sandbox_policy,
     parse_automation_toml_bytes,
     scan_repo_automations,
     validate_repo_definition,
@@ -406,7 +408,16 @@ class AutomationEngine(AutomationWorktreeMixin, AutomationSchedulerMixin):
             )
 
         self._validate_definition(defn)
-        policy = granted_sandbox_policy or defn.execution.sandbox_policy
+        if granted_sandbox_policy is not None:
+            clean_granted = str(granted_sandbox_policy).strip()
+            if clean_granted not in SANDBOX_POLICY_RANK:
+                raise RpcError(
+                    INVALID_PARAMS,
+                    f"Invalid granted_sandbox_policy: {granted_sandbox_policy!r}",
+                )
+            policy = min_restrictive_sandbox_policy(defn.execution.sandbox_policy, clean_granted)
+        else:
+            policy = defn.execution.sandbox_policy
         self.store.upsert_automation_trust(
             {
                 "workspace_root": ws,

@@ -227,7 +227,7 @@ class DockerSandboxSession(SandboxSessionProto):
         self.backend_id = backend_id
         self.thread_id = thread_id
         self.workspace_root = str(Path(workspace_root).resolve())
-        self.policy: SandboxPolicy = policy
+        self._policy: SandboxPolicy = policy
         self.fs_mode: SandboxFsMode = "host_shared"
         self.kind: SandboxKind = "local_container"
         self.image = (image or DEFAULT_DOCKER_IMAGE).strip() or DEFAULT_DOCKER_IMAGE
@@ -250,9 +250,37 @@ class DockerSandboxSession(SandboxSessionProto):
         )
 
     # -- policy & argv construction ---------------------------------------
+    @property
+    def policy(self) -> SandboxPolicy:
+        """Active sandbox policy synchronized with the host FS helper."""
+        return self._policy
+
+    @policy.setter
+    def policy(self, value: SandboxPolicy) -> None:
+        self.set_policy(value)
+
+    def set_policy(self, policy: SandboxPolicy) -> None:
+        """Update the active sandbox policy and sync ``_fs_helper``."""
+        self._policy = policy
+        helper = getattr(self, "_fs_helper", None)
+        if helper is not None:
+            helper.policy = policy
+            launcher = getattr(helper, "_launcher", None)
+            if launcher is not None:
+                launcher.policy = policy
+
     def command_allowed(self, command: str) -> tuple[bool, str]:
-        """Container isolation enforces filesystem/network boundaries at runtime."""
-        _ = command
+        """Enforce ``[permissions].deny`` rules while container isolation enforces FS/net."""
+        from ..kernel.approval_rules import classify_command_risk
+
+        assessment = classify_command_risk(
+            command,
+            policy=self.policy,
+            workspace_root=self.workspace_root,
+            os_enforced=True,
+        )
+        if assessment.permission_override == "deny":
+            return False, assessment.reason
         return True, ""
 
     def _effective_workspace_write_network(self) -> str:
@@ -470,6 +498,20 @@ class DockerSandboxSession(SandboxSessionProto):
                 "duration_s": 0.0,
                 "policy": self.policy,
                 "blocked": False,
+                "argv": [],
+            }
+
+        cmd_str = command if isinstance(command, str) else " ".join(str(p) for p in command)
+        allowed, reason = self.command_allowed(cmd_str)
+        if not allowed:
+            return {
+                "exit_code": 126,
+                "stdout": "",
+                "stderr": reason,
+                "timed_out": False,
+                "duration_s": 0.0,
+                "policy": self.policy,
+                "blocked": True,
                 "argv": [],
             }
 

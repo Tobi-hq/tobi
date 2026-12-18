@@ -72,7 +72,9 @@ export interface UseAppActionsParams {
   setCommandOutputModal: Dispatch<SetStateAction<{ command: string; text: string; data?: CommandExecuteResult } | null>>;
   setPendingQuote: Dispatch<SetStateAction<{ nonce: number; text: string } | null>>;
   setThreadComposerFocusSeq: Dispatch<SetStateAction<number>>;
+  selectedProvider?: string;
   setSelectedProvider: Dispatch<SetStateAction<string | undefined>>;
+  selectedModel?: string;
   setSelectedModel: Dispatch<SetStateAction<string | undefined>>;
   reasoningEffort: Effort | 'default';
   setReasoningEffort: Dispatch<SetStateAction<Effort | 'default'>>;
@@ -131,7 +133,9 @@ export function useAppActions(params: UseAppActionsParams) {
     setCommandOutputModal,
     setPendingQuote,
     setThreadComposerFocusSeq,
+    selectedProvider,
     setSelectedProvider,
+    selectedModel,
     setSelectedModel,
     reasoningEffort,
     setReasoningEffort,
@@ -247,7 +251,9 @@ export function useAppActions(params: UseAppActionsParams) {
     setCommandOutputModal,
     setPendingQuote,
     setThreadComposerFocusSeq,
+    selectedProvider,
     setSelectedProvider,
+    selectedModel,
     setSelectedModel,
     reasoningEffort,
     setReasoningEffort: setPersistedReasoningEffort,

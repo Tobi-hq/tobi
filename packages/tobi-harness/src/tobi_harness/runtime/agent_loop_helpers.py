@@ -229,6 +229,32 @@ def _resolve_horizon_msg_idx(engine: Any, msg_count: int) -> int | None:
     return None
 
 
+def _infer_horizon_msg_idx(messages: list[dict[str, Any]]) -> int | None:
+    """Infer the last compacted horizon message index from ``_compacted_of`` markers."""
+    for idx in range(len(messages) - 1, -1, -1):
+        msg = messages[idx]
+        if isinstance(msg, dict) and msg.get("_compacted_of"):
+            return idx
+    return None
+
+
+def _estimate_overhead_tokens(
+    static_prefix: str | None,
+    tools_schema: list[dict[str, Any]] | None,
+) -> int:
+    """Estimate token overhead for the frozen static prefix and tool schemas."""
+    from tobi_core.compact.engine import _estimate_tokens
+
+    total = _estimate_tokens(static_prefix or "")
+    if tools_schema:
+        try:
+            tools_json = json.dumps(tools_schema, ensure_ascii=False)
+        except (TypeError, ValueError):
+            tools_json = str(tools_schema)
+        total += _estimate_tokens(tools_json)
+    return total
+
+
 def _is_context_overflow(exc: BaseException) -> bool:
     return getattr(exc, "kind", None) == "context_overflow"
 
@@ -310,12 +336,48 @@ def make_summarize_fn(
     system_prompt: str,
     tools: list[dict[str, Any]],
     cache_key: str | None = None,
+    effort: str | None = None,
+    get_effort: Callable[[], str | None] | None = None,
+    get_horizon_msg_idx: Callable[[int], int | None] | None = None,
+    temperature: float | None = None,
 ) -> SummarizeFn:
     """Create a synchronous KV-warm compaction ``SummarizeFn`` backed by ``ProviderTransport``."""
+    runtime_ctx: dict[str, Any] = {
+        "effort": effort,
+        "engine": None,
+        "thread_temperature": None,
+    }
 
     def _summarize(
         messages: list[dict[str, Any]], max_tokens: int, timeout_s: float
     ) -> tuple[str | None, dict[str, Any]]:
+        eff = get_effort() if callable(get_effort) else runtime_ctx.get("effort")
+        eff_str = str(eff).strip() if eff else None
+
+        h_idx: int | None = None
+        if callable(get_horizon_msg_idx):
+            raw_idx = get_horizon_msg_idx(len(messages))
+            if isinstance(raw_idx, int) and 0 <= raw_idx < len(messages):
+                h_idx = raw_idx
+        elif runtime_ctx.get("engine") is not None:
+            h_idx = _resolve_horizon_msg_idx(runtime_ctx["engine"], len(messages))
+        if h_idx is None:
+            h_idx = _infer_horizon_msg_idx(messages)
+
+        # Preserve the thread's effort & temperature when thinking/effort is active
+        # (never force temperature=0.0 alongside Anthropic thinking, which invalidates
+        # the prompt cache).
+        if eff_str:
+            thread_temp = runtime_ctx.get("thread_temperature")
+            if temperature is not None:
+                req_temp = float(temperature)
+            elif thread_temp is not None:
+                req_temp = float(thread_temp)
+            else:
+                req_temp = DEFAULT_TEMPERATURE
+        else:
+            req_temp = float(temperature) if temperature is not None else 0.0
+
         try:
             resp = transport.complete_sync(
                 ProviderRequest(
@@ -324,18 +386,44 @@ def make_summarize_fn(
                     messages=messages,
                     tools=tools,
                     max_tokens=max_tokens,
-                    temperature=0.0,
+                    temperature=req_temp,
                     timeout_s=timeout_s,
                     cache_key=cache_key,
+                    horizon_msg_idx=h_idx,
                     disable_tools=True,
+                    effort=eff_str,
                 )
             )
+            prompt_toks = int(getattr(resp, "prompt_tokens", 0) or 0)
+            cached_toks = int(getattr(resp, "cached_tokens", 0) or 0)
+            cache_write_toks = int(getattr(resp, "cache_write_tokens", 0) or 0)
+            raw_uncached = getattr(resp, "uncached_tokens", None)
+            if raw_uncached is not None:
+                uncached_toks = int(raw_uncached or 0)
+            else:
+                uncached_toks = max(0, prompt_toks - cached_toks - cache_write_toks)
+            completion_toks = int(getattr(resp, "completion_tokens", 0) or 0)
             return resp.text, {
-                "prompt_tokens": resp.prompt_tokens,
-                "cached_tokens": resp.cached_tokens,
-                "completion_tokens": resp.completion_tokens,
+                "prompt_tokens": prompt_toks,
+                "cached_tokens": cached_toks,
+                "uncached_tokens": uncached_toks,
+                "cache_write_tokens": cache_write_toks,
+                "completion_tokens": completion_toks,
             }
         except Exception as exc:  # noqa: BLE001
             return None, {"error": str(exc)}
 
+    def _bind_runtime_context(
+        *,
+        effort: str | None = None,
+        engine: Any = None,
+        temperature: float | None = None,
+    ) -> None:
+        runtime_ctx["effort"] = effort
+        if engine is not None:
+            runtime_ctx["engine"] = engine
+        if temperature is not None:
+            runtime_ctx["thread_temperature"] = temperature
+
+    _summarize._bind_runtime_context = _bind_runtime_context  # type: ignore[attr-defined]
     return _summarize

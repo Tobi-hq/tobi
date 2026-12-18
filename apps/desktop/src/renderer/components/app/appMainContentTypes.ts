@@ -52,6 +52,7 @@ export interface AppMainContentProps {
   telemetryOpen: boolean;
   setTelemetryOpen: Dispatch<SetStateAction<boolean>>;
   railControls: ReactNode;
+  serverReloadSeq?: number;
   setServerReloadSeq: Dispatch<SetStateAction<number>>;
   refreshExtensions: () => Promise<void>;
   refreshProviders?: () => Promise<void>;

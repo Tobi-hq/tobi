@@ -32,14 +32,50 @@ class KernelThreadContinuationMixin:
         dst.compaction_totals = dict(src.compaction_totals)
         dst._rendered_cache = None
 
+    @staticmethod
+    def _apply_folded_record(engine: CompactContextEngine, rec: dict[str, Any]) -> None:
+        s_step = int(rec.get("start_step") or 0)
+        e_step = int(rec.get("end_step") or 0)
+        summary = rec.get("summary")
+        summary_str = str(summary) if summary is not None else ""
+        summary_tokens = int(rec.get("summary_tokens") or 0) or max(1, len(summary_str) // 4)
+        goal = rec.get("goal")
+        pinned = rec.get("pinned")
+        matched = [
+            seg
+            for seg in engine._segments
+            if not seg.folded and seg.start_step >= s_step and seg.end_step <= e_step
+        ]
+        if not matched:
+            matched = [
+                seg
+                for seg in engine._segments
+                if not seg.folded and seg.end_step >= s_step and seg.start_step <= e_step
+            ]
+        for idx, seg in enumerate(matched):
+            seg.folded = True
+            seg.summary = summary_str if idx == 0 else "Included in compacted summary above."
+            seg.summary_tokens = summary_tokens if idx == 0 else max(1, len(seg.summary) // 4)
+            if idx == 0 and isinstance(goal, str) and goal:
+                seg.goal = goal
+            if pinned is not None:
+                seg.pinned = bool(pinned)
+        if e_step > engine._horizon_step:
+            engine._horizon_step = e_step
+        engine._rendered_cache = None
+        engine._rendered_steps = None
+
     def _replay_events_into_engine(
         self,
         engine: CompactContextEngine,
         events: list[dict[str, Any]],
         turns_fallback: list[dict[str, Any]],
     ) -> int:
+        from tobi_core.types import ContextSegment
+
         buckets: dict[str, dict[str, Any]] = {}
         order: list[str] = []
+        folded_records: list[dict[str, Any]] = []
         max_step = 0
         had_rollback = False
 
@@ -52,10 +88,16 @@ class KernelThreadContinuationMixin:
                 target_tid = str(payload.get("target_turn_id") or "")
                 had_rollback = True
                 if target_tid and target_tid in buckets:
+                    rollback_step = int(buckets[target_tid]["step"])
                     pos = order.index(target_tid)
                     for dropped in order[pos:]:
                         buckets.pop(dropped, None)
                     del order[pos:]
+                    folded_records = [
+                        rec
+                        for rec in folded_records
+                        if int(rec.get("end_step") or 0) < rollback_step
+                    ]
                 continue
             if ev_name == "turn.started":
                 tid = str(payload.get("turn_id") or "")
@@ -77,11 +119,16 @@ class KernelThreadContinuationMixin:
                 raw = payload.get("item") if isinstance(payload.get("item"), dict) else payload
                 if not isinstance(raw, dict):
                     continue
+                kind = raw.get("kind")
+                if kind == "folded_segment":
+                    seg_data = raw.get("segment")
+                    if isinstance(seg_data, dict):
+                        folded_records.append(seg_data)
+                    continue
                 tid = str(raw.get("turn_id") or payload.get("turn_id") or "")
                 bucket = buckets.get(tid) if tid else (buckets[order[-1]] if order else None)
                 if bucket is None:
                     continue
-                kind = raw.get("kind")
                 if kind == "assistant_message":
                     text = str(raw.get("text") or "")
                     reasoning = raw.get("reasoning")
@@ -139,8 +186,60 @@ class KernelThreadContinuationMixin:
                         if isinstance(fp, str) and fp not in bucket["file_paths"]:
                             bucket["file_paths"].append(fp)
 
+        by_range: dict[tuple[int, int], dict[str, Any]] = {}
+        for rec in folded_records:
+            s_step = int(rec.get("start_step") or 0)
+            e_step = int(rec.get("end_step") or 0)
+            by_range[(s_step, e_step)] = rec
+        ordered_folds = sorted(
+            by_range.values(),
+            key=lambda r: (int(r.get("start_step") or 0), int(r.get("end_step") or 0)),
+        )
+        zero_folds = [
+            r
+            for r in ordered_folds
+            if int(r.get("start_step") or 0) <= 0 and int(r.get("end_step") or 0) <= 0
+        ]
+        positive_folds = [r for r in ordered_folds if int(r.get("end_step") or 0) > 0]
+
+        def _restore_fold_goals() -> None:
+            for rec in positive_folds:
+                goal = rec.get("goal")
+                if not isinstance(goal, str) or not goal:
+                    continue
+                s_step = int(rec.get("start_step") or 0)
+                e_step = int(rec.get("end_step") or 0)
+                for seg in engine._segments:
+                    if seg.folded and seg.start_step >= s_step and seg.end_step <= e_step:
+                        seg.goal = goal
+                        break
+            for rec in zero_folds:
+                seg_id = str(rec.get("segment_id") or "seg_fork_summary")
+                if any(s.id == seg_id for s in engine._segments):
+                    continue
+                summary_str = str(rec.get("summary") or "")
+                engine._segments.insert(
+                    0,
+                    ContextSegment(
+                        id=seg_id,
+                        start_step=0,
+                        end_step=0,
+                        goal=str(rec.get("goal") or ""),
+                        summary=summary_str,
+                        status=str(rec.get("status") or "done"),
+                        folded=True,
+                        pinned=bool(rec.get("pinned", False)),
+                        summary_tokens=int(rec.get("summary_tokens") or 0)
+                        or max(1, len(summary_str) // 4),
+                    ),
+                )
+            if positive_folds or zero_folds:
+                engine._rendered_cache = None
+                engine._rendered_steps = None
+
         if order or had_rollback:
-            for tid in order:
+            fold_idx = 0
+            for i, tid in enumerate(order):
                 b = buckets[tid]
                 msgs = b["messages"]
                 raw_chars = sum(len(str(m.get("content") or "")) for m in msgs)
@@ -154,8 +253,21 @@ class KernelThreadContinuationMixin:
                     ok=not b["has_error"],
                 )
                 engine.append_turn({"messages": msgs}, meta)
+                next_step = buckets[order[i + 1]]["step"] if i + 1 < len(order) else None
+                while fold_idx < len(positive_folds):
+                    f_end = int(positive_folds[fold_idx].get("end_step") or 0)
+                    if next_step is None or f_end < next_step:
+                        self._apply_folded_record(engine, positive_folds[fold_idx])
+                        fold_idx += 1
+                    else:
+                        break
+            while fold_idx < len(positive_folds):
+                self._apply_folded_record(engine, positive_folds[fold_idx])
+                fold_idx += 1
+            _restore_fold_goals()
             return max_step
 
+        fold_idx = 0
         for idx, t in enumerate(turns_fallback, start=1):
             prompt_text = str(t.get("prompt") or "")
             meta = TurnMeta(
@@ -165,6 +277,18 @@ class KernelThreadContinuationMixin:
             )
             engine.append_turn({"messages": [{"role": "user", "content": prompt_text}]}, meta)
             max_step = max(max_step, idx)
+            next_step = idx + 1 if idx < len(turns_fallback) else None
+            while fold_idx < len(positive_folds):
+                f_end = int(positive_folds[fold_idx].get("end_step") or 0)
+                if next_step is None or f_end < next_step:
+                    self._apply_folded_record(engine, positive_folds[fold_idx])
+                    fold_idx += 1
+                else:
+                    break
+        while fold_idx < len(positive_folds):
+            self._apply_folded_record(engine, positive_folds[fold_idx])
+            fold_idx += 1
+        _restore_fold_goals()
         return max_step
 
     def _clone_continuation_history(

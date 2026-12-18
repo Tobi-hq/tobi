@@ -195,14 +195,13 @@ class CloudApiCostModel:
         return rates
 
     def turn_cost(self, usage: TokenUsage, model: str | None = None) -> float | None:
-        """Return USD cost for this turn, or ``None`` for estimated_ratio."""
+        """Return USD cost for this turn, or ``None`` for estimated_ratio or non-PAYG."""
         rates, source = self._resolve_rates(model)
-        if source == "estimated_ratio":
+        if source == "estimated_ratio" or self.billing_mode != "pay_as_you_go":
             return None
-        total_tokens = usage.prompt_tokens + usage.completion_tokens
         m = (
             rates.long_context_multiplier
-            if rates.long_context_threshold and total_tokens > rates.long_context_threshold
+            if rates.long_context_threshold and usage.prompt_tokens > rates.long_context_threshold
             else 1.0
         )
         cost = (
@@ -221,9 +220,14 @@ class CloudApiCostModel:
     def savings(self, usage: TokenUsage, model: str | None = None) -> float | None:
         """USD saved by serving ``cached_tokens`` from cache vs uncached price."""
         rates, source = self._resolve_rates(model)
-        if source == "estimated_ratio":
+        if source == "estimated_ratio" or self.billing_mode != "pay_as_you_go":
             return None
-        saved = usage.cached_tokens * (rates.p_uncached - rates.p_cached) / MTok
+        m = (
+            rates.long_context_multiplier
+            if rates.long_context_threshold and usage.prompt_tokens > rates.long_context_threshold
+            else 1.0
+        )
+        saved = max(0.0, m * usage.cached_tokens * (rates.p_uncached - rates.p_cached) / MTok)
         self.cache_saved_usd += saved
         return saved
 

@@ -155,8 +155,8 @@ export class TobiRpcClient {
   private bridge: TobiBridge;
   private nextId = 1;
   private lastSeq = new Map<string, number>();
-  private attachInFlightCount = new Map<string, number>();
-  private attachBuffers = new Map<string, ThreadEventParams[]>();
+  private liveThreads = new Set<string>();
+  private attachBuffers = new Map<string, Set<ThreadEventParams[]>>();
   private threadListeners = new Set<ThreadEventListener>();
   private threadBatchListeners = new Set<ThreadEventBatchListener>();
   private notificationListeners = new Set<ServerNotificationListener>();
@@ -195,7 +195,7 @@ export class TobiRpcClient {
     this.threadListeners.clear();
     this.threadBatchListeners.clear();
     this.notificationListeners.clear();
-    this.attachInFlightCount.clear();
+    this.liveThreads.clear();
     this.attachBuffers.clear();
   }
 
@@ -238,15 +238,24 @@ export class TobiRpcClient {
    * dropped or overwritten by replay seeding.
    */
   async attachThread(threadId: string, sinceSeq?: number | null): Promise<RpcResult<'thread.attach'>> {
-    this.lastSeq.delete(threadId);
-    if (typeof sinceSeq === 'number' && sinceSeq > 0) {
+    const prevLastSeq = this.lastSeq.get(threadId) ?? 0;
+    const alreadyLive = this.liveThreads.has(threadId) || prevLastSeq > 0;
+    if (!alreadyLive) {
+      this.lastSeq.delete(threadId);
+      if (typeof sinceSeq === 'number' && sinceSeq > 0) {
+        this.lastSeq.set(threadId, sinceSeq);
+      }
+    } else if (typeof sinceSeq === 'number' && sinceSeq > prevLastSeq) {
       this.lastSeq.set(threadId, sinceSeq);
     }
-    const prevCount = this.attachInFlightCount.get(threadId) ?? 0;
-    this.attachInFlightCount.set(threadId, prevCount + 1);
-    if (!this.attachBuffers.has(threadId)) {
-      this.attachBuffers.set(threadId, []);
+
+    const callBuffer: ThreadEventParams[] = [];
+    let buffers = this.attachBuffers.get(threadId);
+    if (!buffers) {
+      buffers = new Set();
+      this.attachBuffers.set(threadId, buffers);
     }
+    buffers.add(callBuffer);
 
     try {
       const attached = await this.call('thread.attach', {
@@ -270,10 +279,9 @@ export class TobiRpcClient {
         }
       }
 
-      const buffered = this.attachBuffers.get(threadId) ?? [];
       const newerBySeq = new Map<number, ThreadEventParams>();
-      for (let i = 0; i < buffered.length; i += 1) {
-        const evt = buffered[i];
+      for (let i = 0; i < callBuffer.length; i += 1) {
+        const evt = callBuffer[i];
         if (evt.seq_id > maxSeq && !newerBySeq.has(evt.seq_id)) {
           newerBySeq.set(evt.seq_id, evt);
         }
@@ -285,6 +293,7 @@ export class TobiRpcClient {
       if (finalHeadSeq > 0) {
         this.advanceSeq(threadId, finalHeadSeq);
       }
+      this.liveThreads.add(threadId);
 
       if (mergedLive.length > 0) {
         return {
@@ -295,12 +304,12 @@ export class TobiRpcClient {
       }
       return attached;
     } finally {
-      const remaining = (this.attachInFlightCount.get(threadId) ?? 1) - 1;
-      if (remaining <= 0) {
-        this.attachInFlightCount.delete(threadId);
-        this.attachBuffers.delete(threadId);
-      } else {
-        this.attachInFlightCount.set(threadId, remaining);
+      const activeBuffers = this.attachBuffers.get(threadId);
+      if (activeBuffers) {
+        activeBuffers.delete(callBuffer);
+        if (activeBuffers.size === 0) {
+          this.attachBuffers.delete(threadId);
+        }
       }
     }
   }
@@ -310,6 +319,9 @@ export class TobiRpcClient {
     const prev = this.lastSeq.get(threadId) ?? 0;
     if (seq > prev) {
       this.lastSeq.set(threadId, seq);
+    }
+    if (seq > 0) {
+      this.liveThreads.add(threadId);
     }
   }
 
@@ -377,14 +389,19 @@ export class TobiRpcClient {
       console.error('[tobi-rpc] dropped malformed thread.event', e);
       return null;
     }
-    const attachBuffer = this.attachBuffers.get(params.thread_id);
-    if (attachBuffer) {
-      attachBuffer.push(params);
-      return null;
+    const buffers = this.attachBuffers.get(params.thread_id);
+    if (buffers && buffers.size > 0) {
+      for (const buf of buffers) {
+        buf.push(params);
+      }
+      if (!this.liveThreads.has(params.thread_id)) {
+        return null;
+      }
     }
     const last = this.lastSeq.get(params.thread_id) ?? 0;
     if (params.seq_id <= last) return null;
     this.lastSeq.set(params.thread_id, params.seq_id);
+    this.liveThreads.add(params.thread_id);
     return params;
   }
 }

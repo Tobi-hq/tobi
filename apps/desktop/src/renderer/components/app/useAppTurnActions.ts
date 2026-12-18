@@ -78,7 +78,9 @@ export interface UseAppTurnActionsParams {
   setCommandOutputModal: Dispatch<SetStateAction<{ command: string; text: string; data?: CommandExecuteResult } | null>>;
   setPendingQuote: Dispatch<SetStateAction<{ nonce: number; text: string } | null>>;
   setThreadComposerFocusSeq: Dispatch<SetStateAction<number>>;
+  selectedProvider?: string;
   setSelectedProvider: Dispatch<SetStateAction<string | undefined>>;
+  selectedModel?: string;
   setSelectedModel: Dispatch<SetStateAction<string | undefined>>;
   reasoningEffort: Effort | 'default';
   setReasoningEffort: Dispatch<SetStateAction<Effort | 'default'>>;
@@ -105,7 +107,9 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
     openInspectorTab,
     setPendingQuote,
     setThreadComposerFocusSeq,
+    selectedProvider,
     setSelectedProvider,
+    selectedModel,
     setSelectedModel,
     reasoningEffort,
     setReasoningEffort,
@@ -196,20 +200,20 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
       const previous = tier;
       setTier(next);
       if (!thread) return;
+      const targetThreadId = thread.thread_id;
       try {
         const updated = await client.call('thread.configure', {
-          thread_id: thread.thread_id,
+          thread_id: targetThreadId,
           ...tierToPolicies(next),
         });
-        setThread((prev) =>
-          prev
-            ? {
-                ...prev,
-                sandbox_policy: updated.sandbox_policy ?? prev.sandbox_policy,
-                approval_policy: updated.approval_policy ?? prev.approval_policy,
-              }
-            : prev,
-        );
+        setThread((prev) => {
+          if (!prev || prev.thread_id !== targetThreadId) return prev;
+          return {
+            ...prev,
+            sandbox_policy: updated.sandbox_policy ?? prev.sandbox_policy,
+            approval_policy: updated.approval_policy ?? prev.approval_policy,
+          };
+        });
       } catch (e) {
         setTier(previous);
         setComposerError(`Security tier unchanged: ${e instanceof Error ? e.message : String(e)}`);
@@ -220,29 +224,42 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
 
   const selectModel = useCallback(
     async (provName: string | undefined, modelName: string) => {
+      const prevProvider = selectedProvider ?? thread?.provider ?? undefined;
+      const prevModel = selectedModel ?? thread?.model ?? undefined;
       setSelectedProvider(provName);
       setSelectedModel(modelName);
       if (!thread) return;
+      const targetThreadId = thread.thread_id;
       try {
         const updated = await client.call('thread.configure', {
-          thread_id: thread.thread_id,
+          thread_id: targetThreadId,
           provider: provName,
           model: modelName,
         });
-        setThread((prev) =>
-          prev
-            ? {
-                ...prev,
-                provider: updated.provider ?? provName,
-                model: updated.model ?? modelName,
-              }
-            : prev,
-        );
+        setThread((prev) => {
+          if (!prev || prev.thread_id !== targetThreadId) return prev;
+          return {
+            ...prev,
+            provider: updated.provider ?? provName,
+            model: updated.model ?? modelName,
+          };
+        });
       } catch (e) {
+        setSelectedProvider(prevProvider);
+        setSelectedModel(prevModel);
         setComposerError(`Model switch failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     },
-    [client, setComposerError, setSelectedModel, setSelectedProvider, setThread, thread],
+    [
+      client,
+      selectedModel,
+      selectedProvider,
+      setComposerError,
+      setSelectedModel,
+      setSelectedProvider,
+      setThread,
+      thread,
+    ],
   );
 
   const selectReasoningEffort = useCallback(
@@ -255,19 +272,19 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
           .catch(() => undefined);
         return;
       }
+      const targetThreadId = thread.thread_id;
       try {
         const updated = await client.call('thread.configure', {
-          thread_id: thread.thread_id,
+          thread_id: targetThreadId,
           reasoning_effort: next,
         });
-        setThread((prev) =>
-          prev
-            ? {
-                ...prev,
-                reasoning_effort: updated.reasoning_effort ?? (next === 'default' ? null : next),
-              }
-            : prev,
-        );
+        setThread((prev) => {
+          if (!prev || prev.thread_id !== targetThreadId) return prev;
+          return {
+            ...prev,
+            reasoning_effort: updated.reasoning_effort ?? (next === 'default' ? null : next),
+          };
+        });
       } catch (e) {
         setReasoningEffort(previous);
         setComposerError(`Reasoning effort unchanged: ${e instanceof Error ? e.message : String(e)}`);
@@ -281,10 +298,11 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
       const previous = agentMode;
       setAgentMode(next);
       if (!thread) return;
+      const targetThreadId = thread.thread_id;
       const flags = agentModeToFlags(next);
       try {
         const updated = await client.call('thread.configure', {
-          thread_id: thread.thread_id,
+          thread_id: targetThreadId,
           ...flags,
         });
         const resolved = flagsToAgentMode(
@@ -292,15 +310,14 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
           updated.goal_mode ?? flags.goal_mode,
         );
         setAgentMode(resolved);
-        setThread((prev) =>
-          prev
-            ? {
-                ...prev,
-                plan_mode: Boolean(updated.plan_mode ?? flags.plan_mode),
-                goal_mode: Boolean(updated.goal_mode ?? flags.goal_mode),
-              }
-            : prev,
-        );
+        setThread((prev) => {
+          if (!prev || prev.thread_id !== targetThreadId) return prev;
+          return {
+            ...prev,
+            plan_mode: Boolean(updated.plan_mode ?? flags.plan_mode),
+            goal_mode: Boolean(updated.goal_mode ?? flags.goal_mode),
+          };
+        });
       } catch (e) {
         setAgentMode(previous);
         setComposerError(`Mode unchanged: ${e instanceof Error ? e.message : String(e)}`);
@@ -314,14 +331,18 @@ export function useAppTurnActions(params: UseAppTurnActionsParams) {
       const previous = llmAutoApprove;
       setLlmAutoApprove(next);
       if (!thread) return;
+      const targetThreadId = thread.thread_id;
       try {
         const updated = await client.call('thread.configure', {
-          thread_id: thread.thread_id,
+          thread_id: targetThreadId,
           llm_auto_approve: next,
         });
         const resolved = Boolean(updated.llm_auto_approve ?? next);
         setLlmAutoApprove(resolved);
-        setThread((prev) => (prev ? { ...prev, llm_auto_approve: resolved } : prev));
+        setThread((prev) => {
+          if (!prev || prev.thread_id !== targetThreadId) return prev;
+          return { ...prev, llm_auto_approve: resolved };
+        });
       } catch (e) {
         setLlmAutoApprove(previous);
         setComposerError(`AI auto-approval unchanged: ${e instanceof Error ? e.message : String(e)}`);

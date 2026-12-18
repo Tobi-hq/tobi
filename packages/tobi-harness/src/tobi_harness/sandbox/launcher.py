@@ -107,7 +107,7 @@ class SandboxLauncher(SandboxLauncherProto):
                 workspace_root=self.workspace_root,
                 os_enforced=False,
             )
-            if assessment.blocked_in_sandbox:
+            if assessment.blocked_in_sandbox or assessment.permission_override == "deny":
                 return False, assessment.reason
             return True, ""
         assessment = classify_command_risk(
@@ -116,7 +116,7 @@ class SandboxLauncher(SandboxLauncherProto):
             workspace_root=self.workspace_root,
             os_enforced=self.os_enforced,
         )
-        if assessment.blocked_in_sandbox:
+        if assessment.blocked_in_sandbox or assessment.permission_override == "deny":
             return False, assessment.reason
         return True, ""
 

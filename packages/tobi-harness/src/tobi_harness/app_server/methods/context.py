@@ -440,7 +440,7 @@ class ContextMethodsMixin:
 
         st = self._require_thread(params["thread_id"])
         instructions = params.get("instructions")
-        before_tokens = int(self._build_telemetry(st, TokenUsage()).get("est_active_tokens") or 0)
+        before_tokens = int(st.engine._active_tokens())
         plan = st.engine.decide(
             force=True,
             instructions=str(instructions).strip() if instructions else None,
@@ -448,10 +448,10 @@ class ContextMethodsMixin:
         compacted = False
         if plan.action != "HOLD" and plan.segments:
             await asyncio.to_thread(st.engine.commit_fold, plan)
-            st.last_usage = TokenUsage()
+            self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)
             compacted = True
         tel = self._build_telemetry(st, TokenUsage(), use_engine_active=compacted)
-        after_tokens = int(tel.get("est_active_tokens") or 0)
+        after_tokens = int(st.engine._active_tokens())
         saved_tokens = max(0, before_tokens - after_tokens)
         for sid in plan.segments:
             seg = next((s for s in st.engine.segments() if s.id == sid), None)

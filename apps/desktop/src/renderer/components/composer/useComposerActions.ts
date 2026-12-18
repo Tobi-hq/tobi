@@ -413,6 +413,7 @@ export function useComposerActions({
       onRunSlashCommand(trimmed);
       return;
     }
+    if (running && !onQueueMessage) return;
     if (!(running && onQueueMessage)) {
       const fromRect = editorRef.current?.getContentRect() ?? null;
       launchMessageFlight({ text: trimmed, attachments: nextAtts, fromRect });

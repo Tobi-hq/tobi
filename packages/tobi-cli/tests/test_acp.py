@@ -389,3 +389,313 @@ async def test_acp_initialize_and_prompt_against_real_kernel():
                 await run_task
             except (asyncio.CancelledError, Exception):
                 pass
+
+
+# ---------------------------------------------------------------------------
+# R2-P1-11: approval response routing (no deadlock) & session/set_mode wiring
+# ---------------------------------------------------------------------------
+
+
+async def test_acp_permission_jsonrpc_response_resolves_without_deadlock(fake_kernel):
+    """ADE JSON-RPC response to session/request_permission routes to approval.resolve."""
+    approval_gate: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+
+    async def _blocking_turn_start(params: dict) -> dict:
+        tid = params["thread_id"]
+        turn_id = "turn_blocked_1"
+        approval = {
+            "approval_id": "apr_live_1",
+            "thread_id": tid,
+            "turn_id": turn_id,
+            "tool_name": "shell",
+            "reason": "approval required",
+            "command_preview": "echo ok",
+            "status": "pending",
+        }
+        fake_kernel._emit(
+            tid, "approval.requested", {"kind": "approval_request", "approval": approval}
+        )
+
+        async def _finish_after_approval() -> None:
+            decision = await approval_gate
+            fake_kernel._emit(
+                tid,
+                "item.completed",
+                {
+                    "turn_id": turn_id,
+                    "item_id": "itm_after",
+                    "kind": "assistant_message",
+                    "status": "completed",
+                    "text": f"decision={decision}",
+                },
+            )
+            fake_kernel._emit(tid, "turn.completed", {"turn_id": turn_id, "status": "completed"})
+
+        asyncio.create_task(_finish_after_approval())
+        return {"turn_id": turn_id, "thread_id": tid}
+
+    async def _resolving_approval(params: dict) -> dict:
+        if not approval_gate.done():
+            approval_gate.set_result(params["decision"])
+        return {"accepted": True, "decision": params["decision"]}
+
+    fake_kernel._rpc_turn_start = _blocking_turn_start  # type: ignore[method-assign]
+    fake_kernel._rpc_approval_resolve = _resolving_approval  # type: ignore[method-assign]
+
+    chan = DuplexChannel()
+    adapter = AcpAdapter(fake_kernel)
+    _bind_channel(adapter, chan)
+    run_task = asyncio.create_task(adapter.run())
+    try:
+        await chan.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": 1, "clientCapabilities": {}},
+            }
+        )
+        await chan.recv_skip_notifications(1)
+
+        await chan.send(
+            {"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": "/ws"}}
+        )
+        new = await chan.recv_skip_notifications(2)
+        session_id = new["result"]["sessionId"]
+
+        await chan.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/prompt",
+                "params": {"sessionId": session_id, "prompt": "run tool"},
+            }
+        )
+        await chan.recv_skip_notifications(3)
+
+        # Wait for adapter's outgoing session/request_permission JSON-RPC request.
+        perm_req = None
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 2.0
+        while loop.time() < deadline and perm_req is None:
+            msg = await asyncio.wait_for(chan.outbox.get(), timeout=deadline - loop.time())
+            if msg.get("method") == "session/request_permission":
+                perm_req = msg
+        assert perm_req is not None
+        assert "id" in perm_req
+
+        # Send standard ACP JSON-RPC response from ADE with matching id.
+        await chan.send(
+            {
+                "jsonrpc": "2.0",
+                "id": perm_req["id"],
+                "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}},
+            }
+        )
+
+        # Turn unblocks and emits final assistant message containing decision=allow_once.
+        saw_done = False
+        deadline = loop.time() + 2.0
+        while loop.time() < deadline and not saw_done:
+            msg = await asyncio.wait_for(chan.outbox.get(), timeout=deadline - loop.time())
+            if msg.get("method") == "session/update":
+                upd = msg["params"]["update"]
+                if "decision=allow_once" in str(upd.get("content", {}).get("text", "")):
+                    saw_done = True
+        assert saw_done, "approval-gated turn deadlocked instead of completing"
+    finally:
+        await chan.eof()
+        run_task.cancel()
+        try:
+            await run_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+
+async def test_acp_permission_cancelled_and_error_responses_deny(fake_kernel):
+    """Cancelled outcome and JSON-RPC error responses map to decision='deny'."""
+    decisions: list[str] = []
+
+    async def _record_resolve(params: dict) -> dict:
+        decisions.append(params["decision"])
+        return {"accepted": True, "decision": params["decision"]}
+
+    fake_kernel._rpc_approval_resolve = _record_resolve  # type: ignore[method-assign]
+    fake_kernel.emit_approval_on_turn = True
+
+    chan = DuplexChannel()
+    adapter = AcpAdapter(fake_kernel)
+    _bind_channel(adapter, chan)
+    run_task = asyncio.create_task(adapter.run())
+    try:
+        await chan.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": 1, "clientCapabilities": {}},
+            }
+        )
+        await chan.recv_skip_notifications(1)
+        await chan.send(
+            {"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": "/ws"}}
+        )
+        session_id = (await chan.recv_skip_notifications(2))["result"]["sessionId"]
+
+        for idx, resp_body in enumerate(
+            [
+                {"result": {"outcome": {"outcome": "cancelled"}}},
+                {"error": {"code": -32000, "message": "user dismissed"}},
+            ],
+            start=10,
+        ):
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": idx,
+                    "method": "session/prompt",
+                    "params": {"sessionId": session_id, "prompt": f"run {idx}"},
+                }
+            )
+            perm_req = None
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 2.0
+            while loop.time() < deadline and perm_req is None:
+                msg = await asyncio.wait_for(chan.outbox.get(), timeout=deadline - loop.time())
+                if msg.get("method") == "session/request_permission":
+                    perm_req = msg
+            assert perm_req is not None
+            await chan.send({"jsonrpc": "2.0", "id": perm_req["id"], **resp_body})
+
+        # Send a sync request to flush the reader loop.
+        await chan.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "session/cancel",
+                "params": {"sessionId": session_id},
+            }
+        )
+        await chan.recv_skip_notifications(99)
+        assert decisions == ["deny", "deny"]
+    finally:
+        await chan.eof()
+        run_task.cancel()
+        try:
+            await run_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+
+async def test_acp_set_mode_wires_to_thread_configure_and_validates():
+    """session/set_mode calls thread.configure on real ServerKernel and rejects unknown modes."""
+    with tempfile.TemporaryDirectory(prefix="tobi-acp-mode-") as tmp_ws:
+        kernel = _make_real_kernel(workspace_root=tmp_ws)
+        if kernel is None:
+            pytest.skip("tobi-harness not importable")
+
+        chan = DuplexChannel()
+        adapter = AcpAdapter(kernel)
+        _bind_channel(adapter, chan)
+        run_task = asyncio.create_task(adapter.run())
+        try:
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {"protocolVersion": 1, "clientCapabilities": {}},
+                }
+            )
+            await chan.recv_skip_notifications(1)
+
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "session/new",
+                    "params": {"cwd": tmp_ws},
+                }
+            )
+            new = await chan.recv_skip_notifications(2)
+            session_id = new["result"]["sessionId"]
+            thread_id = new["result"]["threadId"]
+            st = kernel._require_thread(thread_id)
+            assert st.sandbox_policy == "workspace-write"
+
+            # Switch to read-only mode.
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "session/set_mode",
+                    "params": {"sessionId": session_id, "modeId": "read-only"},
+                }
+            )
+            resp = await chan.recv_skip_notifications(3)
+            assert resp["result"]["ok"] is True
+            assert st.sandbox_policy == "read-only"
+            assert st.approval_policy == "always-ask"
+            assert st.plan_mode is False
+
+            # Switch to plan mode.
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "session/set_mode",
+                    "params": {"sessionId": session_id, "modeId": "plan"},
+                }
+            )
+            resp_plan = await chan.recv_skip_notifications(4)
+            assert resp_plan["result"]["ok"] is True
+            assert st.plan_mode is True
+            assert st.sandbox_policy == "read-only"
+
+            # Switch to full-access mode.
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 5,
+                    "method": "session/set_mode",
+                    "params": {"sessionId": session_id, "modeId": "full"},
+                }
+            )
+            resp_full = await chan.recv_skip_notifications(5)
+            assert resp_full["result"]["ok"] is True
+            assert st.sandbox_policy == "danger-full-access"
+            assert st.approval_policy == "never"
+            assert st.plan_mode is False
+
+            # Unknown mode must return a JSON-RPC error (never silently ok).
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 6,
+                    "method": "session/set_mode",
+                    "params": {"sessionId": session_id, "modeId": "nonexistent-mode"},
+                }
+            )
+            err_mode = await chan.recv_skip_notifications(6)
+            assert "error" in err_mode
+            assert "unknown mode" in err_mode["error"]["message"]
+
+            # Unknown session must return a JSON-RPC error.
+            await chan.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "session/set_mode",
+                    "params": {"sessionId": "sess_missing", "modeId": "read-only"},
+                }
+            )
+            err_sess = await chan.recv_skip_notifications(7)
+            assert "error" in err_sess
+            assert "unknown session" in err_sess["error"]["message"]
+        finally:
+            await chan.eof()
+            run_task.cancel()
+            try:
+                await run_task
+            except (asyncio.CancelledError, Exception):
+                pass

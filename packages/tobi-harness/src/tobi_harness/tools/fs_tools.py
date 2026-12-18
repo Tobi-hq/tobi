@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import itertools
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -74,7 +75,7 @@ def resolve_within(
     try:
         resolved = candidate.resolve(strict=False)
     except OSError:
-        resolved = candidate.absolute()
+        resolved = Path(os.path.normpath(str(candidate.absolute())))
     if allow_outside:
         return resolved
     for root in roots:
@@ -88,7 +89,7 @@ def resolve_within(
             try:
                 allowed_res = Path(allowed).resolve(strict=False)
             except OSError:
-                allowed_res = Path(allowed).absolute()
+                allowed_res = Path(os.path.normpath(str(Path(allowed).absolute())))
             if resolved == allowed_res:
                 return resolved
     raise path_outside(str(rel_or_abs))

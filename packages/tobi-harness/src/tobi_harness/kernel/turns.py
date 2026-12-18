@@ -28,6 +28,7 @@ from ..tools.registry import ToolRegistry
 from .approval_rules import (
     PermissionsConfig,
     classify_command_risk,
+    command_matches_prefix,
     extract_command_prefix,
     normalize_approval_policy,
 )
@@ -157,6 +158,21 @@ def _parse_uploaded_file_attachment(item: dict[str, Any]) -> tuple[str, bytes]:
             f"file exceeds maximum size of {_MAX_UPLOAD_FILE_BYTES // (1024 * 1024)} MB"
         )
     return mime, decoded
+
+
+_UNSAFE_THREAD_ALLOW_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "destructive_git",
+        "destructive_fs",
+        "outside_workspace",
+        "privilege_escalation",
+        "inline_eval",
+        "subshell",
+        "policy_deny",
+        "policy_ask",
+        "redirection",
+    }
+)
 
 
 class KernelTurnsMixin:
@@ -1187,6 +1203,24 @@ class KernelTurnsMixin:
                     exit_code=126,
                     tool_name=name,
                 )
+        # Sandbox hard-block gate — short-circuit before prompting the user so we
+        # never show an approval modal for a command/mutation the sandbox will
+        # hard-block anyway (eliminates approval/sandbox split-brain).
+        sbx_blocked, sbx_reason = self._sandbox_blocks_tool(st, name, args)
+        if sbx_blocked:
+            from ..tools.core import ToolResult
+
+            return ToolResult(
+                ok=False,
+                output=(
+                    f"[Security / Sandbox Blocked] `{name}` blocked by sandbox policy "
+                    f"({st.sandbox_policy}): {sbx_reason}. Do NOT retry the same blocked "
+                    "action; adjust your approach or ask the user to relax the sandbox policy."
+                ),
+                error=sbx_reason,
+                exit_code=126,
+                tool_name=name,
+            )
         # Approval gate (approval_policy aware) — structural decision.
         need_approval, reason = self._needs_approval(st, name, args)
         if need_approval:
@@ -1207,8 +1241,78 @@ class KernelTurnsMixin:
                     tool_name=name,
                 )
             if decision == "allow_thread":
-                st.allow_thread_tools.add(name)
+                self._record_thread_allow(st, name, args)
         return await st.registry.dispatch(name, args, thread=st, turn=turn_id)
+
+    @staticmethod
+    def _assess_shell_command(st: ThreadState, cmd: str) -> Any:
+        os_enforced = False
+        sandbox_status_fn = getattr(st.sandbox, "sandbox_status", None)
+        if callable(sandbox_status_fn):
+            os_enforced = bool(getattr(sandbox_status_fn(), "enforced", False))
+        return classify_command_risk(
+            cmd,
+            policy=st.sandbox_policy,
+            workspace_root=st.workspace_root,
+            os_enforced=os_enforced,
+        )
+
+    def _sandbox_blocks_tool(
+        self, st: ThreadState, name: str, args: dict[str, Any]
+    ) -> tuple[bool, str]:
+        """Return ``(True, reason)`` when the tool call is hard-blocked by sandbox/deny rules."""
+        if name == "shell":
+            cmd = str((args or {}).get("command") or "")
+            assessment = self._assess_shell_command(st, cmd)
+            if assessment.blocked_in_sandbox or assessment.permission_override == "deny":
+                return True, assessment.reason or "command blocked by sandbox policy"
+            allowed, reason = st.sandbox.command_allowed(cmd)
+            if not allowed:
+                return True, reason or "command blocked by sandbox policy"
+            sess = getattr(st, "sandbox_session", None)
+            if sess is not None and sess is not st.sandbox:
+                sess_allowed_fn = getattr(sess, "command_allowed", None)
+                if callable(sess_allowed_fn):
+                    s_allowed, s_reason = sess_allowed_fn(cmd)
+                    if not s_allowed:
+                        return True, s_reason or "command blocked by sandbox session"
+            return False, ""
+        if name == "apply_patch" and st.sandbox_policy == "read-only":
+            return True, "read-only sandbox blocks apply_patch"
+        if name == "memory":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in ("write", "delete") and st.sandbox_policy == "read-only":
+                return True, f"read-only sandbox blocks memory(action={act!r})"
+        return False, ""
+
+    def _record_thread_allow(self, st: ThreadState, name: str, args: dict[str, Any]) -> None:
+        """Record a thread-scoped allowance without opening arbitrary shell bypasses."""
+        if normalize_approval_policy(st.approval_policy) == "always-ask":
+            return
+        if name != "shell":
+            st.allow_thread_tools.add(name)
+            return
+        cmd = str((args or {}).get("command") or "")
+        assessment = self._assess_shell_command(st, cmd)
+        prefix_tokens = extract_command_prefix(cmd)
+        if (
+            prefix_tokens
+            and not assessment.blocked_in_sandbox
+            and not assessment.has_structural_invariant
+            and assessment.permission_override not in ("deny", "ask")
+            and assessment.category not in _UNSAFE_THREAD_ALLOW_CATEGORIES
+        ):
+            st.allow_thread_tools.add(f"shell:{' '.join(prefix_tokens)}")
+
+    @staticmethod
+    def _matches_thread_shell_allow(st: ThreadState, cmd: str) -> bool:
+        """Match a single safe/mutating shell command against thread-scoped shell prefixes."""
+        for entry in st.allow_thread_tools:
+            if entry.startswith("shell:"):
+                prefix_str = entry[len("shell:") :].strip()
+                if prefix_str and command_matches_prefix(cmd, prefix_str.split()):
+                    return True
+        return False
 
     @staticmethod
     def _plan_mode_allows_tool(name: str, args: dict[str, Any]) -> tuple[bool, str]:
@@ -1218,6 +1322,15 @@ class KernelTurnsMixin:
                 "Plan Mode is active (read-only): `apply_patch` is blocked until you submit a plan "
                 "via `exit_plan_mode` and the user approves it.",
             )
+        if name == "memory":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in ("write", "delete"):
+                return (
+                    False,
+                    f"Plan Mode is active (read-only): `memory(action={act!r})` is blocked until "
+                    "you submit a plan via `exit_plan_mode` and the user approves it.",
+                )
+            return True, ""
         if name == "subagent":
             act = str((args or {}).get("action") or "").strip().lower()
             prof = str((args or {}).get("profile") or "explore").strip().lower()
@@ -1246,25 +1359,15 @@ class KernelTurnsMixin:
         return True, ""
 
     def _needs_approval(self, st: ThreadState, name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        if name in st.allow_thread_tools:
-            return False, ""
         policy = normalize_approval_policy(st.approval_policy)
         if policy == "never":
             return False, ""
         if name == "shell":
             cmd = str((args or {}).get("command") or "")
-            os_enforced = False
-            sandbox_status_fn = getattr(st.sandbox, "sandbox_status", None)
-            if callable(sandbox_status_fn):
-                os_enforced = bool(getattr(sandbox_status_fn(), "enforced", False))
-            assessment = classify_command_risk(
-                cmd,
-                policy=st.sandbox_policy,
-                workspace_root=st.workspace_root,
-                os_enforced=os_enforced,
-            )
+            assessment = self._assess_shell_command(st, cmd)
             # Enforce sandbox blocks & explicit [permissions] deny/ask before saved
-            # allow_prefix rules so allowlists never bypass read-only or policy gates.
+            # allow_prefix rules or thread-scoped allowances so allowlists never
+            # bypass read-only or policy gates.
             if assessment.blocked_in_sandbox:
                 return True, assessment.reason
             if assessment.permission_override in ("deny", "ask"):
@@ -1280,8 +1383,16 @@ class KernelTurnsMixin:
                 return False, ""
             if policy == "always-ask":
                 return True, "always-ask policy requires approval for every tool"
+            if (
+                not assessment.has_structural_invariant
+                and assessment.category not in _UNSAFE_THREAD_ALLOW_CATEGORIES
+                and self._matches_thread_shell_allow(st, cmd)
+            ):
+                return False, ""
             if assessment.requires_approval:
                 return True, assessment.reason
+            return False, ""
+        if policy != "always-ask" and name in st.allow_thread_tools:
             return False, ""
         if hasattr(self, "approval_rules") and self.approval_rules.matches(
             name, args, workspace_root=st.workspace_root
@@ -1289,9 +1400,15 @@ class KernelTurnsMixin:
             return False, ""
         if policy == "always-ask":
             return True, "always-ask policy requires approval for every tool"
-        # Under on-request, gate read-only edits.
+        # Under on-request, gate read-only edits and persistent memory mutations.
         if name in {"apply_patch"} and st.sandbox_policy == "read-only":
             return True, "read-only sandbox blocks edits"
+        if name == "memory":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in ("write", "delete"):
+                if st.sandbox_policy == "read-only":
+                    return True, f"read-only sandbox blocks memory(action={act!r})"
+                return True, f"memory(action={act!r}) mutates persistent memory files"
         return False, ""
 
     @staticmethod
@@ -2202,6 +2319,12 @@ class KernelTurnsMixin:
         }
 
     def _segment_dict(self, st: ThreadState, seg: Any) -> dict[str, Any]:
+        archive = getattr(self, "archive", None)
+        archived_steps = [
+            step
+            for step in range(seg.start_step, seg.end_step + 1)
+            if archive is not None and archive.has_step(st.thread_id, step)
+        ]
         return {
             "segment_id": seg.id,
             "goal": seg.goal,
@@ -2210,7 +2333,7 @@ class KernelTurnsMixin:
             "summary": seg.summary,
             "start_step": seg.start_step,
             "end_step": seg.end_step,
-            "archived_steps": list(range(seg.start_step, seg.end_step + 1)),
+            "archived_steps": archived_steps,
             "pinned": seg.pinned,
             "raw_tokens": seg.raw_tokens,
             "summary_tokens": seg.summary_tokens,
@@ -2342,6 +2465,8 @@ class KernelTurnsMixin:
         persisted_horizon = int(row.get("horizon_step") or 0)
         if persisted_horizon > st.engine.horizon_step:
             st.engine._horizon_step = persisted_horizon
+            st.engine._rendered_cache = None
+            st.engine._rendered_steps = None
         return st
 
     # =====================================================================

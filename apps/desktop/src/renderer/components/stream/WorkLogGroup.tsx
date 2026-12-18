@@ -179,7 +179,9 @@ export const WorkLogGroup = memo(function WorkLogGroup({
         </div>
       );
     }
-    const skipped = lastCall ? lastCall.ok === false || isToolCallFailed(lastCall) : false;
+    const skipped = lastCall
+      ? lastCall.ok === false || isToolCallFailed(lastCall) || isToolCallCancelled(lastCall)
+      : false;
     return (
       <div className="py-1 font-body text-body-sm text-on-surface-variant">
         <span>{skipped ? t('question.skippedStatus') : t('question.answeredStatus', { count: qCount })}</span>
@@ -202,8 +204,10 @@ export const WorkLogGroup = memo(function WorkLogGroup({
         </div>
       );
     }
-    const failed = lastCall ? lastCall.ok === false || isToolCallFailed(lastCall) : false;
-    if (!failed) {
+    const failedOrCancelled = lastCall
+      ? lastCall.ok === false || isToolCallFailed(lastCall) || isToolCallCancelled(lastCall)
+      : false;
+    if (!failedOrCancelled) {
       return null;
     }
   }

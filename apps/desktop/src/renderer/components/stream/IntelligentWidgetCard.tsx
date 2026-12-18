@@ -34,6 +34,7 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
   const { t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const [expandSeq, setExpandSeq] = useState(0);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -47,17 +48,17 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
 
   const [height, setHeight] = useState<number>(initialHeight);
 
-  const initialTheme = useMemo(() => collectThemeTokens(), []);
-  const srcDoc = useMemo(
-    () =>
-      buildWidgetSrcDoc({
-        widgetId: widget.widget_id,
-        html: widget.html,
-        theme: initialTheme.theme,
-        tokens: initialTheme.tokens,
-      }),
-    [initialTheme.theme, initialTheme.tokens, widget.html, widget.widget_id],
-  );
+  const srcDoc = useMemo(() => {
+    const { theme, tokens } = collectThemeTokens();
+    return buildWidgetSrcDoc({
+      widgetId: widget.widget_id,
+      html: widget.html,
+      theme,
+      tokens,
+    });
+    // Re-sample live theme tokens on mount, widget change, or re-expand without reloading while mounted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widget.html, widget.widget_id, expandSeq]);
 
   const pushLiveTheme = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -73,11 +74,27 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
   const pushWidgetDoc = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
+    const { theme, tokens } = collectThemeTokens();
+    const freshDoc = buildWidgetSrcDoc({
+      widgetId: widget.widget_id,
+      html: widget.html,
+      theme,
+      tokens,
+    });
     win.postMessage(
-      { type: 'tobi:widget:render', widgetId: widget.widget_id, html: srcDoc },
+      { type: 'tobi:widget:render', widgetId: widget.widget_id, html: freshDoc },
       '*',
     );
-  }, [srcDoc, widget.widget_id]);
+  }, [widget.html, widget.widget_id]);
+
+  const handleIframeLoad = useCallback(() => {
+    if (useElectronWidgetProtocol) {
+      pushWidgetDoc();
+      pushLiveTheme();
+    } else {
+      pushLiveTheme();
+    }
+  }, [pushLiveTheme, pushWidgetDoc, useElectronWidgetProtocol]);
 
   useEffect(() => {
     if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return undefined;
@@ -205,7 +222,12 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
           {!isInspector && (
             <button
               type="button"
-              onClick={() => setCollapsed((v) => !v)}
+              onClick={() => {
+                setCollapsed((v) => {
+                  if (v) setExpandSeq((s) => s + 1);
+                  return !v;
+                });
+              }}
               aria-label={collapsed ? t('widget.expand') : t('widget.collapse')}
               title={collapsed ? t('widget.expand') : t('widget.collapse')}
               className="inline-flex h-6 w-6 items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
@@ -230,7 +252,7 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
                 : undefined
             }
             srcDoc={useElectronWidgetProtocol ? undefined : srcDoc}
-            onLoad={useElectronWidgetProtocol ? pushWidgetDoc : pushLiveTheme}
+            onLoad={handleIframeLoad}
             style={isInspector ? undefined : { height: `${height}px` }}
             className={cx(
               'block w-full border-0 bg-transparent',

@@ -73,6 +73,8 @@ def is_hard_disallowed_for_llm_allow(st: Any, name: str, args: dict[str, Any]) -
     )
     if assessment.blocked_in_sandbox:
         return True
+    if assessment.has_structural_invariant:
+        return True
     if assessment.permission_override in ("deny", "ask"):
         return True
     if sandbox is not None:

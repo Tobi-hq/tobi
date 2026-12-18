@@ -250,6 +250,8 @@ def parse_gemini_response(data: dict[str, Any]) -> ProviderResponse:
     u = data.get("usageMetadata") or {}
     cached = int(u.get("cachedContentTokenCount") or 0)
     prompt = int(u.get("promptTokenCount") or 0)
+    candidates_tokens = int(u.get("candidatesTokenCount") or 0)
+    thoughts_tokens = int(u.get("thoughtsTokenCount") or 0)
     raw_finish = cand.get("finishReason")
     stop_reason = str(raw_finish) if raw_finish is not None else None
     return ProviderResponse(
@@ -260,7 +262,7 @@ def parse_gemini_response(data: dict[str, Any]) -> ProviderResponse:
         cached_tokens=cached,
         uncached_tokens=max(0, prompt - cached),
         cache_write_tokens=0,
-        completion_tokens=int(u.get("candidatesTokenCount") or 0),
+        completion_tokens=candidates_tokens + thoughts_tokens,
         raw=data,
         stop_reason=stop_reason,
         truncated=stop_reason == "MAX_TOKENS",
@@ -332,6 +334,8 @@ def consume_gemini_sse(
 
     cached = int(usage.get("cachedContentTokenCount") or 0)
     prompt = int(usage.get("promptTokenCount") or 0)
+    candidates_tokens = int(usage.get("candidatesTokenCount") or 0)
+    thoughts_tokens = int(usage.get("thoughtsTokenCount") or 0)
     return ProviderResponse(
         text="".join(texts),
         tool_calls=tool_calls,
@@ -340,7 +344,7 @@ def consume_gemini_sse(
         cached_tokens=cached,
         uncached_tokens=max(0, prompt - cached),
         cache_write_tokens=0,
-        completion_tokens=int(usage.get("candidatesTokenCount") or 0),
+        completion_tokens=candidates_tokens + thoughts_tokens,
         raw={"usageMetadata": usage} if usage else {},
         stop_reason=stop_reason,
         truncated=stop_reason == "MAX_TOKENS",

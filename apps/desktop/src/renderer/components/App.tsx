@@ -336,6 +336,7 @@ export function App() {
         telemetryOpen={s.telemetryOpen}
         setTelemetryOpen={s.setTelemetryOpen}
         railControls={railControls}
+        serverReloadSeq={s.serverReloadSeq}
         setServerReloadSeq={s.setServerReloadSeq}
         refreshExtensions={bootstrap.refreshExtensions}
         refreshProviders={bootstrap.refreshProviders}

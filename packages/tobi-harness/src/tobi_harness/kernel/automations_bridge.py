@@ -164,12 +164,32 @@ class KernelAutomationsMixin:
         prompt: str,
         trigger_payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        from ..automations.repo_loader import min_restrictive_sandbox_policy
+
         await self._ensure_stable_plugins_loaded()
         exec_spec = definition.execution
+        sandbox_policy = getattr(exec_spec, "sandbox_policy", "workspace-write")
+        # Defense-in-depth: enforce persisted repo automation granted_policy cap at execution time.
+        auto_id = getattr(definition, "id", None)
+        trust_ws = str(run.get("workspace_root") or workspace_root or "")
+        store = getattr(self, "store", None)
+        if auto_id and trust_ws and store is not None and store.get_automation(auto_id) is None:
+            trust_row = store.get_automation_trust(trust_ws, automation_id=auto_id)
+            if trust_row is None:
+                try:
+                    resolved_ws = str(Path(trust_ws).resolve())
+                except OSError:
+                    resolved_ws = trust_ws
+                if resolved_ws != trust_ws:
+                    trust_row = store.get_automation_trust(resolved_ws, automation_id=auto_id)
+            if trust_row and trust_row.get("granted_policy"):
+                sandbox_policy = min_restrictive_sandbox_policy(
+                    sandbox_policy, str(trust_row["granted_policy"])
+                )
         create_params: dict[str, Any] = {
             "workspace_root": workspace_root,
             "title": f"Automation: {definition.name}",
-            "sandbox_policy": getattr(exec_spec, "sandbox_policy", "workspace-write"),
+            "sandbox_policy": sandbox_policy,
             "approval_policy": getattr(exec_spec, "approval_policy", "on-request"),
             "sandbox_backend": getattr(exec_spec, "sandbox_backend", "local-os"),
             "automation_id": definition.id,

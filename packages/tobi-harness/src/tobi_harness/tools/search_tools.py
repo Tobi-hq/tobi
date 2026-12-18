@@ -805,6 +805,7 @@ def grep(
             for ent in entries:
                 name = ent.name
                 try:
+                    is_symlink = ent.is_symlink()
                     is_dir = ent.is_dir(follow_symlinks=False)
                 except OSError:
                     continue
@@ -817,6 +818,8 @@ def grep(
                         continue
                     subdirs.append((ent.path, f"{rel_posix}/", matcher))
                 else:
+                    if is_symlink and not allow_outside:
+                        continue
                     if matcher and matcher.is_ignored(rel_posix, is_dir=False):
                         skipped_ignored += 1
                         continue

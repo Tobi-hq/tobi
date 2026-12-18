@@ -122,13 +122,23 @@ export class StreamStore {
     };
   };
 
-  /** Replace or transform state immediately, discarding or flushing queued deltas. */
+  /** Replace or transform state immediately, flushing queued deltas before functional updates. */
   setState = (updater: SetStateAction<StreamState>): void => {
     this.cancelScheduledFlush();
+    if (typeof updater === 'function') {
+      let base = this.state;
+      if (this.pendingQueue.length > 0) {
+        const batch = this.pendingQueue.splice(0, this.pendingQueue.length);
+        base = applyEvents(base, batch);
+      }
+      const next = updater(base);
+      if (next === this.state) return;
+      this.commitState(next, true);
+      return;
+    }
     this.pendingQueue.length = 0;
-    const next = typeof updater === 'function' ? updater(this.state) : updater;
-    if (next === this.state) return;
-    this.commitState(next, true);
+    if (updater === this.state) return;
+    this.commitState(updater, true);
   };
 
   /** Enqueue a single `thread.event`, batching `item.delta` on the next frame. */
