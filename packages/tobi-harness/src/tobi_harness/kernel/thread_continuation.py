@@ -896,6 +896,8 @@ class KernelThreadContinuationMixin:
                         reasoning_effort=parent.reasoning_effort,
                         additional_roots=list(parent.additional_roots),
                         deferred_tools_section=deferred_catalog,
+                        sandbox_session=sandbox_session,
+                        sandbox_backend=parent.sandbox_backend,
                     )
                 else:
                     new_static_prefix = parent.static_prefix

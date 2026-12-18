@@ -367,6 +367,8 @@ class KernelThreadsMixin:
             reasoning_effort=reasoning_effort,
             additional_roots=additional_roots,
             deferred_tools_section=deferred_catalog,
+            sandbox_session=sandbox_session,
+            sandbox_backend=sandbox_backend,
         )
         digest = registry.freeze()
 
@@ -839,6 +841,70 @@ class KernelThreadsMixin:
         self._emit(st.thread_id, "thread.renamed", {"thread_id": st.thread_id, "title": title})
         self._emit_global("thread.updated", {"thread_id": st.thread_id, "title": title})
         return {"thread_id": st.thread_id, "title": title}
+
+    async def _rpc_thread_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Permanently delete a thread, cancelling live work and destroying its sandbox."""
+        import asyncio
+
+        from ..errors import invalid_params
+
+        thread_id = str(params.get("thread_id") or "").strip()
+        if not thread_id:
+            raise invalid_params("thread_id is required")
+
+        st = self.threads.pop(thread_id, None)
+        sandbox_destroyed = False
+        if st is not None:
+            if st.active_task is not None and not st.active_task.done():
+                st.active_task.cancel()
+                try:
+                    await st.active_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+            st.active_turn_id = None
+            st.active_task = None
+            for task_map_name in ("_title_tasks", "_btw_tasks"):
+                task_map = getattr(self, task_map_name, None)
+                if isinstance(task_map, dict):
+                    bg_task = task_map.pop(thread_id, None)
+                    if bg_task is not None and not bg_task.done():
+                        bg_task.cancel()
+            for fut_map_name in (
+                "pending_decisions",
+                "pending_plan_futures",
+                "pending_question_futures",
+            ):
+                fut_map = getattr(st, fut_map_name, None)
+                if isinstance(fut_map, dict):
+                    for fut in list(fut_map.values()):
+                        if not fut.done():
+                            fut.cancel()
+                    fut_map.clear()
+            if hasattr(self, "task_manager"):
+                try:
+                    await self.task_manager.cleanup_thread(thread_id, include_daemons=True)
+                except Exception:  # noqa: BLE001
+                    pass
+            if hasattr(self, "subagent_manager"):
+                try:
+                    await self.subagent_manager.cleanup_thread(thread_id)
+                except Exception:  # noqa: BLE001
+                    pass
+            if st.sandbox_session is not None and hasattr(st.sandbox_session, "destroy"):
+                try:
+                    await st.sandbox_session.destroy()
+                    sandbox_destroyed = True
+                except Exception:  # noqa: BLE001
+                    pass
+
+        deleted_db = self.store.delete_thread(thread_id)
+        self._emit_global("thread.deleted", {"thread_id": thread_id})
+        return {
+            "ok": True,
+            "deleted": bool(st is not None or deleted_db),
+            "thread_id": thread_id,
+            "sandbox_destroyed": sandbox_destroyed,
+        }
 
     async def _rpc_thread_configure(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])

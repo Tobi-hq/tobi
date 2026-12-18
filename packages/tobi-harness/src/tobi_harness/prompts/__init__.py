@@ -38,6 +38,10 @@ def render_base_system_prompt(
     model: str | None = None,
     provider: str | None = None,
     reasoning_effort: str | None = None,
+    sandbox_backend: str = "local-os",
+    sandbox_kind: str = "local_os",
+    sandbox_fs_mode: str = "host_shared",
+    sandbox_workspace: str | None = None,
 ) -> str:
     """Render the frozen base + environment system prompt for a Thread."""
     base = load_prompt("base")
@@ -49,10 +53,40 @@ def render_base_system_prompt(
     else:
         model_identity = clean_model or clean_provider or "unknown"
     effort_label = str(reasoning_effort or "").strip() or "default"
+    host_os = f"{platform.system()} ({platform.machine() or 'unknown'})"
+    backend = str(sandbox_backend or "local-os").strip() or "local-os"
+    kind = str(sandbox_kind or "local_os").strip() or "local_os"
+    fs_mode = str(sandbox_fs_mode or "host_shared").strip() or "host_shared"
+    remote_ws = str(sandbox_workspace or "").strip()
+
+    if backend == "local-os" and kind == "local_os" and fs_mode == "host_shared":
+        eff_os_name = host_os
+        eff_shell_kind = shell_kind or "none detected (pure-Python core tools only)"
+        sandbox_env = "`local-os` (local host, `fs_mode=host_shared`)"
+    elif fs_mode == "proxied":
+        eff_os_name = f"Remote / Cloud Sandbox (`{backend}`, host UI: {host_os})"
+        eff_shell_kind = f"remote sandbox shell inside `{backend}` (NOT local host shell)"
+        ws_note = f", remote workspace: `{remote_ws}`" if remote_ws else ""
+        sandbox_env = (
+            f"`{backend}` ({kind}, `fs_mode=proxied`{ws_note}) — "
+            "`shell`, `read_file`, `apply_patch`, `grep`, and `glob` execute inside this "
+            f"remote sandbox, NOT on the local host (`{workspace_root}` is synced only when "
+            "File Sync is active)."
+        )
+    else:
+        eff_os_name = f"Isolated Sandbox (`{backend}`, host UI: {host_os})"
+        eff_shell_kind = f"isolated sandbox shell inside `{backend}` (NOT local host shell)"
+        ws_note = f", sandbox workspace: `{remote_ws}`" if remote_ws else ""
+        sandbox_env = (
+            f"`{backend}` ({kind}, `fs_mode={fs_mode}`{ws_note}) — "
+            "`shell` commands execute inside this isolated sandbox container."
+        )
+
     env_block = env_tpl.format(
-        os_name=f"{platform.system()} ({platform.machine() or 'unknown'})",
+        os_name=eff_os_name,
         workspace_root=workspace_root,
-        shell_kind=shell_kind or "none detected (pure-Python core tools only)",
+        sandbox_env=sandbox_env,
+        shell_kind=eff_shell_kind,
         sandbox_policy=sandbox_policy,
         approval_policy=approval_policy,
         model_identity=model_identity,

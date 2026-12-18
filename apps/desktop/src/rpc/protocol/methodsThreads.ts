@@ -90,6 +90,10 @@ export interface ThreadRpcMethodMap {
     };
   };
   'thread.rename': { params: { thread_id: string; title: string }; result: Thread };
+  'thread.delete': {
+    params: { thread_id: string };
+    result: { ok: boolean; deleted: boolean; thread_id: string; sandbox_destroyed?: boolean };
+  };
   'thread.reload': { params: ThreadReloadParams; result: ThreadReloadResult };
   'thread.configure': {
     params: {

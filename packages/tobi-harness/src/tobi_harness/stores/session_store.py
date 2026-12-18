@@ -344,6 +344,24 @@ class SessionStore(AutomationStoreMixin, SessionStoreProto):
             if "head_seq" in fields:
                 self._head_seq_cache[thread_id] = int(fields["head_seq"])
 
+    def delete_thread(self, thread_id: str) -> bool:
+        """Permanently delete a thread and all its associated SQLite records."""
+        with self._lock:
+            self._conn.execute("DELETE FROM events WHERE thread_id=?", (thread_id,))
+            self._conn.execute("DELETE FROM pending_approvals WHERE thread_id=?", (thread_id,))
+            self._conn.execute("DELETE FROM turns WHERE thread_id=?", (thread_id,))
+            self._conn.execute(
+                "DELETE FROM subagent_runs WHERE parent_thread_id=? OR child_thread_id=?",
+                (thread_id, thread_id),
+            )
+            self._conn.execute(
+                "DELETE FROM swarm_messages WHERE thread_id=? OR sender_thread_id=?",
+                (thread_id, thread_id),
+            )
+            cur = self._conn.execute("DELETE FROM threads WHERE thread_id=?", (thread_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
     def list_threads(
         self,
         workspace_root: str | None = None,

@@ -285,8 +285,18 @@ export function useAppThreadActions({
       if (activeThreadIdRef.current && targetSet.has(activeThreadIdRef.current)) {
         goNewConversation(false);
       }
+      for (const id of threadIds) {
+        void client.call('thread.delete', { thread_id: id }).catch(() => undefined);
+      }
     },
-    [activeThreadIdRef, goNewConversation, setArchivedThreads, setDeletedThreads, setPinnedThreads],
+    [
+      activeThreadIdRef,
+      client,
+      goNewConversation,
+      setArchivedThreads,
+      setDeletedThreads,
+      setPinnedThreads,
+    ],
   );
 
   const deleteThread = useCallback(
@@ -310,8 +320,16 @@ export function useAppThreadActions({
         return next;
       });
       if (activeThreadIdRef.current === threadId) goNewConversation(false);
+      void client.call('thread.delete', { thread_id: threadId }).catch(() => undefined);
     },
-    [activeThreadIdRef, goNewConversation, setArchivedThreads, setDeletedThreads, setPinnedThreads],
+    [
+      activeThreadIdRef,
+      client,
+      goNewConversation,
+      setArchivedThreads,
+      setDeletedThreads,
+      setPinnedThreads,
+    ],
   );
 
   return {

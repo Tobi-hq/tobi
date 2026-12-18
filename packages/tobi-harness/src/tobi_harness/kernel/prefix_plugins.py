@@ -46,6 +46,8 @@ class KernelPrefixPluginsMixin:
         reasoning_effort: str | None = None,
         additional_roots: list[str] | None = None,
         deferred_tools_section: str | None = None,
+        sandbox_session: Any = None,
+        sandbox_backend: str | None = None,
     ) -> str:
         if bare:
             return append or ""
@@ -59,6 +61,16 @@ class KernelPrefixPluginsMixin:
             if shell_spec
             else "none detected (pure-Python core tools only)"
         )
+        eff_sb_backend = (
+            str(getattr(sandbox_session, "backend_id", "") or "").strip()
+            or str(sandbox_backend or "").strip()
+            or "local-os"
+        )
+        eff_sb_kind = str(getattr(sandbox_session, "kind", "") or "").strip() or (
+            "local_os" if eff_sb_backend == "local-os" else "sandbox"
+        )
+        eff_sb_fs_mode = str(getattr(sandbox_session, "fs_mode", "") or "").strip() or "host_shared"
+        eff_sb_workspace = getattr(sandbox_session, "workspace_handle", None)
         parts: list[str] = [
             render_base_system_prompt(
                 workspace_root=workspace_root,
@@ -69,6 +81,10 @@ class KernelPrefixPluginsMixin:
                 model=model,
                 provider=provider,
                 reasoning_effort=reasoning_effort,
+                sandbox_backend=eff_sb_backend,
+                sandbox_kind=eff_sb_kind,
+                sandbox_fs_mode=eff_sb_fs_mode,
+                sandbox_workspace=str(eff_sb_workspace) if eff_sb_workspace else None,
             )
         ]
         home_tobi = tobi_home()
