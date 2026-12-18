@@ -311,9 +311,17 @@ def _search_targets(
     workspace_root: str | Path,
     path: str,
     extra_roots: list[str | Path] | None,
+    *,
+    allow_outside: bool = False,
 ) -> tuple[list[Path], list[tuple[Path, int, str, str]]]:
     roots = _resolve_roots(workspace_root, extra_roots)
-    target = resolve_within(workspace_root, path, extra_roots=extra_roots, _roots=roots)
+    target = resolve_within(
+        workspace_root,
+        path,
+        extra_roots=extra_roots,
+        _roots=roots,
+        allow_outside=allow_outside,
+    )
     r_idx, r_name, prefix = _root_prefix_for(roots, target)
     targets: list[tuple[Path, int, str, str]] = [(target, r_idx, r_name, prefix)]
     seen = {target}
@@ -601,9 +609,10 @@ def grep(
     regex: bool = True,
     extra_roots: list[str | Path] | None = None,
     use_rg: bool | None = None,
+    allow_outside: bool = False,
 ) -> ToolResult:
     """Search workspace files via ``rg`` (when available) or pure-Python ``.gitignore`` walk."""
-    roots, targets = _search_targets(workspace_root, path, extra_roots)
+    roots, targets = _search_targets(workspace_root, path, extra_roots, allow_outside=allow_outside)
     search_cfg = _load_search_config(workspace_root)
     eff_max_matches = max(
         1,
@@ -969,9 +978,10 @@ def glob(
     max_files: int | None = None,
     max_output_bytes: int | None = None,
     extra_roots: list[str | Path] | None = None,
+    allow_outside: bool = False,
 ) -> ToolResult:
     """List workspace-confined files matching ``pattern`` while honoring ``.gitignore`` and caps."""
-    roots, targets = _search_targets(workspace_root, path, extra_roots)
+    roots, targets = _search_targets(workspace_root, path, extra_roots, allow_outside=allow_outside)
     search_cfg = _load_search_config(workspace_root)
     max_results = max(
         1,

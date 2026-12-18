@@ -323,6 +323,7 @@ def apply_patch(
     extra_roots: list[str | Path] | None = None,
     readonly_roots: list[str | Path] | None = None,
     expected_sha256: str | None = None,
+    allow_outside: bool = False,
 ) -> ToolResult:
     """Atomically apply SEARCH/REPLACE or unified-diff hunks (or create a new file).
 
@@ -331,7 +332,13 @@ def apply_patch(
     without modifying the file on disk.
     """
     roots = _resolve_roots(workspace_root, extra_roots)
-    target = resolve_within(workspace_root, path, extra_roots=extra_roots, _roots=roots)
+    target = resolve_within(
+        workspace_root,
+        path,
+        extra_roots=extra_roots,
+        _roots=roots,
+        allow_outside=allow_outside,
+    )
     rel = _rel_with_roots(roots, target)
     for ro in readonly_roots or ():
         if not str(ro or "").strip():

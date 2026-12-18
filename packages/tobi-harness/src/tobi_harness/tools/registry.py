@@ -847,6 +847,10 @@ class ToolRegistry(ToolRegistryProto):
         return core.ToolResult(ok=True, output=str(res), tool_name=name)
 
     # -- handlers ----------------------------------------------------------
+    def _allow_outside_workspace(self) -> bool:
+        """Allow unrestricted host file access when running under ``danger-full-access``."""
+        return getattr(self.sandbox, "policy", None) == "danger-full-access"
+
     def _h_read_file(
         self,
         path: str,
@@ -881,6 +885,7 @@ class ToolRegistry(ToolRegistryProto):
         if eff_max_lines is None and end_line is None and use_line_numbers:
             eff_max_lines = self.read_max_lines
 
+        allow_outside = self._allow_outside_workspace()
         res = core.read_file(
             self.workspace_root,
             path,
@@ -892,6 +897,7 @@ class ToolRegistry(ToolRegistryProto):
             extra_allowed_files=self._readonly_context_files,
             line_numbers=bool(use_line_numbers),
             max_lines=eff_max_lines,
+            allow_outside=allow_outside,
         )
         if res.ok and encoding == "text" and res.raw_stdout:
             try:
@@ -900,6 +906,7 @@ class ToolRegistry(ToolRegistryProto):
                     path,
                     extra_roots=[*self.additional_roots, *self._readonly_context_dirs],
                     extra_allowed_files=self._readonly_context_files,
+                    allow_outside=allow_outside,
                 )
                 if resolved_target.stat().st_size <= self.max_read_bytes:
                     self._file_fingerprints[os.path.normcase(str(resolved_target))] = res.raw_stdout
@@ -908,10 +915,12 @@ class ToolRegistry(ToolRegistryProto):
         return res
 
     def _h_apply_patch(self, path: str, patch: str):
+        allow_outside = self._allow_outside_workspace()
         target = core.resolve_within(
             self.workspace_root,
             path,
             extra_roots=self.additional_roots,
+            allow_outside=allow_outside,
         )
         resolved_key = os.path.normcase(str(target))
         existed = target.exists()
@@ -939,6 +948,7 @@ class ToolRegistry(ToolRegistryProto):
             extra_roots=self.additional_roots,
             readonly_roots=self.readonly_roots,
             expected_sha256=expected_sha256,
+            allow_outside=allow_outside,
         )
         if res.ok:
             new_sha = res.raw_stdout
@@ -961,10 +971,17 @@ class ToolRegistry(ToolRegistryProto):
             include=include,
             ignore_case=ignore_case,
             extra_roots=self.additional_roots,
+            allow_outside=self._allow_outside_workspace(),
         )
 
     def _h_glob(self, pattern: str, path: str = "."):
-        return core.glob(self.workspace_root, pattern, path=path, extra_roots=self.additional_roots)
+        return core.glob(
+            self.workspace_root,
+            pattern,
+            path=path,
+            extra_roots=self.additional_roots,
+            allow_outside=self._allow_outside_workspace(),
+        )
 
     def _h_archive(
         self,

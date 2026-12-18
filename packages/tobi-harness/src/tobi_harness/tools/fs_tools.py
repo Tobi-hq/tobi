@@ -60,8 +60,13 @@ def resolve_within(
     extra_roots: list[str | Path] | None = None,
     _roots: list[Path] | None = None,
     extra_allowed_files: list[str | Path] | None = None,
+    allow_outside: bool = False,
 ) -> Path:
-    """Resolve a path inside ``workspace_root`` (or ``extra_roots``) or raise ``PATH_OUTSIDE_WORKSPACE``."""
+    """Resolve a path inside ``workspace_root`` (or ``extra_roots``) or raise ``PATH_OUTSIDE_WORKSPACE``.
+
+    When ``allow_outside=True`` (used under ``danger-full-access``), absolute or
+    escaped paths outside the workspace are resolved without raising.
+    """
     roots = _roots if _roots is not None else _resolve_roots(workspace_root, extra_roots)
     candidate = Path(rel_or_abs)
     if not candidate.is_absolute():
@@ -70,6 +75,8 @@ def resolve_within(
         resolved = candidate.resolve(strict=False)
     except OSError:
         resolved = candidate.absolute()
+    if allow_outside:
+        return resolved
     for root in roots:
         try:
             resolved.relative_to(root)
@@ -141,6 +148,7 @@ def read_file(
     extra_allowed_files: list[str | Path] | None = None,
     line_numbers: bool = False,
     max_lines: int | None = None,
+    allow_outside: bool = False,
 ) -> ToolResult:
     """Read a workspace-confined file as UTF-8 text (optionally line-numbered) or base64."""
     roots = _resolve_roots(workspace_root, extra_roots)
@@ -150,6 +158,7 @@ def read_file(
         extra_roots=extra_roots,
         _roots=roots,
         extra_allowed_files=extra_allowed_files,
+        allow_outside=allow_outside,
     )
     if not target.exists() or not target.is_file():
         return ToolResult(ok=False, error=f"not a file: {path}", exit_code=2, tool_name="read_file")
