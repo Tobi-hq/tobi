@@ -10,6 +10,7 @@ This repository contains **Tobi** (`github.com/tobi-hq/tobi`, mascot: black-eare
 |---|---|---|
 | Core Engine | `packages/tobi-core` | Pure Python context engine (`CompactContextEngine` ledger, monotonic compaction, `TurnMeta`, `ContextSegment`, `CostModel`, `ModelCapabilityProfile`) |
 | App Server & Kernel | `packages/tobi-harness` | `tobi-app-server` (JSON-RPC 2.0 over `stdio` / `HTTP+WS`), `PluginScope`, service seams, `ArchiveStore`, sandbox & pure-Python tools |
+| Plugin SDK | `packages/tobi-plugin-sdk` | Stable Tier (`plugin_api = "1"`) Python SDK for community plugins, `SandboxBackend` / `SandboxSession`, declarative UI, and providers |
 | CLI Client | `packages/tobi-cli` | `tobi` command-line client, headless/CI runner, first-run Doctor Check |
 | Desktop UI | `apps/desktop` | `Tobi Desktop` (`@tobi-hq/*`, Electron + React + Vite + Tailwind); pure RPC client to `tobi-app-server` |
 | Built-in Plugins | `plugins/` | Reference plugins: `plan-mode`, `subagent`, `golden-v1`, `tui-native-cpp` |
@@ -47,9 +48,10 @@ This repository contains **Tobi** (`github.com/tobi-hq/tobi`, mascot: black-eare
    - **Error-Segment Lifecycle**: Heuristic error segments (`has_error=True`) remain visible while fresh inside `keep_recent_turns` so active failure traces stay in context; once outside the recent window, they compact cleanly with raw errors preserved in `ArchiveStore` and `pinned=True` always kept.
 
 5. **Reversible Plugin Lifecycle & Compatibility**:
-   - **Stable Tier** community plugins MUST target `tobi-plugin-sdk` (`plugin_api = "1"`, additive-only wire protocol) inside `tobi-plugin-host` using the single shared plugin environment (`~/.tobi/plugin-env/`), never importing `tobi_harness.*` internals; **Kernel Tier** in-process plugins (`PluginScope` / `async def apply(ctx: PluginContext)` via `contextlib.AsyncExitStack`) are reserved strictly for deep microkernel seams (`ContextEngine`, `GoalSignalProvider`, `CostModel`, `ModelCapabilityProfile`, `ProviderTransport`, synchronous `llm/*` hooks).
+   - **Stable Tier** community plugins MUST target `tobi-plugin-sdk` (`plugin_api = "1"`, additive-only wire protocol) inside `tobi-plugin-host` using the single shared plugin environment (`~/.tobi/plugin-env/`), never importing `tobi_harness.*` internals; Tobi also supports the open **Agent Plugins** standard (`agent-plugins.org` v1.0/v1.1) for portable `plugin.json` / `mcp.json` / `hooks.json` bundles. **Kernel Tier** in-process plugins (`PluginScope` / `async def apply(ctx: PluginContext)` via `contextlib.AsyncExitStack`) are reserved strictly for deep microkernel seams (`ContextEngine`, `GoalSignalProvider`, `CostModel`, `ModelCapabilityProfile`, `ProviderTransport`, synchronous `llm/*` hooks).
    - Use **MCP** (official Python SDK) for out-of-process external tool servers.
-   - Frontend `iframe` plugins MUST run sandboxed (`<iframe sandbox="allow-scripts">`, never `allow-same-origin`, `allow-top-navigation`, or Electron IPC), and plugin secrets MUST be stored by `tobi-app-server` and injected strictly per `[secrets]` manifest allowlist.
+   - Frontend `iframe` plugins and HTML widgets MUST run sandboxed (`<iframe sandbox="allow-scripts">`, never `allow-same-origin`, `allow-top-navigation`, or Electron IPC), and plugin secrets MUST be stored by `tobi-app-server` and injected strictly per `[secrets]` manifest allowlist.
+   - **Zero-Knowledge Secret Prompts & Deferred Reload**: Model-triggered `plugin(action="request_secrets")` MUST render only manifest-declared `[secrets]` keys and write submitted values via `plugin.secret_prompt.resolve` directly to `SecretStore`—plaintext secrets MUST NEVER enter model context, event streams, canonical ledgers, or `ArchiveStore`. Model-triggered `plugin(action="reload_thread")` MUST execute only after the active turn finishes so the in-flight Frozen Toolset and KV prefix remain intact.
 
 6. **Cross-Platform Tooling & Windows Rules**:
    - Core tools (`read_file`, `apply_patch`, `grep`, `glob`, `archive`) MUST be pure Python—zero POSIX `base64` shell hacks or Unix-only pipeline assumptions.
@@ -62,6 +64,7 @@ This repository contains **Tobi** (`github.com/tobi-hq/tobi`, mascot: black-eare
    - Enforce the 3 canonical UI security tiers (`SandboxPolicy` × `ApprovalPolicy`): `Read-Only / Ask`, `Sandbox Auto` (`workspace-write` + `on-request`), and `Full Access`.
    - Capture lightweight Git tree/ref Turn Checkpoints to support deterministic `turn.rollback`.
    - Never switch sandbox modes or containers mid-task within an active thread.
+   - **Non-Local Sandbox Restart Safety**: Persisted threads with `sandbox_backend != "local-os"` MUST lazily reconnect to their persisted backend with original `sandbox_config` on rehydration and fail explicitly if unavailable—NEVER silently fall back to host `local-os`.
    - Mutating background automations MUST default to isolated Git worktrees landing in `needs_review`, and repo-shared `.tobi/automations/*.toml` MUST remain disabled until explicitly trusted by SHA-256 content hash.
    - Embedded browser automation MUST run inside an isolated partition (`persist:tobi-browser`) with zero pairing-token/Electron-IPC exposure, auto-hide beneath `PendingApproval`/permission/settings modals, enforce strict `http`/`https` allowlisting + origin-scoped `PendingApproval`, and hand off login/CAPTCHA/payment directly to the user (`browser_wait_for_user`) without bypasses.
 
@@ -88,7 +91,8 @@ This repository contains **Tobi** (`github.com/tobi-hq/tobi`, mascot: black-eare
 
 - **Python Stack (`>= 3.11`)**:
   - Core, harness, CLI, and Python plugins target **Python >= 3.11** using `asyncio`, `pydantic` v2, `ruff`, and `pytest`.
-  - **Zero Node/Electron Requirement**: Contributors working exclusively on `packages/tobi-core`, `packages/tobi-harness`, `packages/tobi-cli`, or Python `plugins/` MUST NEVER need Node.js or Electron installed to build, lint, or run tests.
+  - **Zero Node/Electron Requirement**: Contributors working exclusively on `packages/tobi-core`, `packages/tobi-harness`, `packages/tobi-plugin-sdk`, `packages/tobi-cli`, or Python `plugins/` MUST NEVER need Node.js or Electron installed to build, lint, or run tests.
+  - **Modular Architecture**: Keep kernel mixins, RPC handlers, and Desktop components cohesive by domain (e.g. `kernel/turns.py`, `model_tools.py`, `turn_approvals.py`, `plan_mode.py`, `interactive_tools.py`, `turn_attachments.py`, `turn_builders.py`)—extract a dedicated module rather than growing monolithic files past ~1,000 lines.
 
 - **Desktop & TypeScript Stack (`apps/desktop`, `@tobi-hq/*`)**:
   - `Tobi Desktop` uses **Electron + React + Vite + Tailwind CSS** in TypeScript (`@tobi-hq/*`).
@@ -104,8 +108,10 @@ This repository contains **Tobi** (`github.com/tobi-hq/tobi`, mascot: black-eare
      ```
   3. **Desktop / TS Checks** (when touching `apps/desktop` or `@tobi-hq/*`):
      ```bash
+     npm run i18n:gen
      npm run verify
      npm run typecheck
+     npm run test:ui
      npm run build
      ```
   4. **Docs Sync**: Run `python scripts/verify.py` and update [ARCHITECTURE.md](ARCHITECTURE.md) / [docs/PROTOCOL.md](docs/PROTOCOL.md) / [docs/PLUGINS.md](docs/PLUGINS.md) / [docs/AUTOMATIONS.md](docs/AUTOMATIONS.md) / [docs/BROWSER.md](docs/BROWSER.md) if service seams, plugin wire protocols, automation schemas, browser RPCs, or RPC schemas change.
