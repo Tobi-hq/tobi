@@ -109,6 +109,23 @@ export function SandboxedWebview({
   const [pendingExternalUrl, setPendingExternalUrl] = useState<string | null>(null);
   const isOverlay = slot === 'workbench.overlay';
   const [overlaySize, setOverlaySize] = useState<{ width: number; height: number } | null>(null);
+  const [overlayOffset, setOverlayOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const overlaySizeRef = useRef<{ width: number; height: number } | null>(null);
+  overlaySizeRef.current = overlaySize;
+
+  const clampOverlayOffset = useCallback(
+    (x: number, y: number, size: { width: number; height: number } | null) => {
+      const w = size?.width ?? 96;
+      const h = size?.height ?? 96;
+      const minX = Math.min(0, -(window.innerWidth - w - 16));
+      const minY = Math.min(0, -(window.innerHeight - h - 16));
+      return {
+        x: Math.max(minX, Math.min(0, Math.round(x))),
+        y: Math.max(minY, Math.min(0, Math.round(y))),
+      };
+    },
+    [],
+  );
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -270,8 +287,21 @@ export function SandboxedWebview({
           const maxH = Math.max(0, Math.min(820, window.innerHeight - 48));
           const width = Math.max(0, Math.min(maxW, Math.round(rawW)));
           const height = Math.max(0, Math.min(maxH, Math.round(rawH)));
+          const nextSize = { width, height };
           setOverlaySize((prev) =>
-            prev && prev.width === width && prev.height === height ? prev : { width, height },
+            prev && prev.width === width && prev.height === height ? prev : nextSize,
+          );
+          setOverlayOffset((prev) => clampOverlayOffset(prev.x, prev.y, nextSize));
+        }
+        return;
+      }
+
+      if (type === 'tobi:move' && isOverlay) {
+        const dx = typeof msg.dx === 'number' && Number.isFinite(msg.dx) ? msg.dx : 0;
+        const dy = typeof msg.dy === 'number' && Number.isFinite(msg.dy) ? msg.dy : 0;
+        if (dx !== 0 || dy !== 0) {
+          setOverlayOffset((prev) =>
+            clampOverlayOffset(prev.x + dx, prev.y + dy, overlaySizeRef.current),
           );
         }
         return;
@@ -391,15 +421,31 @@ export function SandboxedWebview({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [client, isOverlay, onNotify, pluginId, postToIframe, pushActivity, pushContext, pushTheme, threadId]);
+  }, [
+    clampOverlayOffset,
+    client,
+    isOverlay,
+    onNotify,
+    pluginId,
+    postToIframe,
+    pushActivity,
+    pushContext,
+    pushTheme,
+    threadId,
+  ]);
 
   const overlayCollapsed = isOverlay && overlaySize !== null && (overlaySize.width === 0 || overlaySize.height === 0);
 
   return (
     <div
       style={
-        isOverlay && overlaySize
-          ? { width: overlaySize.width, height: overlaySize.height }
+        isOverlay
+          ? {
+              ...(overlaySize ? { width: overlaySize.width, height: overlaySize.height } : {}),
+              ...(overlayOffset.x !== 0 || overlayOffset.y !== 0
+                ? { transform: `translate3d(${overlayOffset.x}px, ${overlayOffset.y}px, 0)` }
+                : {}),
+            }
           : undefined
       }
       className={cx(
