@@ -17,6 +17,7 @@ import type {
 
 export type SettingsCategory =
   | 'general'
+  | 'appearance'
   | 'models'
   | 'context'
   | 'shell'
@@ -31,6 +32,7 @@ export type SettingsCategory =
 
 export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
   'general',
+  'appearance',
   'models',
   'context',
   'shell',
@@ -93,7 +95,12 @@ export const CATEGORY_META: Record<
   SettingsCategory,
   { label: string; icon: string; description: string }
 > = {
-  general: { label: 'General', icon: 'tune', description: 'Appearance, startup, and notifications' },
+  general: { label: 'General', icon: 'tune', description: 'Language, startup, and notifications' },
+  appearance: {
+    label: 'Appearance',
+    icon: 'palette',
+    description: 'Themes, wallpapers, colors, and typography',
+  },
   models: { label: 'Models', icon: 'deployed_code', description: 'Role defaults and providers' },
   context: {
     label: 'Context & Memory',

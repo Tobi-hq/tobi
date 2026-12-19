@@ -10,10 +10,12 @@ import { isLocalRestartableTransport } from '../../rpc/client';
 import type { PendingApproval } from '../../rpc/protocol';
 import { APP_VERSION } from '../appVersion';
 import { CollapsedRailBar, LeftRail } from './LeftRail';
-import { TobiLogoMark, useDelayedFlag } from './ui';
+import { createPortal } from 'react-dom';
+import { TobiLogoMark, WindowControls, isMacDesktop, useDelayedFlag } from './ui';
 import { AppMainContent } from './app/AppMainContent';
 import { AppOverlays } from './app/AppOverlays';
 import { ThemeWallpaperLayer } from './app/ThemeWallpaperLayer';
+import { normalizeSlotPath } from './plugins/PluginSlotHost';
 import { AppOnboardingScreen, AppSettingsScreen, BridgeMissingView } from './app/AppSecondaryViews';
 import { useAppController } from './app/useAppController';
 
@@ -167,10 +169,28 @@ export function App() {
     />
   ) : undefined;
 
+  const hasWindowsSideRail =
+    !isMacDesktop() &&
+    s.slotEntries.some((e) => {
+      const canon = normalizeSlotPath(e.canonical_slot ?? e.slot ?? '');
+      return canon === 'workbench.side_panel' || canon === 'workbench.right_rail';
+    });
+
   return (
     <>
+      <ThemeWallpaperLayer />
+      {hasWindowsSideRail &&
+        !isSettingsView &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed top-0 right-0 z-30 flex h-12 items-center pr-2 app-no-drag">
+            <WindowControls />
+          </div>,
+          document.body,
+        )}
       {isSettingsView && (
-        <AppSettingsScreen
+        <div className="relative z-10 h-full w-full">
+          <AppSettingsScreen
           client={s.client}
           resolvedWorkspaceRoot={derived.resolvedWorkspaceRoot}
           projects={derived.projects}
@@ -225,10 +245,13 @@ export function App() {
           refreshExtensions={bootstrap.refreshExtensions}
           restartBackend={restartBackend}
         />
+        </div>
       )}
 
-      <ThemeWallpaperLayer />
-      <div className={isSettingsView ? 'hidden' : 'relative z-10 flex h-full min-h-0'}>
+      <div
+        data-tobi-side-rail={hasWindowsSideRail ? '1' : undefined}
+        className={isSettingsView ? 'hidden' : 'relative z-10 flex h-full min-h-0'}
+      >
       <LeftRail
         activeView={s.view}
         onNavigate={(v) => {

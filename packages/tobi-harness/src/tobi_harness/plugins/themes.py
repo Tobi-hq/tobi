@@ -156,6 +156,17 @@ _WALLPAPER_MAX_BYTES = 50 * 1024 * 1024  # 50 MiB
 _WALLPAPER_URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _AVIF_BRANDS = frozenset({b"avif", b"avis", b"mif1", b"msf1"})
 _MP4_BRANDS = frozenset({b"isom", b"iso2", b"mp41", b"mp42", b"avc1", b"M4V ", b"qt  "})
+_PREVIEW_TOKEN_KEYS: tuple[str, ...] = (
+    "--primary",
+    "--on-primary",
+    "--background",
+    "--surface",
+    "--surface-container-low",
+    "--surface-container",
+    "--on-surface",
+    "--on-surface-variant",
+    "--hairline",
+)
 
 
 def detect_wallpaper_magic(head: bytes) -> tuple[str, Literal["image", "video"]] | None:
@@ -177,6 +188,19 @@ def detect_wallpaper_magic(head: bytes) -> tuple[str, Literal["image", "video"]]
     return None
 
 
+class ThemeWallpaperEntry(BaseModel):
+    """A single validated local image or video wallpaper entry inside a theme."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    file: str
+    label: str = ""
+    kind: Literal["image", "video"] = "image"
+    mime_type: str = "image/png"
+    url: str = ""
+    abs_path: str = Field(default="", exclude=True)
+
+
 class ThemeWallpaperSpec(BaseModel):
     """Controlled local-only wallpaper metadata attached to a pure-data theme."""
 
@@ -192,19 +216,13 @@ class ThemeWallpaperSpec(BaseModel):
     abs_path: str = Field(default="", exclude=True)
 
 
-def validate_wallpaper_spec(
-    raw_wallpaper: Any,
+def _validate_local_wallpaper_file(
+    rel_file: str,
     *,
     base_dir: Path,
-    full_theme_id: str,
-) -> ThemeWallpaperSpec | None:
-    """Validate optional ``wallpaper`` config: local relative file + magic-byte check."""
-    if raw_wallpaper is None:
-        return None
-    if not isinstance(raw_wallpaper, Mapping):
-        raise RpcError(INVALID_PARAMS, "Theme wallpaper must be a JSON object")
-
-    rel_file = str(raw_wallpaper.get("file") or "").strip()
+) -> tuple[Path, str, Literal["image", "video"]]:
+    """Validate that ``rel_file`` is a safe relative local file with allowed magic bytes."""
+    rel_file = rel_file.strip()
     if not rel_file:
         raise RpcError(INVALID_PARAMS, "Theme wallpaper.file is required")
     if _WALLPAPER_URL_SCHEME_RE.match(rel_file) or rel_file.startswith(("//", "/", "\\")):
@@ -234,21 +252,49 @@ def validate_wallpaper_spec(
             "(allowed magic headers: png, jpg, webp, avif, mp4, webm)",
         )
     mime_type, kind = detected
+    return target, mime_type, kind
 
-    raw_opacity = raw_wallpaper.get("opacity", 0.22)
+
+def _clamp_opacity(raw: Any, default: float = 0.22) -> float:
     try:
-        opacity = float(raw_opacity)
+        val = float(raw)
     except (TypeError, ValueError):
-        opacity = 0.22
-    opacity = max(0.0, min(1.0, opacity))
+        val = default
+    return max(0.0, min(1.0, val))
 
-    raw_blur = raw_wallpaper.get("blur", 0)
+
+def _clamp_blur(raw: Any, default: int = 0) -> int:
     try:
-        blur = int(round(float(raw_blur)))
+        val = int(round(float(raw)))
     except (TypeError, ValueError):
-        blur = 0
-    blur = max(0, min(40, blur))
+        val = default
+    return max(0, min(40, val))
 
+
+def _clamp_rotation_minutes(raw: Any, default: int = 30) -> int:
+    try:
+        val = int(round(float(raw)))
+    except (TypeError, ValueError):
+        val = default
+    return max(1, min(1440, val))
+
+
+def validate_wallpaper_spec(
+    raw_wallpaper: Any,
+    *,
+    base_dir: Path,
+    full_theme_id: str,
+) -> ThemeWallpaperSpec | None:
+    """Validate optional single ``wallpaper`` config: local relative file + magic-byte check."""
+    if raw_wallpaper is None:
+        return None
+    if not isinstance(raw_wallpaper, Mapping):
+        raise RpcError(INVALID_PARAMS, "Theme wallpaper must be a JSON object")
+
+    rel_file = str(raw_wallpaper.get("file") or "").strip()
+    target, mime_type, kind = _validate_local_wallpaper_file(rel_file, base_dir=base_dir)
+    opacity = _clamp_opacity(raw_wallpaper.get("opacity", 0.22))
+    blur = _clamp_blur(raw_wallpaper.get("blur", 0))
     glass = bool(raw_wallpaper.get("glass", False))
     url = f"/theme-wallpaper/{quote(full_theme_id, safe='')}"
     return ThemeWallpaperSpec(
@@ -260,6 +306,114 @@ def validate_wallpaper_spec(
         glass=glass,
         url=url,
         abs_path=str(target),
+    )
+
+
+def validate_theme_wallpapers(
+    raw: Mapping[str, Any],
+    *,
+    base_dir: Path,
+    full_theme_id: str,
+) -> tuple[
+    ThemeWallpaperSpec | None,
+    list[ThemeWallpaperEntry],
+    int,
+    Literal["fixed", "sequential", "random"],
+    int,
+    float,
+    int,
+    bool,
+]:
+    """Validate both multi-wallpaper ``wallpapers`` and legacy single ``wallpaper`` fields."""
+    raw_single = raw.get("wallpaper")
+    raw_list = raw.get("wallpapers")
+
+    single_map = raw_single if isinstance(raw_single, Mapping) else {}
+    opacity = _clamp_opacity(
+        raw.get("opacity") if raw.get("opacity") is not None else single_map.get("opacity", 0.22)
+    )
+    blur = _clamp_blur(
+        raw.get("blur") if raw.get("blur") is not None else single_map.get("blur", 0)
+    )
+    glass = bool(
+        raw.get("glass") if raw.get("glass") is not None else single_map.get("glass", False)
+    )
+
+    raw_mode = str(raw.get("rotation_mode") or "fixed").strip().lower()
+    rotation_mode: Literal["fixed", "sequential", "random"] = (
+        raw_mode if raw_mode in ("fixed", "sequential", "random") else "fixed"  # type: ignore[assignment]
+    )
+    rotation_minutes = _clamp_rotation_minutes(raw.get("rotation_minutes", 30))
+
+    entries: list[ThemeWallpaperEntry] = []
+    encoded_id = quote(full_theme_id, safe="")
+
+    if isinstance(raw_list, list) and len(raw_list) > 0:
+        for idx, item in enumerate(raw_list):
+            if not isinstance(item, Mapping):
+                raise RpcError(INVALID_PARAMS, f"Theme wallpapers[{idx}] must be a JSON object")
+            rel_file = str(item.get("file") or "").strip()
+            target, mime_type, kind = _validate_local_wallpaper_file(rel_file, base_dir=base_dir)
+            label = str(item.get("label") or Path(rel_file).name).strip()[:120]
+            entries.append(
+                ThemeWallpaperEntry(
+                    file=rel_file,
+                    label=label,
+                    kind=kind,
+                    mime_type=mime_type,
+                    url=f"/theme-wallpaper/{encoded_id}/{idx}",
+                    abs_path=str(target),
+                )
+            )
+    elif raw_single is not None:
+        spec = validate_wallpaper_spec(
+            raw_single,
+            base_dir=base_dir,
+            full_theme_id=full_theme_id,
+        )
+        if spec is not None:
+            entries.append(
+                ThemeWallpaperEntry(
+                    file=spec.file,
+                    label=Path(spec.file).name,
+                    kind=spec.kind,
+                    mime_type=spec.mime_type,
+                    url=f"/theme-wallpaper/{encoded_id}/0",
+                    abs_path=spec.abs_path,
+                )
+            )
+
+    if not entries:
+        return None, [], 0, rotation_mode, rotation_minutes, opacity, blur, glass
+
+    raw_idx = raw.get("active_wallpaper_index", 0)
+    try:
+        active_idx = int(raw_idx)
+    except (TypeError, ValueError):
+        active_idx = 0
+    if active_idx < 0 or active_idx >= len(entries):
+        active_idx = 0
+
+    active_entry = entries[active_idx]
+    active_spec = ThemeWallpaperSpec(
+        file=active_entry.file,
+        kind=active_entry.kind,
+        mime_type=active_entry.mime_type,
+        opacity=opacity,
+        blur=blur,
+        glass=glass,
+        url=f"/theme-wallpaper/{encoded_id}",
+        abs_path=active_entry.abs_path,
+    )
+    return (
+        active_spec,
+        entries,
+        active_idx,
+        rotation_mode,
+        rotation_minutes,
+        opacity,
+        blur,
+        glass,
     )
 
 
@@ -276,11 +430,19 @@ class ThemeDefinition(BaseModel):
     removable: bool = False
     file_path: str = Field(default="", exclude=True)
     wallpaper: ThemeWallpaperSpec | None = None
+    wallpapers: list[ThemeWallpaperEntry] = Field(default_factory=list)
+    active_wallpaper_index: int = 0
+    rotation_mode: Literal["fixed", "sequential", "random"] = "fixed"
+    rotation_minutes: int = 30
+    opacity: float = 0.22
+    blur: int = 0
+    glass: bool = False
     tokens: dict[str, str] = Field(default_factory=dict)
     ansi: dict[str, str] = Field(default_factory=dict)
     syntax: dict[str, str] = Field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
+        preview_tokens = {k: self.tokens[k] for k in _PREVIEW_TOKEN_KEYS if k in self.tokens}
         return {
             "id": self.id,
             "theme_id": self.theme_id or self.id,
@@ -291,6 +453,14 @@ class ThemeDefinition(BaseModel):
             "source": self.source,
             "removable": self.removable,
             "wallpaper": self.wallpaper.model_dump() if self.wallpaper is not None else None,
+            "wallpapers": [w.model_dump() for w in self.wallpapers],
+            "active_wallpaper_index": self.active_wallpaper_index,
+            "rotation_mode": self.rotation_mode,
+            "rotation_minutes": self.rotation_minutes,
+            "opacity": self.opacity,
+            "blur": self.blur,
+            "glass": self.glass,
+            "preview_tokens": preview_tokens,
             "token_count": len(self.tokens),
         }
 
@@ -339,8 +509,17 @@ def load_theme_contribution(
         raise RpcError(INVALID_PARAMS, f"Invalid theme appearance {appearance!r}")
 
     full_id = f"{manifest.plugin_id}:{contrib.id}"
-    wallpaper = validate_wallpaper_spec(
-        raw.get("wallpaper"),
+    (
+        wallpaper,
+        wallpapers,
+        active_idx,
+        rotation_mode,
+        rotation_minutes,
+        opacity,
+        blur,
+        glass,
+    ) = validate_theme_wallpapers(
+        raw,
         base_dir=plugin_dir,
         full_theme_id=full_id,
     )
@@ -354,6 +533,13 @@ def load_theme_contribution(
         source="plugin",
         removable=False,
         wallpaper=wallpaper,
+        wallpapers=wallpapers,
+        active_wallpaper_index=active_idx,
+        rotation_mode=rotation_mode,
+        rotation_minutes=rotation_minutes,
+        opacity=opacity,
+        blur=blur,
+        glass=glass,
         tokens=tokens,
         ansi=ansi,
         syntax=syntax,
@@ -387,8 +573,17 @@ def load_user_theme_file(path: Path) -> ThemeDefinition:
         raw_slug = raw_slug[len("user:") :]
     slug = _USER_THEME_SLUG_RE.sub("-", raw_slug).strip("-") or path.stem
     full_id = f"user:{slug}"
-    wallpaper = validate_wallpaper_spec(
-        raw.get("wallpaper"),
+    (
+        wallpaper,
+        wallpapers,
+        active_idx,
+        rotation_mode,
+        rotation_minutes,
+        opacity,
+        blur,
+        glass,
+    ) = validate_theme_wallpapers(
+        raw,
         base_dir=resolved.parent,
         full_theme_id=full_id,
     )
@@ -403,6 +598,13 @@ def load_user_theme_file(path: Path) -> ThemeDefinition:
         removable=True,
         file_path=str(resolved),
         wallpaper=wallpaper,
+        wallpapers=wallpapers,
+        active_wallpaper_index=active_idx,
+        rotation_mode=rotation_mode,
+        rotation_minutes=rotation_minutes,
+        opacity=opacity,
+        blur=blur,
+        glass=glass,
         tokens=tokens,
         ansi=ansi,
         syntax=syntax,
@@ -530,7 +732,13 @@ class ThemeRegistry:
                 f"Refusing to delete non-JSON theme file for {theme.id!r}",
                 {"theme_id": theme.id},
             )
+        candidate_assets = [w.file for w in theme.wallpapers]
+        if theme.wallpaper and theme.wallpaper.file not in candidate_assets:
+            candidate_assets.append(theme.wallpaper.file)
         target.unlink(missing_ok=True)
+        from .theme_storage import cleanup_orphan_assets
+
+        removed_assets = cleanup_orphan_assets(root, candidate_assets)
         self._themes.pop(theme.id, None)
         self._by_short_id = {
             short: full for short, full in self._by_short_id.items() if full in self._themes
@@ -539,6 +747,202 @@ class ThemeRegistry:
             "deleted": True,
             "theme_id": theme.id,
             "appearance": theme.appearance,
+            "removed_assets": removed_assets,
+        }
+
+    def save_user_theme(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        user_themes_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Create or update a pure-data user theme JSON under ``~/.tobi/themes/``."""
+        from .theme_storage import write_user_theme_json
+
+        root = Path(user_themes_dir) if user_themes_dir is not None else self._user_themes_dir
+        _, loaded = write_user_theme_json(root=root, payload=payload)
+        self._themes[loaded.id] = loaded
+        self._by_short_id[loaded.theme_id] = loaded.id
+        return {
+            "theme": loaded.model_dump(),
+            "summary": loaded.summary(),
+        }
+
+    def add_wallpaper_asset(
+        self,
+        *,
+        theme_id: str | None = None,
+        filename: str = "",
+        data_base64: str,
+        label: str = "",
+        user_themes_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Store a magic-byte-verified local wallpaper asset and optionally attach it to a user theme."""
+        from .theme_storage import (
+            _decode_base64_payload,
+            store_wallpaper_bytes,
+            write_user_theme_json,
+        )
+
+        root = Path(user_themes_dir) if user_themes_dir is not None else self._user_themes_dir
+        raw_bytes = _decode_base64_payload(data_base64)
+        rel_path, mime_type, kind = store_wallpaper_bytes(
+            root=root,
+            raw_bytes=raw_bytes,
+            filename=filename,
+        )
+        entry_label = (label or Path(filename or rel_path).name).strip()[:120]
+        updated_theme: dict[str, Any] | None = None
+        if theme_id:
+            existing = self._themes.get(theme_id)
+            if existing is None and theme_id in self._by_short_id:
+                existing = self._themes.get(self._by_short_id[theme_id])
+            if existing is None:
+                raise RpcError(PLUGIN_NOT_FOUND, f"Unknown theme_id: {theme_id!r}")
+            if existing.source != "user":
+                raise RpcError(
+                    PLUGIN_PERMISSION_DENIED,
+                    f"Theme {existing.id!r} is read-only; duplicate it to edit wallpapers",
+                )
+            wps = [{"file": w.file, "label": w.label} for w in existing.wallpapers]
+            wps.append({"file": rel_path, "label": entry_label})
+            payload: dict[str, Any] = {
+                "id": existing.theme_id,
+                "name": existing.name,
+                "appearance": existing.appearance,
+                "description": existing.description,
+                "tokens": dict(existing.tokens),
+                "ansi": dict(existing.ansi),
+                "syntax": dict(existing.syntax),
+                "wallpapers": wps,
+                "active_wallpaper_index": len(wps) - 1,
+                "rotation_mode": existing.rotation_mode,
+                "rotation_minutes": existing.rotation_minutes,
+                "opacity": existing.opacity,
+                "blur": existing.blur,
+                "glass": existing.glass,
+            }
+            _, loaded = write_user_theme_json(root=root, payload=payload)
+            self._themes[loaded.id] = loaded
+            self._by_short_id[loaded.theme_id] = loaded.id
+            updated_theme = loaded.model_dump()
+        return {
+            "file": rel_path,
+            "label": entry_label,
+            "kind": kind,
+            "mime_type": mime_type,
+            "theme": updated_theme,
+        }
+
+    def remove_wallpaper_asset(
+        self,
+        theme_id: str,
+        *,
+        index: int | None = None,
+        file: str | None = None,
+        user_themes_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Remove a wallpaper entry from a user theme and clean up orphan asset files."""
+        from .theme_storage import cleanup_orphan_assets, write_user_theme_json
+
+        root = Path(user_themes_dir) if user_themes_dir is not None else self._user_themes_dir
+        existing = self._themes.get(theme_id)
+        if existing is None and theme_id in self._by_short_id:
+            existing = self._themes.get(self._by_short_id[theme_id])
+        if existing is None:
+            raise RpcError(PLUGIN_NOT_FOUND, f"Unknown theme_id: {theme_id!r}")
+        if existing.source != "user":
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                f"Theme {existing.id!r} is read-only; duplicate it to edit wallpapers",
+            )
+        wps = [{"file": w.file, "label": w.label} for w in existing.wallpapers]
+        removed_files: list[str] = []
+        if index is not None:
+            if not (0 <= index < len(wps)):
+                raise RpcError(INVALID_PARAMS, f"Wallpaper index out of range: {index}")
+            removed = wps.pop(index)
+            removed_files.append(removed["file"])
+        elif file:
+            kept: list[dict[str, str]] = []
+            for item in wps:
+                if item["file"] == file and not removed_files:
+                    removed_files.append(item["file"])
+                else:
+                    kept.append(item)
+            if not removed_files:
+                raise RpcError(INVALID_PARAMS, f"Wallpaper file not found in theme: {file!r}")
+            wps = kept
+        else:
+            raise RpcError(INVALID_PARAMS, "Either index or file is required")
+
+        next_active = existing.active_wallpaper_index
+        if not wps:
+            next_active = 0
+        elif index is not None and next_active >= len(wps):
+            next_active = len(wps) - 1
+        elif index is not None and index < next_active:
+            next_active = max(0, next_active - 1)
+
+        payload: dict[str, Any] = {
+            "id": existing.theme_id,
+            "name": existing.name,
+            "appearance": existing.appearance,
+            "description": existing.description,
+            "tokens": dict(existing.tokens),
+            "ansi": dict(existing.ansi),
+            "syntax": dict(existing.syntax),
+            "wallpapers": wps,
+            "active_wallpaper_index": next_active,
+            "rotation_mode": existing.rotation_mode,
+            "rotation_minutes": existing.rotation_minutes,
+            "opacity": existing.opacity,
+            "blur": existing.blur,
+            "glass": existing.glass,
+        }
+        _, loaded = write_user_theme_json(root=root, payload=payload)
+        self._themes[loaded.id] = loaded
+        self._by_short_id[loaded.theme_id] = loaded.id
+        cleaned = cleanup_orphan_assets(root, removed_files)
+        return {
+            "theme": loaded.model_dump(),
+            "removed_files": removed_files,
+            "cleaned_assets": cleaned,
+        }
+
+    def export_theme(
+        self,
+        theme_id: str,
+        *,
+        include_assets: bool = True,
+    ) -> dict[str, Any]:
+        """Export a theme into a portable pure-data JSON bundle."""
+        from .theme_storage import build_export_bundle
+
+        theme = self._themes.get(theme_id)
+        if theme is None and theme_id in self._by_short_id:
+            theme = self._themes.get(self._by_short_id[theme_id])
+        if theme is None:
+            raise RpcError(PLUGIN_NOT_FOUND, f"Unknown theme_id: {theme_id!r}")
+        return build_export_bundle(theme, include_assets=include_assets)
+
+    def import_theme(
+        self,
+        bundle: Mapping[str, Any],
+        *,
+        overwrite: bool = False,
+        user_themes_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Import a portable pure-data theme bundle or JSON object into ``~/.tobi/themes/``."""
+        from .theme_storage import import_theme_bundle
+
+        root = Path(user_themes_dir) if user_themes_dir is not None else self._user_themes_dir
+        _, loaded = import_theme_bundle(root=root, bundle=bundle, overwrite=overwrite)
+        self._themes[loaded.id] = loaded
+        self._by_short_id[loaded.theme_id] = loaded.id
+        return {
+            "theme": loaded.model_dump(),
+            "summary": loaded.summary(),
         }
 
     def list_themes(self) -> list[dict[str, Any]]:
@@ -591,12 +995,29 @@ class ThemeRegistry:
     def get_overrides(self) -> dict[str, str]:
         return dict(self._overrides)
 
-    def get_wallpaper_file(self, theme_id: str) -> tuple[Path, str] | None:
+    def get_wallpaper_file(
+        self,
+        theme_id: str,
+        *,
+        index: int | None = None,
+    ) -> tuple[Path, str] | None:
         """Resolve validated local wallpaper ``(path, mime_type)`` for ``theme_id``."""
         theme = self._themes.get(theme_id)
         if theme is None and theme_id in self._by_short_id:
             theme = self._themes.get(self._by_short_id[theme_id])
-        if theme is None or theme.wallpaper is None or not theme.wallpaper.abs_path:
+        if theme is None:
+            return None
+        if index is not None:
+            if not (0 <= index < len(theme.wallpapers)):
+                return None
+            entry = theme.wallpapers[index]
+            if not entry.abs_path:
+                return None
+            target = Path(entry.abs_path)
+            if not target.is_file():
+                return None
+            return (target, entry.mime_type)
+        if theme.wallpaper is None or not theme.wallpaper.abs_path:
             return None
         target = Path(theme.wallpaper.abs_path)
         if not target.is_file():
@@ -611,12 +1032,14 @@ __all__ = [
     "ALLOWED_THEME_TOKENS",
     "DEFAULT_USER_THEMES_DIR",
     "ThemeDefinition",
+    "ThemeWallpaperEntry",
     "ThemeWallpaperSpec",
     "ThemeRegistry",
     "detect_wallpaper_magic",
     "validate_theme_tokens",
     "validate_palette",
     "validate_wallpaper_spec",
+    "validate_theme_wallpapers",
     "load_theme_contribution",
     "load_user_theme_file",
 ]

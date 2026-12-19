@@ -492,7 +492,7 @@ Tobi 的前端可扩展性支持严格通过 `tobi-app-server` 路由的**两个
 
 1. **清单声明**：声明 `[[capabilities.themes]]` 条目（`id`、`name`、`appearance`：`"light" | "dark"`、`file`、可选 `description`）。
 2. **令牌与 CSS 安全校验**：`ThemeRegistry` 会对照与 Tobi CSS 自定义属性匹配的 48 个 `ALLOWED_THEME_TOKENS`（`--primary`、`--surface*`、`--on-surface*`、`--diff-*`、`--ui-font-*`、`--radius-*` 等）以及可选的 `ansi` 与 `syntax` 调色板校验每个令牌名称，拒绝未知令牌及不安全的 CSS 载荷（`url(`、`expression(`、`javascript:`、`vbscript:`、`data:`、`@import`、`;`、`{`、`}`、`/*`）。
-3. **同步首屏绘制引导、用户主题目录与实时覆盖**：桌面端客户端会缓存用户选择的白名单 CSS 令牌，以便在 `index.html` 中于 React 挂载前同步恢复（零 FOUC 闪烁），随后再对照 `theme.list` / `theme.get` 进行水合。`ThemeRegistry` 还会同时扫描 `~/.tobi/themes/*.json` 下的用户/导入纯数据主题（标注 `source: "user"`、`removable: true`），支持通过 `theme.delete` 删除（禁止删内置或插件自带主题；删除当前激活主题时自动回退默认 `light`/`dark` 并清理持久化选中态）。交互式外观工作室插件（例如位于 `workbench.side_panel` 或 `settings.section` 内）仅在获得 `[permissions].theme_override = true` 授权时，才可通过 WebView `tobi:rpc` 调用 `theme.override` / `theme.clear_override`，返回后立即刷新宿主 CSS 变量。
+3. **同步首屏绘制引导、多壁纸轮播、用户主题目录与实时覆盖**：桌面端客户端会缓存用户选择的白名单 CSS 令牌与壁纸快照，以便在 `index.html` 中于 React 挂载前同步恢复（零 FOUC 闪烁），随后再对照 `theme.list` / `theme.get` 进行水合。`ThemeRegistry` 会同时扫描 `~/.tobi/themes/*.json` 下的用户纯数据主题（标注 `source: "user"`、`removable: true`，本地壁纸资产存放在 `~/.tobi/themes/assets/`）。主题支持向后兼容的单 `wallpaper` 与多壁纸 `wallpapers[]`（`png/jpg/webp/avif/mp4/webm`，魔数校验、单文件上限 50 MiB、禁外链与 SVG）以及 `active_wallpaper_index`、`rotation_mode`（`fixed` / `sequential` / `random`）、`rotation_minutes`、`opacity`、`blur`、`glass`，由 `/theme-wallpaper/<encoded_id>` 与 `/theme-wallpaper/<encoded_id>/<idx>`（别名 `/plugins/themes/<encoded_id>/wallpaper/<idx>`）只读下发。Tobi Desktop 提供独立的 **「设置 → 外观」** 卡片画廊与左右双栏主题编辑器，全部操作通过纯 RPC（`theme.save`、`theme.delete`、`theme.wallpaper.add`、`theme.wallpaper.remove`、`theme.export`、`theme.import`）完成并在删除时自动清理孤儿壁纸资产。交互式外观工作室插件仅在获得 `[permissions].theme_override = true` 授权时，才可通过 WebView `tobi:rpc` 调用 `theme.override` / `theme.clear_override`。
 
 ### 6.5 可插拔 TUI 前端（`[[capabilities.frontend.tui_frontends]]`）
 
@@ -679,8 +679,14 @@ darwin = ["bin/tobi-tui-native"]
 | `plugin.ui.render` | `{ plugin_id, view_id, thread_id? }` | 返回 `PluginUiTree` v1 JSON 载荷（包含用于 `chain` 回退的 `handled` 标志）。 |
 | `plugin.ui.action` | `{ plugin_id, view_id, action_id, values?, thread_id? }` | 将用户交互分发给 Python 插件并返回更新后的 `PluginUiTree` 和/或客户端副作用。 |
 | `plugin.ui.token` | `{ plugin_id, view_id, thread_id? }` | 签发短期、插件作用域受限的能力令牌 + 作用域受限的 `/plugin-ui/...` URL，用于渲染沙箱 `iframe`。 |
-| `theme.list` | `{}` | 列出已启用插件提供的可用纯数据主题（`id`、`theme_id`、`plugin_id`、`name`、`appearance`、`description`、`token_count`）以及活跃的覆盖状态。 |
-| `theme.get` | `{ theme_id }` | 返回 `<plugin_id>:<theme_id>` 或短 `theme_id` 对应的完整已校验令牌映射（`tokens`、`ansi`、`syntax`）。 |
+| `theme.list` | `{}` | 列出已启用插件与 `~/.tobi/themes/*.json` 提供的可用纯数据主题（含 `wallpapers`、`preview_tokens`、`source`、`removable`）及活跃覆盖状态。 |
+| `theme.get` | `{ theme_id }` | 返回完整的已校验主题定义（`tokens`、`ansi`、`syntax`、`wallpaper`、`wallpapers`、轮播与毛玻璃元数据）及活跃覆盖。 |
+| `theme.save` | `{ id?, name, appearance, tokens?, wallpapers?, active_wallpaper_index?, rotation_mode?, rotation_minutes?, opacity?, blur?, glass? }` | 校验并原子写入/更新 `~/.tobi/themes/<slug>.json` 用户纯数据主题。 |
+| `theme.delete` | `{ theme_id }` | 删除 `~/.tobi/themes/` 下的可删除用户主题并清理 `~/.tobi/themes/assets/` 中无引用的孤儿资产；若为当前激活主题则回退默认 `light`/`dark`。 |
+| `theme.wallpaper.add` | `{ theme_id?, filename?, data_base64, label? }` | 经魔数校验（`png/jpg/webp/avif/mp4/webm`，上限 50 MiB）写入 `~/.tobi/themes/assets/` 并可选挂载到指定用户主题。 |
+| `theme.wallpaper.remove` | `{ theme_id, index?, file? }` | 从用户主题移除指定壁纸条目，并在无其他主题引用时清理对应资产文件。 |
+| `theme.export` | `{ theme_id, include_assets? }` | 导出便携纯数据主题方案（`include_assets = true` 时打包内联壁纸资产，上限 25 MiB；为 `false` 时仅导出纯配色与字体 JSON）。 |
+| `theme.import` | `{ bundle, overwrite? }` | 校验并导入 `tobi-theme-bundle`（重新复检全部内联资产魔数）或纯主题 JSON 到 `~/.tobi/themes/`。 |
 | `theme.override` | `{ tokens, plugin_id?, replace?, clear? }` | 校验并应用实时 Design Token 覆盖（代表插件调用时强制校验 `[permissions].theme_override = true`）。 |
 | `theme.clear_override` | `{ plugin_id? }` | 清除活跃的实时 Design Token 覆盖（由插件调用时强制校验 `theme_override` 权限）。 |
 | `mention.search` | `{ thread_id?, workspace_root?, scope?, prefix?, plugin_id?, query?, limit? }` | 跨 `files`、`rules`、`conversations`、`skills`、`archive`、`plugins`（外加 `marketplace_hints`）以及实时 `plugin_provider` `@prefix:` 提供者聚合 `@` 提及候选，而不修改静态前缀或冻结工具集。 |

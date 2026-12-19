@@ -1,6 +1,6 @@
 ---
-title: 第 1 章：纯数据主题插件（零 Python）
-description: 1.1 为什么主题不需要 Python 子进程 → 1.2 最小暗色主题 → 1.3 终端 ansi 与 syntax 调色板 → 1.4 48 个 Token 与 CSS 注入护栏 → 1.5 动态 theme_override 进阶 → 1.6 热加载调试。
+title: 第 1 章：纯数据主题插件与壁纸体系（零 Python）
+description: 1.1 为什么主题不需要 Python 子进程 → 1.2 最小暗色主题 → 1.3 终端 ansi 与 syntax 调色板 → 1.4 本地多壁纸、轮播与毛玻璃 → 1.5 48 个 Token 与安全护栏 → 1.6 用户主题、外观画廊与便携导入导出 → 1.7 动态 theme_override 进阶 → 1.8 热加载调试。
 ---
 
 # 第 1 章：纯数据主题插件（零 Python）
@@ -11,11 +11,13 @@ description: 1.1 为什么主题不需要 Python 子进程 → 1.2 最小暗色�
 **本章实战目标：** 制作一套 **「Kite Night（黑耳鸢夜色）」** 主题包——从零 Python 的纯 JSON 配色起步，逐步补全代码高亮与终端调色板，最后演示进阶的运行时动态调色接口。
 
 ```text
-tobi-plugin.toml ([[capabilities.themes]])
+tobi-plugin.toml ([[capabilities.themes]])   或   ~/.tobi/themes/<slug>.json
    └──► themes/kite-night.json
            ├── 1.2 核心 UI tokens（--primary / --background / --surface ...）
            ├── 1.3 ansi + syntax（内嵌终端与代码块高亮）
-           └── 1.5 (可选进阶) [permissions].theme_override -> theme.override RPC
+           ├── 1.4 本地多壁纸 wallpapers[] + 轮播 + 可见度 / 模糊度 / 毛玻璃
+           ├── 1.6 外观画廊、双栏主题编辑器与方案导入/导出
+           └── 1.7 (可选进阶) [permissions].theme_override -> theme.override RPC
 ```
 
 ---
@@ -127,7 +129,35 @@ description = "深石板底色搭配暖琥珀色高亮。"
 
 ---
 
-## 1.4 48 个 Token 白名单与 CSS 注入拦截护栏
+## 1.4 本地多壁纸、轮播与毛玻璃
+
+主题可以在**零第三方 JS** 的前提下附带本地静态图片（`png` / `jpg` / `webp` / `avif`）或静音循环视频（`mp4` / `webm`）壁纸：
+
+```json
+{
+  "name": "Kite Night",
+  "appearance": "dark",
+  "tokens": { "--primary": "#f59e0b", "--background": "#0f1419" },
+  "wallpapers": [
+    { "file": "assets/dusk.webp", "label": "黄昏" },
+    { "file": "assets/stars.mp4", "label": "夜空动态" }
+  ],
+  "active_wallpaper_index": 0,
+  "rotation_mode": "sequential",
+  "rotation_minutes": 30,
+  "opacity": 0.25,
+  "blur": 4,
+  "glass": true
+}
+```
+
+- **向后兼容：** 旧版单壁纸字段 `"wallpaper": { "file": "assets/bg.png", "opacity": 0.25, "blur": 0, "glass": false }` 仍完全兼容，加载时自动与 `wallpapers` 归一化。
+- **严格二进制安全校验：** 服务端 `ThemeRegistry` 通过文件头**魔数校验**（`detect_wallpaper_magic`）验证真实格式，单文件上限 **50 MiB**，严格禁止 `http(s)://` 外链、路径穿越（`../`）以及 `svg`/`svgz`。
+- **资产路由与自动轮播：** `tobi-app-server` 在 `/theme-wallpaper/<encoded_id>` 与 `/theme-wallpaper/<encoded_id>/<idx>`（及别名 `/plugins/themes/<encoded_id>/wallpaper/<idx>`）提供本地只读静态流。多图时，Desktop 按 `rotation_mode`（`fixed` / `sequential` / `random`）和 `rotation_minutes` 自动切换。
+
+---
+
+## 1.5 48 个 Token 白名单与 CSS 注入拦截护栏
 
 为了防止恶意主题借 CSS 注入窃取界面信息或加载外部脚本，Tobi 在服务端做了两道严格检查：
 
@@ -136,9 +166,19 @@ description = "深石板底色搭配暖琥珀色高亮。"
 
 ---
 
-## 1.5 进阶：运行时动态微调主题（`theme_override`）
+## 1.6 用户主题、独立「外观」画廊与方案导入导出
 
-如果你的需求不只是“发布一套静态皮肤”，还想做一个“护眼色温滑块”或“专注模式开关”让用户一键微调 `--ui-font-scale`、`--radius-md`，才需要加上 Python 后端并申请 `[permissions].theme_override = true`：
+除了插件声明的 `[[capabilities.themes]]`，`ThemeRegistry` 还会自动扫描用户纯数据主题目录 **`~/.tobi/themes/*.json`**（壁纸资产存放在 `~/.tobi/themes/assets/`）：
+
+- **独立「外观」分页（设置 → 外观）：** 提供响应式 2~3 列视觉画廊网格，统一展示内置浅色/深色、已安装插件主题与用户主题。点击卡片封面立即切换；点击 **「编辑」**（内置与只读插件主题为 **「复制并编辑」**）可打开**左右双栏主题编辑器**，支持实时高保真预览与改动防抖自动保存。
+- **导出 / 导入方案（`theme.export` / `theme.import`）：** 在主题编辑器右上角点击 **「导出方案」** 时，可自由选择 **「导出完整方案（含壁纸资产）」**（打包为单个 `*.tobi-theme-bundle.json`，内联资产总上限 25 MiB）或 **「仅导出纯配色 JSON（不含壁纸）」**（轻量 `*.tobi-theme.json`）。导入时服务端会逐项复检 Token 白名单与壁纸魔数。
+- **全链路纯 RPC：** Desktop 严禁通过 Node `fs` 碰触 `~/.tobi/themes/`，所有新建、编辑、壁纸上传/移除、导出/导入与删除均经 `theme.save`、`theme.delete`、`theme.wallpaper.add`、`theme.wallpaper.remove`、`theme.export`、`theme.import` 完成，删除时自动清理无引用的闲置壁纸资产。
+
+---
+
+## 1.7 进阶：运行时动态微调主题（`theme_override`）
+
+如果你的需求不只是“发布一套静态皮肤”，还想做一个“护眼色温滑块”或“专注模式开关”让用户一键微调 `--ui-font-scale`、`--radius-md`，才需要加上 Python 后端或沙箱 WebView 并申请 `[permissions].theme_override = true`：
 
 ```toml
 [permissions]
@@ -149,14 +189,14 @@ theme_override = true
 
 ---
 
-## 1.6 安装调试与参考插件
+## 1.8 安装调试与参考插件
 
 1. **本地安装：**
    ```bash
    tobi plugin install --local ./kite-night-theme -y
    ```
 2. **微调配色后零惩罚热刷新：** 修改 `themes/kite-night.json` 后，直接在对话中输入 `/reload` 或执行 `tobi plugin reload`。因为主题不改动模型工具定义，对当前对话的 **KV Cache 惩罚为零**。
-3. **检查已加载列表：** 运行 `tobi plugin list`，或在 **Tobi Desktop → 设置 → 外观（Appearance）** 中直接切换预览。
+3. **检查已加载列表：** 运行 `tobi plugin list`，或在 **Tobi Desktop → 设置 → 外观（Appearance）** 画廊中直接切换预览（也可以点「复制并编辑」进入双栏编辑器可视化微调）。
 
 > **官方黄金参考插件：** 见 [`plugins/golden-v1/golden-theme-kite-night/`](../../../../plugins/golden-v1/golden-theme-kite-night/)。
 

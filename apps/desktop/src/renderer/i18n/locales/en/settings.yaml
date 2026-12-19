@@ -10,7 +10,9 @@ settings.tagRestart: Restart
 settings.savedLocallyRejected: "Saved locally — server rejected: {error}"
 settings.lowMicHint: Detected Windows file permission or Low Integrity (MIC) block on .venv — run icacls ".venv" /setintegritylevel M /T /Q in PowerShell and restart Tobi.
 settings.cat.general: General
-settings.cat.generalDesc: Appearance, startup, and notifications
+settings.cat.generalDesc: Language, startup, and notifications
+settings.cat.appearance: Appearance
+settings.cat.appearanceDesc: Themes, wallpapers, colors, and typography
 settings.cat.models: Models
 settings.cat.modelsDesc: Role defaults and providers
 settings.cat.context: Context & Memory
@@ -60,6 +62,70 @@ settings.themeWallpaperTitle: Theme Wallpaper
 settings.themeWallpaperDesc: Render the theme's local static image or muted looping video wallpaper.
 settings.themeWallpaperOpacity: "Wallpaper opacity ({pct}%)"
 settings.themeWallpaperBlur: "Wallpaper blur ({px}px)"
+settings.appearance.filterAll: All
+settings.appearance.searchPlaceholder: Search themes…
+settings.appearance.noSearchMatch: No themes match “{query}”.
+settings.appearance.light: Light
+settings.appearance.dark: Dark
+settings.appearance.importScheme: Import scheme
+settings.appearance.newTheme: New theme
+settings.appearance.builtinLight: Built-in Light
+settings.appearance.builtinDark: Built-in Dark
+settings.appearance.clickToApply: Click to apply this theme
+settings.appearance.activeBadge: Active
+settings.appearance.edit: Edit
+settings.appearance.duplicateEdit: Duplicate & Edit
+settings.appearance.copySuffix: Copy
+settings.appearance.newThemeDefaultName: Custom Theme
+settings.appearance.createFailed: "Failed to create theme: {error}"
+settings.appearance.imported: Imported theme "{name}".
+settings.appearance.importFailed: "Failed to import theme: {error}"
+settings.appearance.editorTitle: Theme Editor
+settings.appearance.autoSaved: Auto-saved
+settings.appearance.saving: Saving…
+settings.appearance.saveError: Save failed
+settings.appearance.saveFailed: "Failed to save theme: {error}"
+settings.appearance.sectionBasics: Name & Base
+settings.appearance.themeName: Theme name
+settings.appearance.themeNamePlaceholder: e.g. Midnight Kite
+settings.appearance.baseAppearance: Base appearance
+settings.appearance.sectionWallpapers: Wallpapers & Rotation
+settings.appearance.addWallpaper: Add image / video
+settings.appearance.removeWallpaper: Remove wallpaper
+settings.appearance.noWallpapersHint: No wallpapers added yet. Upload a local PNG/JPG/WEBP/AVIF image or muted MP4/WEBM video.
+settings.appearance.wallpaperAddFailed: "Failed to add wallpaper: {error}"
+settings.appearance.wallpaperRemoveFailed: "Failed to remove wallpaper: {error}"
+settings.appearance.rotationMode: Rotation
+settings.appearance.rotationFixed: Fixed
+settings.appearance.rotationSequential: Sequential
+settings.appearance.rotationRandom: Random
+settings.appearance.rotationMinutes: Interval (minutes)
+settings.appearance.glassEffect: Frosted glass surfaces
+settings.appearance.sectionColors: Semantic Colors
+settings.appearance.colorPrimary: Primary
+settings.appearance.colorBackground: Background
+settings.appearance.colorSurface: Surface
+settings.appearance.colorSidebar: Sidebar
+settings.appearance.colorText: Text
+settings.appearance.colorBorder: Border
+settings.appearance.sectionFonts: Typography
+settings.appearance.codeFont: Code monospace font
+settings.appearance.fontSize: "Base font size ({px}px)"
+settings.appearance.fontScale: "Font scale ({pct}%)"
+settings.appearance.deleteThisTheme: Delete this theme
+settings.appearance.deleteConfirm: Delete theme and unused wallpapers?
+settings.appearance.confirmDeleteBtn: Delete
+settings.appearance.livePreview: Live preview
+settings.appearance.exportScheme: Export scheme
+settings.appearance.exportWithAssets: Export bundle (with wallpapers)
+settings.appearance.exportWithAssetsDesc: Packs theme tokens and local wallpaper assets into one portable JSON bundle.
+settings.appearance.exportTokensOnly: Export colors & fonts only
+settings.appearance.exportTokensOnlyDesc: Lightweight JSON without embedded wallpaper files.
+settings.appearance.exported: Exported theme JSON.
+settings.appearance.exportedWithAssets: Exported theme bundle with wallpaper assets.
+settings.appearance.exportedPartial: Exported theme bundle ({count} oversized asset skipped).
+settings.appearance.exportFailed: "Failed to export theme: {error}"
+settings.appearance.applyToTobi: Apply to Tobi
 settings.extAppearanceSandbox: Extension Appearance & Sandbox Controls
 settings.extPanelsTitle: Plugin Settings Panels
 settings.extControlsTitle: Plugin Controls

@@ -355,23 +355,54 @@ class HttpWsServer:
                 if parsed.path.startswith("/theme-wallpaper/"):
                     self._handle_theme_wallpaper(parsed)
                     return
+                if parsed.path.startswith("/plugins/themes/"):
+                    self._handle_theme_wallpaper_alias(parsed)
+                    return
                 self._send_json(404, {"error": "not found"})
 
+            def _handle_theme_wallpaper_alias(self, parsed: Any) -> None:
+                # Alias: /plugins/themes/<encoded_id>/wallpaper[/<idx>]
+                rest = parsed.path[len("/plugins/themes/") :]
+                parts = [p for p in rest.split("/") if p]
+                if len(parts) not in (2, 3) or parts[1] != "wallpaper":
+                    self._send_json(404, {"error": "not found"})
+                    return
+                raw_id = parts[0]
+                raw_idx = parts[2] if len(parts) == 3 else None
+                self._serve_theme_wallpaper(raw_id, raw_idx)
+
             def _handle_theme_wallpaper(self, parsed: Any) -> None:
-                raw_id = parsed.path[len("/theme-wallpaper/") :]
+                rest = parsed.path[len("/theme-wallpaper/") :]
+                parts = rest.split("/")
+                if len(parts) == 1:
+                    raw_id, raw_idx = parts[0], None
+                elif len(parts) == 2 and parts[1] != "":
+                    raw_id, raw_idx = parts[0], parts[1]
+                else:
+                    self._send_json(400, {"error": "invalid theme wallpaper path"})
+                    return
+                self._serve_theme_wallpaper(raw_id, raw_idx)
+
+            def _serve_theme_wallpaper(self, raw_id: str, raw_idx: str | None) -> None:
                 theme_id = unquote(raw_id).strip()
                 if not theme_id or "/" in raw_id or "\\" in theme_id or "\x00" in theme_id:
                     self._send_json(400, {"error": "invalid theme_id"})
                     return
+                idx: int | None = None
+                if raw_idx is not None:
+                    if not raw_idx.isdigit():
+                        self._send_json(400, {"error": "invalid wallpaper index"})
+                        return
+                    idx = int(raw_idx)
                 reg = getattr(outer.kernel, "theme_registry", None)
                 if reg is None:
                     self._send_json(404, {"error": "theme registry unavailable"})
                     return
-                resolved = reg.get_wallpaper_file(theme_id)
+                resolved = reg.get_wallpaper_file(theme_id, index=idx)
                 if resolved is None and hasattr(outer.kernel, "_sync_themes"):
                     with contextlib.suppress(Exception):
                         outer.kernel._sync_themes()
-                    resolved = reg.get_wallpaper_file(theme_id)
+                    resolved = reg.get_wallpaper_file(theme_id, index=idx)
                 if resolved is None:
                     self._send_json(404, {"error": "wallpaper not found"})
                     return
@@ -381,9 +412,38 @@ class HttpWsServer:
                 except OSError:
                     self._send_json(404, {"error": "wallpaper unreadable"})
                     return
+                total = len(data)
+                range_hdr = self.headers.get("Range") if self.headers else None
+                if range_hdr and range_hdr.startswith("bytes=") and total > 0:
+                    spec = range_hdr[len("bytes=") :].split(",", 1)[0].strip()
+                    start_s, _, end_s = spec.partition("-")
+                    try:
+                        if start_s == "":
+                            suffix = int(end_s)
+                            start = max(0, total - suffix)
+                            end = total - 1
+                        else:
+                            start = int(start_s)
+                            end = int(end_s) if end_s else total - 1
+                        if 0 <= start <= end < total:
+                            chunk = data[start : end + 1]
+                            self.send_response(206)
+                            self.send_header("Content-Type", mime_type)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                            self.send_header("Content-Length", str(len(chunk)))
+                            self.send_header("X-Content-Type-Options", "nosniff")
+                            self.send_header("Cache-Control", "private, max-age=300")
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.end_headers()
+                            self.wfile.write(chunk)
+                            return
+                    except ValueError:
+                        pass
                 self.send_response(200)
                 self.send_header("Content-Type", mime_type)
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(total))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "private, max-age=300")
                 self.send_header("Access-Control-Allow-Origin", "*")

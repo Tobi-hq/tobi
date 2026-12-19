@@ -10,7 +10,9 @@ settings.tagRestart: 重启生效
 settings.savedLocallyRejected: 已在本地暂存 —— 但服务端拒绝写入：{error}
 settings.lowMicHint: 检测到 .venv 存在 Windows 低完整性级别（Low MIC）或权限限制，请在 PowerShell 执行 icacls ".venv" /setintegritylevel M /T /Q 后重启 Tobi。
 settings.cat.general: 通用
-settings.cat.generalDesc: 外观、语言、启动与安全默认值
+settings.cat.generalDesc: 语言、启动与安全默认值
+settings.cat.appearance: 外观
+settings.cat.appearanceDesc: 主题画廊、壁纸轮播、配色与字体定制
 settings.cat.models: 模型
 settings.cat.modelsDesc: 模型角色默认值与供应商配置
 settings.cat.context: 上下文与记忆
@@ -58,8 +60,72 @@ settings.themeDeleted: 已删除主题「{name}」。
 settings.themeDeleteFailed: 删除主题失败：{error}
 settings.themeWallpaperTitle: 主题壁纸
 settings.themeWallpaperDesc: 渲染当前主题附带的本地静态图片或静音循环视频壁纸。
-settings.themeWallpaperOpacity: 壁纸透明度（{pct}%）
+settings.themeWallpaperOpacity: 壁纸可见度（{pct}%）
 settings.themeWallpaperBlur: 壁纸模糊度（{px}px）
+settings.appearance.filterAll: 全部
+settings.appearance.searchPlaceholder: 搜索主题名称…
+settings.appearance.noSearchMatch: 没有匹配「{query}」的主题。
+settings.appearance.light: 浅色
+settings.appearance.dark: 深色
+settings.appearance.importScheme: 导入方案
+settings.appearance.newTheme: 新建主题
+settings.appearance.builtinLight: 内置浅色
+settings.appearance.builtinDark: 内置深色
+settings.appearance.clickToApply: 点击立即应用该主题
+settings.appearance.activeBadge: 当前使用
+settings.appearance.edit: 编辑
+settings.appearance.duplicateEdit: 复制并编辑
+settings.appearance.copySuffix: 副本
+settings.appearance.newThemeDefaultName: 自定义主题
+settings.appearance.createFailed: 创建主题失败：{error}
+settings.appearance.imported: 已导入主题「{name}」。
+settings.appearance.importFailed: 导入主题失败：{error}
+settings.appearance.editorTitle: 主题编辑器
+settings.appearance.autoSaved: 已自动保存
+settings.appearance.saving: 正在保存…
+settings.appearance.saveError: 保存失败
+settings.appearance.saveFailed: 保存主题失败：{error}
+settings.appearance.sectionBasics: 名称与基底
+settings.appearance.themeName: 主题名称
+settings.appearance.themeNamePlaceholder: 例如：午夜黑耳鸢
+settings.appearance.baseAppearance: 明暗基底
+settings.appearance.sectionWallpapers: 壁纸与轮播
+settings.appearance.addWallpaper: 添加本地图片/视频
+settings.appearance.removeWallpaper: 移除此壁纸
+settings.appearance.noWallpapersHint: 暂未添加壁纸，支持本地 PNG / JPG / WEBP / AVIF 图片或静音 MP4 / WEBM 视频。
+settings.appearance.wallpaperAddFailed: 添加壁纸失败：{error}
+settings.appearance.wallpaperRemoveFailed: 移除壁纸失败：{error}
+settings.appearance.rotationMode: 轮播模式
+settings.appearance.rotationFixed: 固定
+settings.appearance.rotationSequential: 顺序
+settings.appearance.rotationRandom: 随机
+settings.appearance.rotationMinutes: 切换间隔（分钟）
+settings.appearance.glassEffect: 毛玻璃质感表面
+settings.appearance.sectionColors: 配色定制
+settings.appearance.colorPrimary: 主色
+settings.appearance.colorBackground: 画布背景
+settings.appearance.colorSurface: 卡片表面
+settings.appearance.colorSidebar: 侧栏底色
+settings.appearance.colorText: 主文字
+settings.appearance.colorBorder: 边框线条
+settings.appearance.sectionFonts: 字体定制
+settings.appearance.codeFont: 代码等宽字体
+settings.appearance.fontSize: 界面字号（{px}px）
+settings.appearance.fontScale: 字体缩放（{pct}%）
+settings.appearance.deleteThisTheme: 删除此主题
+settings.appearance.deleteConfirm: 确认删除此主题及关联的闲置壁纸？
+settings.appearance.confirmDeleteBtn: 确认删除
+settings.appearance.livePreview: 实时预览
+settings.appearance.exportScheme: 导出方案
+settings.appearance.exportWithAssets: 导出完整方案（含壁纸资产）
+settings.appearance.exportWithAssetsDesc: 将配色与本地壁纸图片/视频打包为单个便携 JSON 方案。
+settings.appearance.exportTokensOnly: 仅导出纯配色 JSON（不含壁纸）
+settings.appearance.exportTokensOnlyDesc: 轻量纯文本配置，不含本地壁纸文件。
+settings.appearance.exported: 已导出纯配色主题方案。
+settings.appearance.exportedWithAssets: 已导出完整主题方案（含壁纸资产）。
+settings.appearance.exportedPartial: 已导出主题方案（跳过 {count} 个超出大小上限的壁纸资产）。
+settings.appearance.exportFailed: 导出主题失败：{error}
+settings.appearance.applyToTobi: 应用到 Tobi
 settings.extAppearanceSandbox: 扩展外观与沙箱控制
 settings.extPanelsTitle: 插件自定义设置面板
 settings.extControlsTitle: 插件控制项

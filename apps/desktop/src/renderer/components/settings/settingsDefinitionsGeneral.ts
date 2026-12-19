@@ -12,7 +12,7 @@ import type { SettingDef } from './settingsTypes';
 const IS_WINDOWS_HOST = getHostPlatform() === 'win32';
 
 export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
-  // ---- General › Appearance -------------------------------------------------
+  // ---- General › Basics -----------------------------------------------------
   {
     key: 'ui.language',
     category: 'general',
@@ -22,10 +22,11 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     control: { type: 'select', options: ['System', 'English', '简体中文'] },
     keywords: ['locale', 'language'],
   },
+  // ---- Appearance › Display & Typography ------------------------------------
   {
     key: 'ui.theme',
-    category: 'general',
-    section: 'Appearance',
+    category: 'appearance',
+    section: 'Display',
     label: 'Theme',
     applies: 'immediate',
     control: { type: 'segmented', options: ['System', 'Light', 'Dark'] },
@@ -33,8 +34,8 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
   },
   {
     key: 'ui.font_family',
-    category: 'general',
-    section: 'Appearance',
+    category: 'appearance',
+    section: 'Display',
     label: 'Interface font',
     applies: 'immediate',
     control: { type: 'select', options: ['inter', 'geist', 'ibm-plex', 'system'] },
@@ -42,8 +43,8 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
   },
   {
     key: 'ui.font_size',
-    category: 'general',
-    section: 'Appearance',
+    category: 'appearance',
+    section: 'Display',
     label: 'UI font size',
     applies: 'immediate',
     control: { type: 'range', min: 12, max: 18, step: 1, unit: 'px' },
@@ -51,8 +52,8 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
   },
   {
     key: 'ui.code_font',
-    category: 'general',
-    section: 'Appearance',
+    category: 'appearance',
+    section: 'Display',
     label: 'Code font',
     applies: 'immediate',
     control: { type: 'text', placeholder: 'jetbrains-mono', mono: true },
@@ -60,8 +61,8 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
   },
   {
     key: 'ui.density',
-    category: 'general',
-    section: 'Appearance',
+    category: 'appearance',
+    section: 'Display',
     label: 'Interface density',
     applies: 'immediate',
     control: { type: 'segmented', options: ['Compact', 'Standard', 'Relaxed'] },

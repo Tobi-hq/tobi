@@ -6,13 +6,23 @@
  * for zero-FOUC startup and syncs authoritative selection via `config.set`.
  */
 import type { TobiRpcClient } from '../../rpc/client';
-import type { PluginThemeDefinition, ThemeAppearance, ThemeWallpaper } from '../../rpc/protocol';
+import type {
+  PluginThemeDefinition,
+  ThemeAppearance,
+  ThemeWallpaper,
+  ThemeWallpaperEntry,
+  ThemeWallpaperRotationMode,
+} from '../../rpc/protocol';
 
 export interface ThemeSnapshot {
   themeId: string | null;
   appearance: ThemeAppearance;
   tokens: Record<string, string>;
   wallpaper?: ThemeWallpaper | null;
+  wallpapers?: ThemeWallpaperEntry[];
+  activeWallpaperIndex?: number;
+  rotationMode?: ThemeWallpaperRotationMode;
+  rotationMinutes?: number;
 }
 
 export interface ThemeWallpaperPrefs {
@@ -131,6 +141,12 @@ export function applyThemeTokens(
 
 let wallpaperPrefsCache: ThemeWallpaperPrefs | null = null;
 let snapshotWallpaperCache: ThemeWallpaper | null = null;
+let snapshotWallpapersCache: ThemeWallpaperEntry[] = [];
+let snapshotRotationCache: {
+  activeWallpaperIndex: number;
+  rotationMode: ThemeWallpaperRotationMode;
+  rotationMinutes: number;
+} = { activeWallpaperIndex: 0, rotationMode: 'fixed', rotationMinutes: 30 };
 
 function emitWallpaperChanged(): void {
   if (typeof window !== 'undefined') {
@@ -216,9 +232,57 @@ function sanitizeWallpaper(raw: unknown): ThemeWallpaper | null {
   };
 }
 
+function sanitizeWallpaperEntries(raw: unknown): ThemeWallpaperEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ThemeWallpaperEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const url = typeof r.url === 'string' ? r.url.trim() : '';
+    if (!url.startsWith('/theme-wallpaper/')) continue;
+    out.push({
+      file: typeof r.file === 'string' ? r.file : '',
+      label: typeof r.label === 'string' ? r.label : undefined,
+      kind: r.kind === 'video' ? 'video' : 'image',
+      mime_type:
+        typeof r.mime_type === 'string' && r.mime_type.trim() ? r.mime_type.trim() : 'image/png',
+      url,
+    });
+  }
+  return out;
+}
+
+/** Resolve a relative `/theme-wallpaper/...` URL against the active app-server HTTP origin. */
+export function resolveThemeWallpaperUrl(relUrl: string, endpoint?: string): string {
+  if (!relUrl.startsWith('/theme-wallpaper/')) return '';
+  if (!endpoint) return relUrl;
+  const httpBase = endpoint.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:');
+  try {
+    const origin = new URL(httpBase).origin;
+    return `${origin}${relUrl}`;
+  } catch {
+    return relUrl;
+  }
+}
+
 /** Persist a sanitized theme snapshot in `localStorage` for zero-FOUC boot. */
 export function saveThemeSnapshot(snapshot: ThemeSnapshot | null): void {
   snapshotWallpaperCache = snapshot ? sanitizeWallpaper(snapshot.wallpaper) : null;
+  snapshotWallpapersCache = snapshot ? sanitizeWallpaperEntries(snapshot.wallpapers) : [];
+  snapshotRotationCache = {
+    activeWallpaperIndex:
+      typeof snapshot?.activeWallpaperIndex === 'number' && Number.isFinite(snapshot.activeWallpaperIndex)
+        ? Math.max(0, Math.floor(snapshot.activeWallpaperIndex))
+        : 0,
+    rotationMode:
+      snapshot?.rotationMode === 'sequential' || snapshot?.rotationMode === 'random'
+        ? snapshot.rotationMode
+        : 'fixed',
+    rotationMinutes:
+      typeof snapshot?.rotationMinutes === 'number' && Number.isFinite(snapshot.rotationMinutes)
+        ? Math.max(1, Math.min(1440, Math.round(snapshot.rotationMinutes)))
+        : 30,
+  };
   try {
     if (!snapshot) {
       window.localStorage.removeItem(THEME_SNAPSHOT_KEY);
@@ -233,6 +297,10 @@ export function saveThemeSnapshot(snapshot: ThemeSnapshot | null): void {
         appearance: snapshot.appearance,
         tokens: clean,
         wallpaper: snapshotWallpaperCache,
+        wallpapers: snapshotWallpapersCache,
+        activeWallpaperIndex: snapshotRotationCache.activeWallpaperIndex,
+        rotationMode: snapshotRotationCache.rotationMode,
+        rotationMinutes: snapshotRotationCache.rotationMinutes,
       }),
     );
   } catch {
@@ -248,11 +316,25 @@ export function loadThemeSnapshot(): ThemeSnapshot | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ThemeSnapshot>;
     if (!parsed || typeof parsed !== 'object') return null;
+    const wallpapers = sanitizeWallpaperEntries(parsed.wallpapers);
     return {
       themeId: typeof parsed.themeId === 'string' ? parsed.themeId : null,
       appearance: parsed.appearance === 'dark' ? 'dark' : 'light',
       tokens: sanitizeThemeTokens(parsed.tokens),
       wallpaper: sanitizeWallpaper(parsed.wallpaper) ?? snapshotWallpaperCache,
+      wallpapers: wallpapers.length > 0 ? wallpapers : snapshotWallpapersCache,
+      activeWallpaperIndex:
+        typeof parsed.activeWallpaperIndex === 'number'
+          ? parsed.activeWallpaperIndex
+          : snapshotRotationCache.activeWallpaperIndex,
+      rotationMode:
+        parsed.rotationMode === 'sequential' || parsed.rotationMode === 'random'
+          ? parsed.rotationMode
+          : snapshotRotationCache.rotationMode,
+      rotationMinutes:
+        typeof parsed.rotationMinutes === 'number'
+          ? parsed.rotationMinutes
+          : snapshotRotationCache.rotationMinutes,
     };
   } catch {
     return null;
@@ -302,6 +384,10 @@ export async function applyPluginThemeById(
     appearance,
     tokens: clean,
     wallpaper: sanitizeWallpaper(theme.wallpaper),
+    wallpapers: sanitizeWallpaperEntries(theme.wallpapers),
+    activeWallpaperIndex: theme.active_wallpaper_index ?? 0,
+    rotationMode: theme.rotation_mode ?? 'fixed',
+    rotationMinutes: theme.rotation_minutes ?? 30,
   });
   return { applied: theme, overrides: sanitizeThemeTokens(res.overrides) };
 }

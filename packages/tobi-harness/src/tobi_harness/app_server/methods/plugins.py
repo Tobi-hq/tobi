@@ -781,6 +781,87 @@ class PluginMethodsMixin:
             "fallback_appearance": result.get("appearance") or "dark",
         }
 
+    async def _rpc_theme_save(self, params: dict[str, Any]) -> dict[str, Any]:
+        payload = params.get("theme") if isinstance(params.get("theme"), dict) else params
+        if not isinstance(payload, dict):
+            raise invalid_params("theme payload must be a JSON object")
+        self._sync_themes()
+        result = self.theme_registry.save_user_theme(
+            payload,
+            user_themes_dir=getattr(self, "user_themes_dir", None),
+        )
+        self._emit_global(
+            "theme.saved",
+            {"theme_id": result["theme"]["id"], "summary": result["summary"]},
+        )
+        return result
+
+    async def _rpc_theme_wallpaper_add(self, params: dict[str, Any]) -> dict[str, Any]:
+        data_base64 = str(params.get("data_base64") or "").strip()
+        if not data_base64:
+            raise invalid_params("data_base64 is required")
+        theme_id = str(params.get("theme_id") or "").strip() or None
+        filename = str(params.get("filename") or "").strip()
+        label = str(params.get("label") or "").strip()
+        self._sync_themes()
+        result = self.theme_registry.add_wallpaper_asset(
+            theme_id=theme_id,
+            filename=filename,
+            data_base64=data_base64,
+            label=label,
+            user_themes_dir=getattr(self, "user_themes_dir", None),
+        )
+        if result.get("theme"):
+            self._emit_global("theme.saved", {"theme_id": result["theme"]["id"]})
+        return result
+
+    async def _rpc_theme_wallpaper_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        theme_id = str(params.get("theme_id") or "").strip()
+        if not theme_id:
+            raise invalid_params("theme_id is required")
+        raw_idx = params.get("index")
+        idx: int | None = None
+        if raw_idx is not None:
+            if isinstance(raw_idx, bool) or not isinstance(raw_idx, int):
+                raise invalid_params("index must be an integer")
+            idx = raw_idx
+        rel_file = str(params.get("file") or "").strip() or None
+        self._sync_themes()
+        result = self.theme_registry.remove_wallpaper_asset(
+            theme_id,
+            index=idx,
+            file=rel_file,
+            user_themes_dir=getattr(self, "user_themes_dir", None),
+        )
+        self._emit_global("theme.saved", {"theme_id": result["theme"]["id"]})
+        return result
+
+    async def _rpc_theme_export(self, params: dict[str, Any]) -> dict[str, Any]:
+        theme_id = str(params.get("theme_id") or "").strip()
+        if not theme_id:
+            raise invalid_params("theme_id is required")
+        include_assets = bool(params.get("include_assets", True))
+        self._sync_themes()
+        bundle = self.theme_registry.export_theme(theme_id, include_assets=include_assets)
+        return {"bundle": bundle}
+
+    async def _rpc_theme_import(self, params: dict[str, Any]) -> dict[str, Any]:
+        bundle = params.get("bundle") if isinstance(params.get("bundle"), dict) else params
+        if not isinstance(bundle, dict):
+            raise invalid_params("bundle must be a JSON object")
+        overwrite = bool(params.get("overwrite", False))
+        self._sync_themes()
+        result = self.theme_registry.import_theme(
+            bundle,
+            overwrite=overwrite,
+            user_themes_dir=getattr(self, "user_themes_dir", None),
+        )
+        self._emit_global(
+            "theme.saved",
+            {"theme_id": result["theme"]["id"], "summary": result["summary"]},
+        )
+        return result
+
     # ------------------------------------------------------------------
     # §8.1 Marketplace RPCs (marketplace.*)
     # ------------------------------------------------------------------

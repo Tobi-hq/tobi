@@ -11,10 +11,8 @@ import type {
   ThreadSummary,
 } from '../../../rpc/protocol';
 import { SETTING_ZH, useI18n } from '../../i18n';
-import { applyPluginThemeById } from '../../state/theme';
 import { ProviderManager } from '../ProviderManager';
 import { PluginSlotHost } from '../plugins/PluginSlotHost';
-import { useFeedback } from '../ui';
 import { AgentCompactionCard } from './AgentCompactionCard';
 import { ArchivedThreadsSection } from './ArchivedThreadsSection';
 import { AutomationsSettingsSection } from './AutomationsSettingsSection';
@@ -28,15 +26,14 @@ import { SettingRow } from './SettingsControls';
 import { AutoApprovalRulesRow } from './SettingsHeaderControls';
 import {
   ExtensionsSettingsSection,
-  PluginThemeSelectorSection,
   ServerRuntimeSection,
 } from './SettingsSections';
 import { ToolsShellCard } from './ToolsShellCard';
 import { TypographySection } from './TypographySection';
+import { AppearanceGalleryView } from './appearance/AppearanceGalleryView';
 import {
   DEFAULT_VALUES,
   SETTINGS,
-  pushSetting,
   type SettingDef,
   type SettingValue,
   type SettingsCategory,
@@ -138,7 +135,6 @@ export function SettingsCategoryContent({
   onDeleteAllArchived,
 }: SettingsCategoryContentProps) {
   const { locale, t } = useI18n();
-  const { toast } = useFeedback();
 
   const appearancePlugins = settingsSectionEntries.filter(
     (e) => e.settings_group === 'appearance' || e.settings_group === 'sandbox',
@@ -146,6 +142,22 @@ export function SettingsCategoryContent({
 
   return (
     <>
+      {category === 'appearance' && (
+        <AppearanceGalleryView
+          client={client}
+          scope={scope}
+          themes={pluginThemes}
+          selectedThemeId={selectedThemeId}
+          baseThemeMode={String(values['ui.theme'] ?? DEFAULT_VALUES['ui.theme'] ?? 'System')}
+          endpoint={transportStatus?.endpoint}
+          onRefreshThemes={onRefreshThemes}
+          onSelectThemeId={onSelectThemeId}
+          onThemeChange={onThemeChange}
+          onThemeApplied={onThemeApplied}
+          onNotice={onNotice}
+        />
+      )}
+
       {category === 'shell' && <CliPathCard />}
 
       {category === 'automations' && (
@@ -182,8 +194,11 @@ export function SettingsCategoryContent({
       })}
 
       {category === 'general' && (
+        <PermissionsSandboxCard client={client} scope={scope} onNotice={onNotice} />
+      )}
+
+      {category === 'appearance' && (
         <>
-          <PermissionsSandboxCard client={client} scope={scope} onNotice={onNotice} />
           <TypographySection
             uiFontValue={String(
               values['ui.font_family'] ?? DEFAULT_VALUES['ui.font_family'] ?? 'inter',
@@ -199,53 +214,6 @@ export function SettingsCategoryContent({
             onCodeFontChange={(next) => {
               const def = SETTINGS.find((s) => s.key === 'ui.code_font');
               if (def) onSetValue(def, next);
-            }}
-          />
-          <PluginThemeSelectorSection
-            themes={pluginThemes}
-            selectedThemeId={selectedThemeId}
-            onSelectTheme={(themeId) => {
-              onSelectThemeId(themeId);
-              void applyPluginThemeById(client, themeId || null, onThemeChange)
-                .then(() => {
-                  onThemeApplied?.();
-                  return pushSetting(client, 'ui.theme_id', themeId, scope);
-                })
-                .then(() => {
-                  toast(
-                    themeId
-                      ? t('settings.themeApplied', { id: themeId })
-                      : t('settings.themeRestored'),
-                    { tone: 'success' },
-                  );
-                })
-                .catch((e) => {
-                  onNotice(
-                    t('settings.themeFailed', {
-                      error: e instanceof Error ? e.message : String(e),
-                    }),
-                  );
-                });
-            }}
-            onDeleteTheme={async (theme) => {
-              try {
-                const res = await client.call('theme.delete', { theme_id: theme.id });
-                await onRefreshThemes?.();
-                if (selectedThemeId === theme.id || res.was_active) {
-                  const fallbackMode = res.fallback_appearance === 'light' ? 'light' : 'dark';
-                  onSelectThemeId('');
-                  await applyPluginThemeById(client, fallbackMode, onThemeChange);
-                  onThemeApplied?.();
-                  await pushSetting(client, 'ui.theme_id', '', scope);
-                }
-                toast(t('settings.themeDeleted', { name: theme.name }), { tone: 'success' });
-              } catch (e) {
-                onNotice(
-                  t('settings.themeDeleteFailed', {
-                    error: e instanceof Error ? e.message : String(e),
-                  }),
-                );
-              }
             }}
           />
           {appearancePlugins.length > 0 && (

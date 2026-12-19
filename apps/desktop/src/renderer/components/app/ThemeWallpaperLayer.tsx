@@ -3,41 +3,60 @@
  * local image or muted looping video wallpapers declared by pure-data themes.
  */
 import { memo, useEffect, useState } from 'react';
-import type { ThemeWallpaper } from '../../../rpc/protocol';
 import {
   THEME_WALLPAPER_CHANGED_EVENT,
   loadThemeSnapshot,
   loadThemeWallpaperPrefs,
+  resolveThemeWallpaperUrl,
+  type ThemeSnapshot,
   type ThemeWallpaperPrefs,
 } from '../../state/theme';
 
-function resolveWallpaperHttpUrl(relUrl: string, endpoint?: string): string {
-  if (!relUrl.startsWith('/theme-wallpaper/')) return '';
-  if (!endpoint) return relUrl;
-  const httpBase = endpoint.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:');
-  try {
-    const origin = new URL(httpBase).origin;
-    return `${origin}${relUrl}`;
-  } catch {
-    return relUrl;
-  }
-}
-
 export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
-  const [wallpaper, setWallpaper] = useState<ThemeWallpaper | null>(
-    () => loadThemeSnapshot()?.wallpaper ?? null,
-  );
+  const [snapshot, setSnapshot] = useState<ThemeSnapshot | null>(() => loadThemeSnapshot());
   const [prefs, setPrefs] = useState<ThemeWallpaperPrefs>(() => loadThemeWallpaperPrefs());
   const [endpoint, setEndpoint] = useState<string | undefined>(undefined);
+  const [rotatedIdx, setRotatedIdx] = useState<number>(
+    () => loadThemeSnapshot()?.activeWallpaperIndex ?? 0,
+  );
 
   useEffect(() => {
     const sync = () => {
-      setWallpaper(loadThemeSnapshot()?.wallpaper ?? null);
+      const nextSnap = loadThemeSnapshot();
+      setSnapshot(nextSnap);
+      setRotatedIdx(nextSnap?.activeWallpaperIndex ?? 0);
       setPrefs(loadThemeWallpaperPrefs());
     };
     window.addEventListener(THEME_WALLPAPER_CHANGED_EVENT, sync);
     return () => window.removeEventListener(THEME_WALLPAPER_CHANGED_EVENT, sync);
   }, []);
+
+  const wallpaper = snapshot?.wallpaper ?? null;
+  const wallpapers = snapshot?.wallpapers ?? [];
+  const rotationMode = snapshot?.rotationMode ?? 'fixed';
+  const rotationMinutes = snapshot?.rotationMinutes ?? 30;
+
+  useEffect(() => {
+    if (wallpapers.length <= 1 || rotationMode === 'fixed') return;
+    const ms = Math.max(1, rotationMinutes) * 60_000;
+    const timer = window.setInterval(() => {
+      setRotatedIdx((prev) => {
+        if (wallpapers.length <= 1) return 0;
+        if (rotationMode === 'random') {
+          let next = Math.floor(Math.random() * wallpapers.length);
+          if (next === prev) next = (prev + 1) % wallpapers.length;
+          return next;
+        }
+        return (prev + 1) % wallpapers.length;
+      });
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [wallpapers.length, rotationMode, rotationMinutes]);
+
+  const activeEntry =
+    wallpapers.length > 0 ? (wallpapers[rotatedIdx % wallpapers.length] ?? wallpapers[0]) : null;
+  const activeUrl = activeEntry?.url ?? wallpaper?.url ?? '';
+  const activeKind = activeEntry?.kind ?? wallpaper?.kind ?? 'image';
 
   useEffect(() => {
     let alive = true;
@@ -50,26 +69,35 @@ export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
     return () => {
       alive = false;
     };
-  }, [wallpaper?.url]);
+  }, [activeUrl]);
 
-  const active = Boolean(wallpaper && prefs.enabled);
-  const src = active && wallpaper ? resolveWallpaperHttpUrl(wallpaper.url, endpoint) : '';
-  const opacity = wallpaper ? (prefs.opacity ?? wallpaper.opacity) : 0;
+  const active = Boolean((wallpaper || activeEntry) && prefs.enabled);
+  const src = active && activeUrl ? resolveThemeWallpaperUrl(activeUrl, endpoint) : '';
+  const opacity = wallpaper ? (prefs.opacity ?? wallpaper.opacity) : 0.22;
   const blur = wallpaper ? (prefs.blur ?? wallpaper.blur) : 0;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    if (active) {
+      document.documentElement.dataset.tobiWallpaper = '1';
+      document.documentElement.style.setProperty('--tobi-wallpaper-opacity', String(opacity));
+    } else {
+      delete document.documentElement.dataset.tobiWallpaper;
+      document.documentElement.style.removeProperty('--tobi-wallpaper-opacity');
+    }
     if (active && wallpaper?.glass) {
       document.documentElement.dataset.tobiWallpaperGlass = '1';
     } else {
       delete document.documentElement.dataset.tobiWallpaperGlass;
     }
     return () => {
+      delete document.documentElement.dataset.tobiWallpaper;
       delete document.documentElement.dataset.tobiWallpaperGlass;
+      document.documentElement.style.removeProperty('--tobi-wallpaper-opacity');
     };
-  }, [active, wallpaper?.glass]);
+  }, [active, opacity, wallpaper?.glass]);
 
-  if (!active || !wallpaper || !src) return null;
+  if (!active || !src) return null;
 
   const mediaStyle = {
     opacity,
@@ -82,7 +110,7 @@ export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
     >
-      {wallpaper.kind === 'video' ? (
+      {activeKind === 'video' ? (
         <video
           key={src}
           src={src}

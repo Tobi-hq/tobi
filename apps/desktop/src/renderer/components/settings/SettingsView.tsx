@@ -177,7 +177,7 @@ export const SettingsView = memo(function SettingsView({
       />
 
       <main className="flex min-w-0 flex-1 flex-col bg-surface-container-lowest">
-        <header className="app-drag flex h-12 shrink-0 items-center justify-end border-b border-hairline px-inset-xl">
+        <header className="app-drag flex h-12 shrink-0 items-center justify-end border-b border-hairline pl-inset-xl pr-2">
           <WindowControls />
         </header>
 
@@ -194,7 +194,11 @@ export const SettingsView = memo(function SettingsView({
           className="flex min-h-0 flex-1 flex-col"
           viewportClassName="min-h-0 flex-1"
         >
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-rel-section px-inset-2xl pb-inset-2xl pt-inset-xs">
+          <div
+            className={`mx-auto flex w-full flex-col gap-rel-section px-inset-2xl pb-inset-2xl pt-inset-xs ${
+              state.category === 'appearance' ? 'max-w-5xl' : 'max-w-4xl'
+            }`}
+          >
             {state.query ? (
               <SearchResults
                 query={state.query}

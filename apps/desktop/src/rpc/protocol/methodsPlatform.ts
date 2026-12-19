@@ -35,6 +35,8 @@ import type {
   PluginProviderSpec,
   PluginSecretStatusEntry,
   PluginThemeDefinition,
+  ThemeExportBundle,
+  ThemeWallpaperRotationMode,
   PluginTrustTier,
   PluginUiActionResult,
   PluginUiEntry,
@@ -321,6 +323,76 @@ export interface PlatformRpcMethodMap {
       theme_id: string;
       was_active?: boolean;
       fallback_appearance?: 'light' | 'dark';
+      removed_assets?: string[];
+    };
+  };
+  'theme.save': {
+    params: {
+      id?: string;
+      theme_id?: string;
+      name: string;
+      appearance: 'light' | 'dark';
+      description?: string;
+      tokens?: Record<string, string>;
+      ansi?: Record<string, string>;
+      syntax?: Record<string, string>;
+      wallpapers?: Array<{ file: string; label?: string }>;
+      active_wallpaper_index?: number;
+      rotation_mode?: ThemeWallpaperRotationMode;
+      rotation_minutes?: number;
+      opacity?: number;
+      blur?: number;
+      glass?: boolean;
+    };
+    result: {
+      theme: PluginThemeDefinition;
+      summary: PluginThemeDefinition;
+    };
+  };
+  'theme.wallpaper.add': {
+    params: {
+      theme_id?: string;
+      filename?: string;
+      data_base64: string;
+      label?: string;
+    };
+    result: {
+      file: string;
+      label: string;
+      kind: 'image' | 'video';
+      mime_type: string;
+      theme?: PluginThemeDefinition | null;
+    };
+  };
+  'theme.wallpaper.remove': {
+    params: {
+      theme_id: string;
+      index?: number;
+      file?: string;
+    };
+    result: {
+      theme: PluginThemeDefinition;
+      removed_files: string[];
+      cleaned_assets?: string[];
+    };
+  };
+  'theme.export': {
+    params: {
+      theme_id: string;
+      include_assets?: boolean;
+    };
+    result: {
+      bundle: ThemeExportBundle;
+    };
+  };
+  'theme.import': {
+    params: {
+      bundle: ThemeExportBundle | Record<string, unknown>;
+      overwrite?: boolean;
+    };
+    result: {
+      theme: PluginThemeDefinition;
+      summary: PluginThemeDefinition;
     };
   };
   'sandbox.backend.list': {

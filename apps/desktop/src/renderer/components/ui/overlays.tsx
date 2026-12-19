@@ -216,7 +216,9 @@ export function WindowControls({ showNotifications = true }: { showNotifications
     'app-no-drag inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-state-change ease-state-change';
 
   return (
-    <div className="flex shrink-0 items-center gap-rel-tight pr-inset-xs app-no-drag">
+    <>
+      <span aria-hidden="true" className="tobi-win-controls-spacer hidden shrink-0" />
+      <div className="tobi-win-controls flex shrink-0 items-center gap-rel-tight pr-inset-xs app-no-drag">
       {showNotifications && <NotificationBell />}
       <Tooltip label="Minimize" side="bottom">
         <button
@@ -250,6 +252,7 @@ export function WindowControls({ showNotifications = true }: { showNotifications
         </button>
       </Tooltip>
     </div>
+    </>
   );
 }
 

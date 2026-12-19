@@ -54,7 +54,7 @@ function devCsp(): Plugin {
         /<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>/i,
         `<meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self' ws: wss:; font-src 'self' data:; frame-src 'self' tobi-widget: http://localhost:* http://127.0.0.1:* https://localhost:*;"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* blob: data:; connect-src 'self' ws: wss:; font-src 'self' data:; frame-src 'self' tobi-widget: http://localhost:* http://127.0.0.1:* https://localhost:*;"
     />`,
       );
     },

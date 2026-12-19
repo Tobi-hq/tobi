@@ -839,6 +839,8 @@ class PluginRpcE2ETests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((scaffold_dir / "tobi-plugin.toml").is_file())
 
     async def test_phase2_themes_and_expanded_ui_slots(self) -> None:
+        # Isolate user themes directory from host ~/.tobi/themes
+        self.kernel.user_themes_dir = self.tmp / "user_themes"
         # 1. Pure-data theme plugin (no Python backend/sandbox -> zero Python host needed)
         theme_dir = self.tmp / "kite_theme"
         (theme_dir / "themes").mkdir(parents=True, exist_ok=True)

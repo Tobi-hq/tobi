@@ -256,3 +256,42 @@ code {
   filter: blur(4px);
   pointer-events: none;
 }
+
+/* Controlled local theme wallpaper translucency.
+ * Blur is controlled strictly by the user's wallpaper blur slider (never forced at 0px). */
+html[data-tobi-wallpaper='1'] .tobi-app-stage {
+  background: transparent;
+}
+
+html[data-tobi-wallpaper='1'] .bg-surface {
+  background-color: color-mix(
+    in srgb,
+    var(--surface) calc(100% - var(--tobi-wallpaper-opacity, 0.25) * 65%),
+    transparent
+  );
+}
+
+html[data-tobi-wallpaper='1'] .bg-surface-container-low {
+  background-color: color-mix(in srgb, var(--surface-container-low) 80%, transparent);
+}
+
+html[data-tobi-wallpaper='1'] .bg-surface-container-lowest {
+  background-color: color-mix(in srgb, var(--surface-container-lowest) 82%, transparent);
+}
+
+html[data-tobi-wallpaper='1'] .bg-surface-container {
+  background-color: color-mix(in srgb, var(--surface-container) 86%, transparent);
+}
+
+/* On Windows/Linux, hide inline header caption buttons when the portal
+ * WindowControls is pinned to the window's top-right corner above the 40px
+ * side rail; the drawer itself slides out below the 48px titlebar so the
+ * header never shifts. */
+[data-tobi-side-rail='1'] .tobi-win-controls {
+  display: none;
+}
+
+[data-tobi-side-rail='1'] .tobi-win-controls-spacer {
+  display: inline-block;
+  width: 108px;
+}

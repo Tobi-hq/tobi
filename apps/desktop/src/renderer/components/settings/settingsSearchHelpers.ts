@@ -23,6 +23,7 @@ type TranslateFn = (key: never) => string;
 
 const CATEGORY_SYNONYMS: Record<SettingsCategory, string> = {
   general: '通用 general',
+  appearance: '外观 主题 壁纸 配色 字体 轮播 appearance theme wallpaper color font typography',
   models: '模型 供应商 model provider',
   context: '上下文 记忆 规则 压缩 context memory compact',
   shell: '终端 shell 命令',

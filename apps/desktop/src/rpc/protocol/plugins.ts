@@ -330,6 +330,15 @@ export interface ActivityEvent {
 }
 
 export type ThemeAppearance = 'light' | 'dark';
+export type ThemeWallpaperRotationMode = 'fixed' | 'sequential' | 'random';
+
+export interface ThemeWallpaperEntry {
+  file: string;
+  label?: string;
+  kind: 'image' | 'video';
+  mime_type: string;
+  url: string;
+}
 
 export interface ThemeWallpaper {
   file: string;
@@ -351,9 +360,26 @@ export interface PluginThemeDefinition {
   source?: 'plugin' | 'user';
   removable?: boolean;
   wallpaper?: ThemeWallpaper | null;
-  tokens: Record<string, string>;
+  wallpapers?: ThemeWallpaperEntry[];
+  active_wallpaper_index?: number;
+  rotation_mode?: ThemeWallpaperRotationMode;
+  rotation_minutes?: number;
+  opacity?: number;
+  blur?: number;
+  glass?: boolean;
+  preview_tokens?: Record<string, string>;
+  token_count?: number;
+  tokens?: Record<string, string>;
   ansi?: Record<string, string>;
   syntax?: Record<string, string>;
+}
+
+export interface ThemeExportBundle {
+  format: 'tobi-theme-bundle';
+  version: number;
+  theme: Record<string, unknown>;
+  assets: Record<string, { mime_type: string; data_base64: string }>;
+  skipped_assets?: string[];
 }
 
 export type PluginUiNodeType =

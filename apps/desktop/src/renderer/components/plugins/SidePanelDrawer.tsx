@@ -6,7 +6,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { ActivityEvent, PluginUiViewDescriptor } from '../../../rpc/protocol';
-import { Icon, IconButton, ResizeOverlay, ScrollArea, Tooltip, cx, usePanelResize } from '../ui';
+import { Icon, IconButton, ResizeOverlay, ScrollArea, Tooltip, cx, isMacDesktop, usePanelResize } from '../ui';
 import { useI18n } from '../../i18n';
 import { DeclarativeUiRenderer } from './DeclarativeUiRenderer';
 import { SandboxedWebview } from './SandboxedWebview';
@@ -214,6 +214,8 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
 
   if (sideEntries.length === 0) return null;
 
+  const belowTitlebar = !isMacDesktop();
+
   return (
     <div className="flex h-full shrink-0">
       <div
@@ -221,7 +223,8 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
         aria-hidden={!open || !activeEntry}
         style={{ width: open && activeEntry ? width : 0 }}
         className={cx(
-          'relative flex h-full shrink-0 overflow-hidden',
+          'flex shrink-0 overflow-hidden',
+          belowTitlebar ? 'fixed top-12 right-10 bottom-0 z-20' : 'relative h-full',
           !resizing &&
             'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
         )}
@@ -231,6 +234,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
           style={{ width }}
           className={cx(
             'relative flex h-full shrink-0 flex-col border-l border-hairline bg-surface-container-low min-w-0',
+            belowTitlebar && open && activeEntry && 'shadow-xl',
             !resizing &&
               'transition-[opacity,transform] duration-[160ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             open && activeEntry ? 'opacity-100 translate-x-0' : 'pointer-events-none opacity-0 translate-x-3',
@@ -324,50 +328,58 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
       </div>
 
       {/* Compact right-edge multi-plugin activity rail */}
-      <nav
-        aria-label={t('pluginUi.sidePanelsNav')}
-        className="flex w-10 shrink-0 flex-col items-center gap-1 border-l border-hairline bg-surface-container-low py-2"
-      >
-        {sideEntries.map((entry) => {
-          const key = `${entry.plugin_id}:${entry.view_id}`;
-          const active = open && activeKey === key;
-          const rawPluginIcon = (entry.plugin_icon ?? '').trim();
-          const showImg = !entry.icon && rawPluginIcon.startsWith('data:image/');
-          return (
-            <Tooltip key={key} label={entry.title || entry.view_id} side="bottom">
-              <button
-                type="button"
-                aria-label={entry.title || entry.view_id}
-                aria-pressed={Boolean(active)}
-                onClick={() => {
-                  if (active && !pinned) {
-                    commitState({ open: false, selectedKey: key, pinned: false });
-                  } else {
-                    commitState({ open: true, selectedKey: key, pinned });
-                  }
-                }}
-                className={cx(
-                  'inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors',
-                  active
-                    ? 'bg-surface-container text-on-surface border border-hairline'
-                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
-                )}
-              >
-                {showImg ? (
-                  <img
-                    src={rawPluginIcon}
-                    alt=""
-                    draggable={false}
-                    className="h-4 w-4 rounded object-contain"
-                  />
-                ) : (
-                  <Icon name={entry.icon ?? 'widgets'} size={17} />
-                )}
-              </button>
-            </Tooltip>
-          );
-        })}
-      </nav>
+      <div className="flex h-full w-10 shrink-0 flex-col">
+        {belowTitlebar && (
+          <div
+            aria-hidden="true"
+            className="app-drag h-12 shrink-0 border-b border-hairline bg-surface-container-lowest"
+          />
+        )}
+        <nav
+          aria-label={t('pluginUi.sidePanelsNav')}
+          className="flex min-h-0 w-10 flex-1 flex-col items-center gap-1 border-l border-hairline bg-surface-container-low py-2"
+        >
+          {sideEntries.map((entry) => {
+            const key = `${entry.plugin_id}:${entry.view_id}`;
+            const active = open && activeKey === key;
+            const rawPluginIcon = (entry.plugin_icon ?? '').trim();
+            const showImg = !entry.icon && rawPluginIcon.startsWith('data:image/');
+            return (
+              <Tooltip key={key} label={entry.title || entry.view_id} side="bottom">
+                <button
+                  type="button"
+                  aria-label={entry.title || entry.view_id}
+                  aria-pressed={Boolean(active)}
+                  onClick={() => {
+                    if (active && !pinned) {
+                      commitState({ open: false, selectedKey: key, pinned: false });
+                    } else {
+                      commitState({ open: true, selectedKey: key, pinned });
+                    }
+                  }}
+                  className={cx(
+                    'inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors',
+                    active
+                      ? 'bg-surface-container text-on-surface border border-hairline'
+                      : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
+                  )}
+                >
+                  {showImg ? (
+                    <img
+                      src={rawPluginIcon}
+                      alt=""
+                      draggable={false}
+                      className="h-4 w-4 rounded object-contain"
+                    />
+                  ) : (
+                    <Icon name={entry.icon ?? 'widgets'} size={17} />
+                  )}
+                </button>
+              </Tooltip>
+            );
+          })}
+        </nav>
+      </div>
     </div>
   );
 });

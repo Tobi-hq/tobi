@@ -223,3 +223,84 @@ class TestUserThemesAndDeleteRpc(TestCase):
             assert wp_file is not None
             assert wp_file[0].resolve() == png_path.resolve()
             assert wp_file[1] == "image/png"
+
+    def test_theme_save_multi_wallpaper_export_import_and_orphan_cleanup(self) -> None:
+        import base64
+
+        png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x01" * 32
+        webp_bytes = b"RIFF\x24\x00\x00\x00WEBP" + b"\x02" * 24
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_str:
+            user_dir = Path(tmp_str)
+            reg = ThemeRegistry(user_themes_dir=user_dir)
+
+            saved = reg.save_user_theme(
+                {
+                    "id": "sunset-kite",
+                    "name": "Sunset Kite",
+                    "appearance": "light",
+                    "tokens": {"--primary": "#d97706", "--background": "#fffbeb"},
+                    "opacity": 0.4,
+                    "blur": 2,
+                    "glass": True,
+                    "rotation_mode": "sequential",
+                    "rotation_minutes": 15,
+                },
+                user_themes_dir=user_dir,
+            )
+            assert saved["theme"]["id"] == "user:sunset-kite"
+            assert saved["summary"]["preview_tokens"]["--primary"] == "#d97706"
+
+            # Add two wallpapers via base64
+            add1 = reg.add_wallpaper_asset(
+                theme_id="user:sunset-kite",
+                filename="sky.png",
+                data_base64=base64.b64encode(png_bytes).decode("ascii"),
+                label="Sky",
+                user_themes_dir=user_dir,
+            )
+            assert add1["kind"] == "image"
+            assert add1["mime_type"] == "image/png"
+            assert add1["file"].startswith("assets/")
+
+            add2 = reg.add_wallpaper_asset(
+                theme_id="user:sunset-kite",
+                filename="clouds.webp",
+                data_base64=base64.b64encode(webp_bytes).decode("ascii"),
+                label="Clouds",
+                user_themes_dir=user_dir,
+            )
+            assert add2["theme"]["active_wallpaper_index"] == 1
+            assert len(add2["theme"]["wallpapers"]) == 2
+            assert add2["theme"]["wallpapers"][0]["url"] == "/theme-wallpaper/user%3Asunset-kite/0"
+            assert add2["theme"]["wallpapers"][1]["url"] == "/theme-wallpaper/user%3Asunset-kite/1"
+
+            # Verify indexed wallpaper file resolution
+            f0 = reg.get_wallpaper_file("user:sunset-kite", index=0)
+            f1 = reg.get_wallpaper_file("user:sunset-kite", index=1)
+            assert f0 is not None and f0[1] == "image/png"
+            assert f1 is not None and f1[1] == "image/webp"
+
+            # Export portable bundle & re-import as a new copy
+            bundle = reg.export_theme("user:sunset-kite", include_assets=True)
+            assert bundle["format"] == "tobi-theme-bundle"
+            assert len(bundle["assets"]) == 2
+
+            imported = reg.import_theme(bundle, user_themes_dir=user_dir)
+            assert imported["theme"]["id"] == "user:sunset-kite-2"
+            assert len(imported["theme"]["wallpapers"]) == 2
+
+            # Remove wallpaper 0 from original theme
+            rem = reg.remove_wallpaper_asset(
+                "user:sunset-kite",
+                index=0,
+                user_themes_dir=user_dir,
+            )
+            assert len(rem["theme"]["wallpapers"]) == 1
+
+            # Delete both themes and verify orphan assets are cleaned up
+            reg.delete_user_theme("user:sunset-kite", user_themes_dir=user_dir)
+            del2 = reg.delete_user_theme("user:sunset-kite-2", user_themes_dir=user_dir)
+            assert del2["deleted"] is True
+            remaining_assets = list((user_dir / "assets").glob("*"))
+            assert remaining_assets == []
