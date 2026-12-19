@@ -5,7 +5,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { ActivityEvent, PluginUiViewDescriptor } from '../../../rpc/protocol';
-import { Icon, IconButton, ScrollArea, Tooltip, cx } from '../ui';
+import { Icon, IconButton, ResizeOverlay, ScrollArea, Tooltip, cx, usePanelResize } from '../ui';
 import { useI18n } from '../../i18n';
 import { DeclarativeUiRenderer } from './DeclarativeUiRenderer';
 import { SandboxedWebview } from './SandboxedWebview';
@@ -44,6 +44,19 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
   const [pinned, setPinned] = useState(false);
   const [initializedDefaultPin, setInitializedDefaultPin] = useState(false);
   const drawerShellRef = useRef<HTMLDivElement>(null);
+  const {
+    width,
+    resizing,
+    handleProps: resizeHandleProps,
+    resetWidth,
+  } = usePanelResize({
+    storageKey: 'tobi.desktop.pluginSidePanelWidth.v1',
+    defaultWidth: 360,
+    minWidth: 260,
+    maxWidth: 800,
+    edge: 'left',
+    minRemainingCenter: 380,
+  });
 
   // Auto-open on first discovery if any entry declares `default_pinned: true`.
   useEffect(() => {
@@ -79,16 +92,37 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
       <div
         ref={drawerShellRef}
         aria-hidden={!open || !activeEntry}
-        style={{ width: open && activeEntry ? 320 : 0 }}
-        className="relative flex h-full shrink-0 overflow-hidden transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        style={{ width: open && activeEntry ? width : 0 }}
+        className={cx(
+          'relative flex h-full shrink-0 overflow-hidden',
+          !resizing &&
+            'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+        )}
       >
         <aside
           aria-label={activeEntry?.title || t('pluginUi.sidePanelTitle')}
+          style={{ width }}
           className={cx(
-            'flex h-full w-[320px] shrink-0 flex-col border-l border-hairline bg-surface-container-low min-w-0 transition-[opacity,transform] duration-[160ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+            'relative flex h-full shrink-0 flex-col border-l border-hairline bg-surface-container-low min-w-0',
+            !resizing &&
+              'transition-[opacity,transform] duration-[160ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             open && activeEntry ? 'opacity-100 translate-x-0' : 'pointer-events-none opacity-0 translate-x-3',
           )}
         >
+          {open && activeEntry && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize plugin side panel"
+              onDoubleClick={resetWidth}
+              {...resizeHandleProps}
+              className={cx(
+                'app-no-drag absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize transition-colors',
+                resizing ? 'bg-primary/35' : 'hover:bg-primary/25',
+              )}
+            />
+          )}
+          <ResizeOverlay active={resizing} />
           {activeEntry && (
             <>
               <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3">
