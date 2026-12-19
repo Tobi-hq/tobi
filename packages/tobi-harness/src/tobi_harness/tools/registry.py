@@ -748,7 +748,7 @@ class ToolRegistry(ToolRegistryProto):
         if self.intelligent_ui_mode != "off":
             widget_desc = (
                 "Render an inline Intelligent UI block seamlessly inside the conversation ONLY when "
-                "the user explicitly asks for an interactive visual, diagram, chart, or widget. "
+                "the user explicitly requests an interactive visual, diagram, chart, or widget. "
                 "Prefer native declarative `spec` ({state?, body: [...]}) for cards, metrics, "
                 "comparisons, charts, sliders, toggles, tabs, and checklists; use `html` only for "
                 "custom SVG/Canvas diagrams or bespoke simulations."

@@ -397,6 +397,7 @@ class KernelThreadsMixin:
             readonly_roots=readonly_roots,
             session_store=self.store,
             marketplace=self.marketplace,
+            plan_handler=self,
             intelligent_ui_mode=intelligent_ui_mode,
             **tools_kwargs,
         )
