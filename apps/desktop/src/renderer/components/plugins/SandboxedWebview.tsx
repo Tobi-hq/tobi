@@ -107,6 +107,8 @@ export function SandboxedWebview({
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingExternalUrl, setPendingExternalUrl] = useState<string | null>(null);
+  const isOverlay = slot === 'workbench.overlay';
+  const [overlaySize, setOverlaySize] = useState<{ width: number; height: number } | null>(null);
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -260,6 +262,21 @@ export function SandboxedWebview({
         return;
       }
 
+      if (type === 'tobi:resize' && isOverlay) {
+        const rawW = typeof msg.width === 'number' && Number.isFinite(msg.width) ? msg.width : null;
+        const rawH = typeof msg.height === 'number' && Number.isFinite(msg.height) ? msg.height : null;
+        if (rawW !== null && rawH !== null) {
+          const maxW = Math.max(0, Math.min(960, window.innerWidth - 24));
+          const maxH = Math.max(0, Math.min(820, window.innerHeight - 48));
+          const width = Math.max(0, Math.min(maxW, Math.round(rawW)));
+          const height = Math.max(0, Math.min(maxH, Math.round(rawH)));
+          setOverlaySize((prev) =>
+            prev && prev.width === width && prev.height === height ? prev : { width, height },
+          );
+        }
+        return;
+      }
+
       if (type === 'tobi:notify') {
         const message = typeof msg.message === 'string' ? msg.message.trim() : '';
         const level =
@@ -374,12 +391,24 @@ export function SandboxedWebview({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [client, onNotify, pluginId, postToIframe, pushActivity, pushContext, pushTheme, threadId]);
+  }, [client, isOverlay, onNotify, pluginId, postToIframe, pushActivity, pushContext, pushTheme, threadId]);
+
+  const overlayCollapsed = isOverlay && overlaySize !== null && (overlaySize.width === 0 || overlaySize.height === 0);
 
   return (
     <div
+      style={
+        isOverlay && overlaySize
+          ? { width: overlaySize.width, height: overlaySize.height }
+          : undefined
+      }
       className={cx(
-        'relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest',
+        isOverlay
+          ? cx(
+              'relative flex min-h-0 flex-col border-0 bg-transparent',
+              overlayCollapsed ? 'pointer-events-none overflow-hidden' : 'overflow-visible',
+            )
+          : 'relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest',
         className,
       )}
     >
@@ -397,7 +426,7 @@ export function SandboxedWebview({
         </div>
       )}
 
-      {loading && (
+      {loading && !isOverlay && (
         <div className="flex items-center gap-2 p-4 font-body text-body-sm text-on-surface-variant">
           <Icon name="progress_activity" size={14} spin />
           <span>{t('pluginUi.loadingWebview')}</span>
@@ -421,7 +450,11 @@ export function SandboxedWebview({
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           onLoad={handleLoad}
-          style={{ minHeight }}
+          style={
+            isOverlay && overlaySize
+              ? { width: overlaySize.width, height: overlaySize.height, minHeight: 0 }
+              : { minHeight }
+          }
           className="h-full w-full flex-1 border-0 bg-transparent"
         />
       )}

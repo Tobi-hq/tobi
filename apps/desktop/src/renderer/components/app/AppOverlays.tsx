@@ -171,7 +171,7 @@ export const AppOverlays = memo(function AppOverlays({
       )}
 
       {hasOverlaySlots && !hideOverlayForApproval && (
-        <div className="pointer-events-none fixed bottom-20 right-14 z-20 flex flex-col items-end gap-2">
+        <div className="pointer-events-none fixed bottom-2 right-2 z-20 flex flex-col items-end gap-2">
           <PluginSlotHost
             client={client}
             entries={slotEntries}
@@ -180,7 +180,7 @@ export const AppOverlays = memo(function AppOverlays({
             mode="list"
             threadId={thread?.thread_id}
             activity={activity}
-            webviewMinHeight={120}
+            webviewMinHeight={0}
             onNotify={(msg, lvl) => handlePluginNotify(msg, lvl)}
             itemClassName="pointer-events-auto"
           />
