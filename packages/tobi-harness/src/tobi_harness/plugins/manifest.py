@@ -586,7 +586,7 @@ def is_valid_relative_icon_path(rel: str | None) -> str | None:
     return posix.as_posix()
 
 
-def encode_plugin_icon(plugin_dir: Path | None, icon: str | None) -> str | None:
+def encode_plugin_icon(plugin_dir: Path | str | None, icon: str | None) -> str | None:
     """Resolve a plugin's ``icon`` into an HTTPS URL, Material icon name, or safe data URI."""
     if not isinstance(icon, str):
         return None
@@ -603,7 +603,7 @@ def encode_plugin_icon(plugin_dir: Path | None, icon: str | None) -> str | None:
     if rel is None or plugin_dir is None:
         return None
     try:
-        root_resolved = plugin_dir.resolve()
+        root_resolved = Path(plugin_dir).resolve()
         target = (root_resolved / rel).resolve()
         target.relative_to(root_resolved)
         if not target.is_file():

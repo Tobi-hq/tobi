@@ -658,16 +658,23 @@ class ToolRegistry(ToolRegistryProto):
         )
         if self.intelligent_ui_mode != "off":
             widget_desc = (
-                "Render an offline, self-contained interactive HTML/SVG/JS widget inline in the "
-                "conversation ONLY when the user explicitly requests an interactive visual, "
-                "diagram, chart, or widget. Read the intelligent-ui skill's SKILL.md first for "
-                "Tobi theme CSS variables and layout rules."
+                "Render an inline Intelligent UI block seamlessly inside the conversation ONLY when "
+                "the user explicitly asks for an interactive visual, diagram, chart, or widget. "
+                "Prefer native declarative `spec` ({state?, body: [...]}) for cards, metrics, "
+                "comparisons, charts, sliders, toggles, tabs, and checklists; use `html` only for "
+                "custom SVG/Canvas diagrams or bespoke simulations."
                 if self.intelligent_ui_mode == "on_request"
                 else (
-                    "Render an offline, self-contained interactive HTML/SVG/JS widget inline in "
-                    "the conversation (diagrams, charts, calculators, simulators, visual "
-                    "explainers). Always read the intelligent-ui skill's SKILL.md first for "
-                    "Tobi theme CSS variables and layout rules."
+                    "Proactively render an inline Intelligent UI block seamlessly inside your "
+                    "response whenever a visual or interactive element makes the answer clearer at "
+                    "a glance—even for everyday questions; do NOT wait for the user to ask. Great "
+                    "fits: weather/city/product comparisons, KPI & metric cards, trend curves, "
+                    "interactive sliders/toggles/unit switchers, concept/geometry/architecture "
+                    "diagrams, visual reference image galleries, and checklists. Only skip when a "
+                    "short plain-text answer is genuinely clearer. PREFER native declarative `spec` "
+                    "({state?, body: [...]}) so it blends natively into the conversation typography "
+                    "with zero iframe chrome; use `html` for bespoke interactive SVG/Canvas diagrams "
+                    "(e.g. a diagram that animates or shifts live as the user drags a slider)."
                 )
             )
             self.register(
@@ -678,13 +685,35 @@ class ToolRegistry(ToolRegistryProto):
                         {
                             "title": {
                                 "type": "string",
-                                "description": "Short descriptive title for the interactive widget card.",
+                                "description": "Short descriptive title (shown subtly on hover / Inspector).",
+                            },
+                            "spec": {
+                                "type": "object",
+                                "description": (
+                                    "PREFERRED native declarative UI spec rendered directly in Tobi's "
+                                    "design system: {state?: {<key>: <value>}, body: [WidgetNode, ...]}. "
+                                    "Supported node types: stack (direction, gap, children), grid (columns, children), "
+                                    "card (title?, subtitle?, children), tabs (tabs: [{label, children}]), "
+                                    "accordion (title, default_open?, children), divider, heading (text, level?), "
+                                    "text (text, muted?, mono?), metric (label, value, delta?, tone?), "
+                                    "badge (text, tone?), callout (title?, text, tone?), kv (items: [{label, value}]), "
+                                    "table (columns: [str], rows: [[str]]), progress (label?, value, max?), "
+                                    "bar_chart (items: [{label, value, display?, tone?}], max?), "
+                                    "line_chart (label?, items: [{label, value, display?}], tone?, fill?), "
+                                    "image_grid (columns?, items: [{url, title?, subtitle?, alt?}]), "
+                                    "slider (bind, label, min, max, step?, unit?), toggle (bind, label, description?), "
+                                    "segmented (bind, label?, options: [{label, value}]), "
+                                    "checklist (items: [{id, label, checked?}]), "
+                                    "button (label, variant?, action: 'send_prompt'|'set_state', prompt?, state_key?, state_value?). "
+                                    "Strings and numeric fields support live {{stateKey}} and arithmetic {{expr}} interpolation."
+                                ),
                             },
                             "html": {
                                 "type": "string",
                                 "description": (
-                                    "Self-contained offline HTML/SVG/CSS/JS snippet using "
-                                    "var(--tobi-*) theme CSS variables and optional window.tobi.sendPrompt(text)."
+                                    "Optional offline self-contained HTML/SVG/CSS/JS fallback for custom "
+                                    "SVG diagrams, Canvas visuals, or bespoke simulations (use var(--tobi-*) "
+                                    "theme variables, transparent background, and optional window.tobi.sendPrompt(text))."
                                 ),
                             },
                             "summary": {
@@ -693,10 +722,10 @@ class ToolRegistry(ToolRegistryProto):
                             },
                             "height": {
                                 "type": "integer",
-                                "description": "Optional initial height hint in pixels (120-900).",
+                                "description": "Optional initial height hint in pixels (80-900) for html mode.",
                             },
                         },
-                        ["title", "html"],
+                        ["title"],
                     ),
                     handler=self._h_render_widget,
                 )
@@ -1752,7 +1781,8 @@ class ToolRegistry(ToolRegistryProto):
     async def _h_render_widget(
         self,
         title: str,
-        html: str,
+        html: str = "",
+        spec: dict[str, Any] | None = None,
         summary: str = "",
         height: int | None = None,
     ) -> core.ToolResult:
@@ -1764,6 +1794,7 @@ class ToolRegistry(ToolRegistryProto):
                 turn_id=str(turn or ""),
                 title=str(title or ""),
                 html=str(html or ""),
+                spec=spec if isinstance(spec, dict) else None,
                 summary=str(summary or ""),
                 height=height,
             )

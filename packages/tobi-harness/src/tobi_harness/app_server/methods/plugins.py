@@ -166,6 +166,10 @@ class PluginMethodsMixin:
 
         plugins_out: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
+        load_err_by_pid: dict[str, str] = {}
+        for err_rec in getattr(self, "_stable_load_errors", []) or []:
+            if isinstance(err_rec, dict) and err_rec.get("plugin_id") and err_rec.get("error"):
+                load_err_by_pid[str(err_rec["plugin_id"])] = str(err_rec["error"])
 
         for rec in self.marketplace.list_installed():
             pid = str(rec.get("plugin_id") or "")
@@ -252,9 +256,11 @@ class PluginMethodsMixin:
                     "settings_schema": settings_schema,
                     "secrets_schema": secrets_schema,
                     "loaded": loaded,
+                    "error": None if loaded else load_err_by_pid.get(pid),
                     "health": {
                         "ok": loaded or not rec.get("enabled", True),
                         "host_running": self.plugin_host.is_running,
+                        "error": None if loaded else load_err_by_pid.get(pid),
                     },
                     "requires_new_thread": requires_new_thread,
                 }

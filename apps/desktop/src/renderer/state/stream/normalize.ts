@@ -121,7 +121,17 @@ export function normalizeWidgetItem(raw: Record<string, unknown>): WidgetItem | 
   const widgetId = String(w.widget_id ?? raw.item_id ?? '').trim();
   const title = String(w.title ?? 'Interactive Widget').trim();
   const html = typeof w.html === 'string' ? w.html : '';
-  if (!widgetId || !html.trim()) return null;
+  const rawSpec = w.spec;
+  const spec =
+    typeof rawSpec === 'object' &&
+    rawSpec !== null &&
+    Array.isArray((rawSpec as Record<string, unknown>).body) &&
+    ((rawSpec as Record<string, unknown>).body as unknown[]).length > 0
+      ? (rawSpec as WidgetItem['widget']['spec'])
+      : null;
+  if (!widgetId || (!spec && !html.trim())) return null;
+  const mode: 'native' | 'html' =
+    w.mode === 'native' || (spec !== null && w.mode !== 'html') ? 'native' : 'html';
   const rawHeight = w.height;
   const height =
     typeof rawHeight === 'number' && Number.isFinite(rawHeight) ? rawHeight : null;
@@ -133,7 +143,9 @@ export function normalizeWidgetItem(raw: Record<string, unknown>): WidgetItem | 
     widget: {
       widget_id: widgetId,
       title,
+      mode,
       html,
+      spec,
       summary: typeof w.summary === 'string' && w.summary.trim() ? w.summary : undefined,
       height,
     },

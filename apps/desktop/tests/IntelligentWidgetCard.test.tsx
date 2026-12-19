@@ -124,4 +124,95 @@ describe('IntelligentWidgetCard', () => {
       else winAny.tobi = prevTobi;
     }
   });
+
+  it('renders native declarative spec seamlessly without iframe and updates live expressions locally', async () => {
+    const user = userEvent.setup();
+    const onSendWidgetPrompt = vi.fn();
+    const nativeWidget: WidgetPayload = {
+      widget_id: 'wid_native',
+      title: 'KV Cache Estimator',
+      mode: 'native',
+      html: '',
+      spec: {
+        state: { turns: 20, hitRate: 80 },
+        body: [
+          {
+            type: 'slider',
+            bind: 'hitRate',
+            label: 'Hit Rate',
+            min: 0,
+            max: 100,
+            step: 5,
+            unit: '%',
+          },
+          {
+            type: 'metric',
+            label: 'Cached Turns',
+            value: '{{round(turns * hitRate / 100)}} / {{turns}}',
+            tone: 'positive',
+          },
+          {
+            type: 'button',
+            label: 'Apply config',
+            action: 'send_prompt',
+            prompt: 'Target {{hitRate}}% hit rate',
+          },
+        ],
+      },
+    };
+
+    renderWithI18n(
+      <IntelligentWidgetCard
+        widget={nativeWidget}
+        onSendWidgetPrompt={onSendWidgetPrompt}
+      />,
+    );
+
+    expect(screen.queryByTitle('KV Cache Estimator')).not.toBeInTheDocument();
+    expect(screen.getByText('16 / 20')).toBeInTheDocument();
+
+    const slider = screen.getByRole('slider', { name: 'Hit Rate' });
+    fireEvent.change(slider, { target: { value: '50' } });
+    expect(screen.getByText('10 / 20')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Apply config' }));
+    expect(onSendWidgetPrompt).toHaveBeenCalledWith('Target 50% hit rate');
+  });
+
+  it('renders native line_chart and filters unsafe URLs in image_grid', () => {
+    const galleryWidget: WidgetPayload = {
+      widget_id: 'wid_gallery',
+      title: 'Weather & Sizing',
+      mode: 'native',
+      html: '',
+      spec: {
+        body: [
+          {
+            type: 'line_chart',
+            label: 'Temperature',
+            items: [
+              { label: 'Sat', value: 45, display: '45°' },
+              { label: 'Sun', value: 53, display: '53°' },
+              { label: 'Mon', value: 48, display: '48°' },
+            ],
+          },
+          {
+            type: 'image_grid',
+            columns: 2,
+            items: [
+              { url: 'https://example.com/36mm.jpg', title: '36 mm', subtitle: 'Classic' },
+              { url: 'javascript:alert(1)', title: 'Blocked', subtitle: 'Unsafe' },
+            ],
+          },
+        ],
+      },
+    };
+
+    renderWithI18n(<IntelligentWidgetCard widget={galleryWidget} />);
+
+    expect(screen.getByRole('img', { name: 'Temperature' })).toBeInTheDocument();
+    expect(screen.getByText('53°')).toBeInTheDocument();
+    expect(screen.getByAltText('36 mm')).toHaveAttribute('src', 'https://example.com/36mm.jpg');
+    expect(screen.queryByText('Blocked')).not.toBeInTheDocument();
+  });
 });

@@ -1,64 +1,70 @@
 ---
 name: intelligent-ui
-description: Design and render offline, self-contained interactive HTML/SVG/JS widgets (diagrams, charts, simulators, calculators, comparison cards, visual explainers) via `render_widget`. Read this skill BEFORE calling `render_widget`.
+description: Reference guide for Tobi Intelligent UI (`render_widget`), covering both the preferred native declarative `spec` format and the offline HTML/SVG/Canvas fallback mode.
 ---
 
-# Intelligent UI — Interactive Inline Widget Guidelines
+# Intelligent UI — Seamless Inline Visual & Interactive Responses
 
-Call `render_widget(title, html, summary?, height?)` when an **interactive diagram, live chart, simulator, calculator, timeline, or comparison layout** communicates far better than static prose or ASCII art.
-
-Do **not** call `render_widget` for ordinary Q&A, short code snippets, or simple markdown lists.
-
----
-
-## 1. Strict Offline & Self-Contained Rules
-
-Tobi renders widgets inside a zero-network sandboxed iframe (`sandbox="allow-scripts"`, CSP `default-src 'none'; connect-src 'none'`).
-
-- **Inline everything**: Write clean vanilla HTML + `<style>` + `<script>` + inline `<svg>` / `<canvas>` directly in the `html` string.
-- **Zero external URLs**: NEVER load CDN scripts (`cdn.jsdelivr.net`, `unpkg.com`), external fonts, external images, `fetch()`, or WebSockets — they are blocked by CSP.
-- **Self-contained state**: Drive sliders, toggles, SVG charts, canvas animations, tabs, and filters with compact local JavaScript.
+Use `render_widget` **proactively** whenever a visual card, trend curve, comparison, image gallery, interactive control, or diagram makes an answer easier to grasp at a glance—including everyday questions like weather comparisons, product sizing, or science explainers. Skip it only when a brief plain-text reply is genuinely clearer.
 
 ---
 
-## 2. Automatic Tobi Theme Variables (Light & Dark Ready)
+## 1. Preferred Mode: Native Declarative `spec`
 
-Tobi injects CSS custom properties onto `:root` and sets `data-theme="light"` or `data-theme="dark"` on `<html>` (updating live when the user switches themes):
+Native `spec` widgets render directly inside the conversation stream using Tobi's native React typography, colors, and spacing—zero iframe chrome, zero theme mismatch, and 60–80% fewer tokens than HTML.
 
-| Variable | Role |
-|---|---|
-| `--tobi-bg` | Host surface background |
-| `--tobi-surface` | Primary card background |
-| `--tobi-surface-2` | Elevated / control surface |
-| `--tobi-text` | Primary foreground text |
-| `--tobi-text-muted` | Secondary / label text |
-| `--tobi-border` | Subtle 1px hairline border color |
-| `--tobi-accent` | Primary brand/accent color |
-| `--tobi-accent-fg` | High-contrast text on `--tobi-accent` |
-| `--tobi-success` | Positive / addition / healthy state |
-| `--tobi-danger` | Error / destructive / warning state |
-| `--tobi-font` | Host UI sans-serif font stack |
-| `--tobi-mono` | Host monospace code font stack |
+```json
+{
+  "title": "KV Cache Savings Estimator",
+  "summary": "Interactive estimator comparing cached vs uncached token cost.",
+  "spec": {
+    "state": { "turns": 20, "hitRate": 85 },
+    "body": [
+      {
+        "type": "grid",
+        "columns": 2,
+        "children": [
+          { "type": "slider", "bind": "turns", "label": "Turns", "min": 5, "max": 60, "step": 5 },
+          { "type": "slider", "bind": "hitRate", "label": "KV Hit Rate", "min": 0, "max": 99, "step": 1, "unit": "%" }
+        ]
+      },
+      {
+        "type": "grid",
+        "columns": 2,
+        "children": [
+          { "type": "metric", "label": "Effective Hit Rate", "value": "{{hitRate}}%", "tone": "positive" },
+          { "type": "metric", "label": "Est. Cached Turns", "value": "{{round(turns * hitRate / 100)}} / {{turns}}" }
+        ]
+      },
+      {
+        "type": "progress",
+        "label": "Prefix cache efficiency",
+        "value": "{{hitRate}}",
+        "max": 100
+      }
+    ]
+  }
+}
+```
 
-**Theme rules:**
-- Use `background: transparent;` on `body` (Tobi Desktop supplies the outer card container & header bar).
-- Always style text/surfaces using `var(--tobi-text)`, `var(--tobi-surface)`, `var(--tobi-border)`, and `var(--tobi-accent)` so both Light and Dark themes look native.
-- Use clear semantic accents for SVG strokes/fills (avoid pure `#000` or `#fff` hardcoded colors that clash when theme toggles).
+### Supported Native Node Types
+- **Layout**: `stack` (`direction`: `vertical`|`horizontal`, `gap`, `children`), `grid` (`columns`: 1–4, `children`), `card` (`title?`, `subtitle?`, `children`), `tabs` (`tabs: [{label, children}]`), `accordion` (`title`, `default_open?`, `children`), `divider`.
+- **Display**: `heading` (`text`, `level?`), `text` (`text`, `muted?`, `mono?`), `metric` (`label`, `value`, `delta?`, `tone?`), `badge` (`text`, `tone?`), `callout` (`title?`, `text`, `tone?`), `kv` (`items: [{label, value}]`), `table` (`columns`, `rows`), `progress` (`label?`, `value`, `max?`), `bar_chart` (`items: [{label, value, display?, tone?}]`, `max?`), `line_chart` (`label?`, `items: [{label, value, display?}]`, `tone?`, `fill?`), `image_grid` (`columns?`, `items: [{url, title?, subtitle?, alt?}]`, HTTPS images only).
+- **Interactive Controls** (update `state` locally with zero model round-trips):
+  - `slider` (`bind`, `label`, `min`, `max`, `step?`, `unit?`)
+  - `toggle` (`bind`, `label`, `description?`)
+  - `segmented` (`bind`, `label?`, `options: [{label, value}]`)
+  - `checklist` (`items: [{id, label, checked?}]`)
+  - `button` (`label`, `variant?`, `action: "send_prompt" | "set_state"`, `prompt?`, `state_key?`, `state_value?`)
+- **Live Expressions**: Any text or numeric value supports `{{stateKey}}` and safe arithmetic expressions (`+ - * / ( )`, `round`, `floor`, `ceil`, `min`, `max`, `abs`).
 
 ---
 
-## 3. Conversational Bridge API (`window.tobi`)
+## 2. Custom Visual Mode: Offline `html` (SVG / Canvas)
 
-Inside scripts, Tobi exposes `window.tobi`:
+Use `html` only when you need custom SVG architecture diagrams, Canvas plots, or bespoke interactive simulations that native components cannot express.
 
-- `window.tobi.sendPrompt(text)`: Sends `text` back into the conversation as the user's next prompt (e.g., `"Explain step 3 of the KV-cache pipeline in detail"` or `"Use plan B and start editing"`). Great for interactive choice cards or drill-down buttons.
-- `window.tobi.resize()`: Manually hints a height recalculation (automatic `ResizeObserver` also runs continuously).
-
----
-
-## 4. Layout & Craft
-
-- **No duplicate title header**: Tobi already renders the widget `title` above the frame. Start directly with the interactive diagram/controls.
-- **Responsive width**: Fit smoothly inside `100%` width without horizontal scrollbars (`box-sizing: border-box`, flexible CSS grid, `max-width: 100%` on `<svg>`/`<canvas>`).
-- **Compact & crisp**: Prefer `padding: 12px`–`16px`, clean 8px/12px radii, tabular numerals (`font-variant-numeric: tabular-nums`) on live numbers, and short `summary` text so CLI/TUI fallbacks stay readable.
-- **Keep markup concise**: Keep the self-contained HTML/CSS/JS compact (typically under ~250–350 lines) so it renders quickly and avoids hitting output token limits.
+- **Seamless styling**: `body` has transparent background and inherits host typography (`14px`, `var(--tobi-font)`). Avoid adding redundant outer boxes, heavy borders, or duplicate title bars—blend directly into the conversation stream.
+- **Strictly offline**: Zero external `<script>`, `<link>`, `<img>`, or `fetch()` URLs (blocked by `default-src 'none'; connect-src 'none'`).
+- **Theme variables**: Use `var(--tobi-text)`, `var(--tobi-text-muted)`, `var(--tobi-surface)`, `var(--tobi-surface-2)`, `var(--tobi-border)`, `var(--tobi-accent)`, `var(--tobi-success)`, `var(--tobi-danger)`, `var(--tobi-font)`, `var(--tobi-mono)`.
+- **Conversational bridge**: `window.tobi.sendPrompt(text)` sends a follow-up prompt into the conversation; `window.tobi.resize()` hints a height update.

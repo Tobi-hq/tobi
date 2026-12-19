@@ -94,11 +94,12 @@ html, body {
   padding: 0;
   background: transparent;
   color: var(--tobi-text);
-  font-size: 13px;
-  line-height: 1.5;
+  font-family: var(--tobi-font);
+  font-size: 14px;
+  line-height: 1.6;
   overflow-x: hidden;
 }
-body { padding: 14px 16px; }
+body { padding: 4px 0; }
 svg, canvas { max-width: 100%; }
 button, input, select, textarea { font-family: inherit; color: inherit; }
 </style>

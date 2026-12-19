@@ -208,10 +208,24 @@ export interface PluginUiItem {
   tree?: PluginUiTree;
 }
 
+export type WidgetTone = 'neutral' | 'accent' | 'positive' | 'warning' | 'danger';
+
+export interface NativeWidgetNode {
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface NativeWidgetSpec {
+  state?: Record<string, string | number | boolean>;
+  body: NativeWidgetNode[];
+}
+
 export interface WidgetPayload {
   widget_id: string;
   title: string;
+  mode?: 'native' | 'html';
   html: string;
+  spec?: NativeWidgetSpec | null;
   summary?: string;
   height?: number | null;
 }

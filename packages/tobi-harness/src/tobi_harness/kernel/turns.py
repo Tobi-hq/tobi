@@ -2175,7 +2175,8 @@ class KernelTurnsMixin:
         thread_id: str,
         turn_id: str,
         title: str,
-        html: str,
+        html: str = "",
+        spec: dict[str, Any] | None = None,
         summary: str = "",
         height: int | None = None,
     ) -> dict[str, Any]:
@@ -2184,23 +2185,41 @@ class KernelTurnsMixin:
         if not clean_title:
             return {"ok": False, "error": "widget title is required"}
         clean_html = str(html or "").strip()
-        if not clean_html:
-            return {"ok": False, "error": "widget html is required"}
-        if len(clean_html.encode("utf-8")) > 256 * 1024:
-            return {"ok": False, "error": "widget html exceeds 256 KiB limit"}
+        has_spec = (
+            isinstance(spec, dict) and isinstance(spec.get("body"), list) and len(spec["body"]) > 0
+        )
+        if not has_spec and not clean_html:
+            return {
+                "ok": False,
+                "error": "either widget spec (with non-empty body) or html is required",
+            }
+
+        if has_spec:
+            try:
+                spec_bytes = json.dumps(spec, ensure_ascii=False).encode("utf-8")
+            except (TypeError, ValueError) as exc:
+                return {"ok": False, "error": f"widget spec is not JSON-serializable: {exc}"}
+            if len(spec_bytes) > 128 * 1024:
+                return {"ok": False, "error": "widget spec exceeds 128 KiB limit"}
+            mode = "native"
+        else:
+            if len(clean_html.encode("utf-8")) > 256 * 1024:
+                return {"ok": False, "error": "widget html exceeds 256 KiB limit"}
+            mode = "html"
 
         clean_summary = str(summary or "").strip()[:400]
         norm_height: int | None = None
         if height is not None and not isinstance(height, bool):
             try:
-                norm_height = max(120, min(900, int(height)))
+                norm_height = max(80, min(900, int(height)))
             except (TypeError, ValueError):
                 norm_height = None
 
         import re
 
         has_external = bool(
-            re.search(
+            clean_html
+            and re.search(
                 r"<(?:script|link|img)\b[^>]*\b(?:src|href)\s*=\s*['\"]https?://",
                 clean_html,
                 re.IGNORECASE,
@@ -2211,10 +2230,13 @@ class KernelTurnsMixin:
         widget_payload: dict[str, Any] = {
             "widget_id": widget_id,
             "title": clean_title,
+            "mode": mode,
             "html": clean_html,
             "summary": clean_summary,
             "height": norm_height,
         }
+        if has_spec:
+            widget_payload["spec"] = spec
         self._emit(
             st.thread_id,
             "item.completed",
@@ -2229,6 +2251,7 @@ class KernelTurnsMixin:
         res: dict[str, Any] = {
             "ok": True,
             "rendered": True,
+            "mode": mode,
             "widget_id": widget_id,
             "item_id": item_id,
             "title": clean_title,
