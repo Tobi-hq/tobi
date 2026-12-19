@@ -27,6 +27,7 @@ import { PluginDetail } from './PluginDetailPanel';
 import { InstallPermissionModal, MarketplaceSourcesModal } from './PluginModals';
 import { AddPluginPopoverMenu, InstallCompletedModal } from './PluginsViewModals';
 import { pluginDisplayId, type View } from './pluginsHelpers';
+import { dispatchPluginReloaded } from './sandboxedWebviewHelpers';
 import { usePluginsState, type PluginsInitialFocus } from './usePluginsState';
 
 // ---------------------------------------------------------------------------
@@ -344,6 +345,7 @@ export const PluginsView = memo(function PluginsView({
           await state.refreshInstalled();
           if (state.view === 'marketplace') await state.refreshMarketplace();
           onPluginsChanged?.();
+          if (result.plugin_id) dispatchPluginReloaded(result.plugin_id);
         }}
       />
 

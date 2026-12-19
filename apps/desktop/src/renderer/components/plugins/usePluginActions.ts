@@ -13,6 +13,7 @@ import type {
 import { useI18n } from '../../i18n';
 import { useFeedback } from '../ui';
 import { pluginDisplayId, type PendingInstallTarget, type View } from './pluginsHelpers';
+import { dispatchPluginReloaded } from './sandboxedWebviewHelpers';
 import { useMcpActions } from './useMcpActions';
 
 // ---------------------------------------------------------------------------
@@ -391,6 +392,7 @@ export function usePluginActions({
         );
         await refreshInstalled();
         onPluginsChanged?.();
+        if (res.enabled) dispatchPluginReloaded(id);
       } catch (e) {
         setBannerNotice(e instanceof Error ? e.message : String(e));
       }

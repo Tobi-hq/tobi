@@ -27,6 +27,7 @@ import {
 import { Button, ConfirmDialog, Icon, cx } from '../ui';
 import {
   MAX_COMPOSER_INSERT_LENGTH,
+  PLUGIN_RELOADED_EVENT,
   WEBVIEW_COMPOSER_INSERT_EVENT,
   WEBVIEW_NAVIGATE_THREAD_EVENT,
   WEBVIEW_THEME_OVERRIDDEN_EVENT,
@@ -271,6 +272,17 @@ export function SandboxedWebview({
       clearRpcTimers();
     };
   }, [clearRefreshTimer, clearRpcTimers, mintToken]);
+
+  useEffect(() => {
+    const onPluginReloaded = (event: Event) => {
+      const detail = (event as CustomEvent<{ pluginId?: string }>).detail;
+      if (detail?.pluginId === pluginId) {
+        void mintToken({ silent: false });
+      }
+    };
+    window.addEventListener(PLUGIN_RELOADED_EVENT, onPluginReloaded);
+    return () => window.removeEventListener(PLUGIN_RELOADED_EVENT, onPluginReloaded);
+  }, [mintToken, pluginId]);
 
   const pushTheme = useCallback(() => {
     const { theme, tokens } = collectThemeTokens();

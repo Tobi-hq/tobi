@@ -275,6 +275,67 @@ describe('P2-5: SandboxedWebview & DeclarativeUiRenderer async robustness', () =
     expect(call.mock.calls.filter(([m]) => m === 'plugin.ui.token').length).toBe(tokenCallsAfter);
   });
 
+  it('reloads only the matching SandboxedWebview on tobi:plugin_reloaded', async () => {
+    let seq = 0;
+    const call = vi.fn((method: string, params?: Record<string, unknown>) => {
+      if (method === 'plugin.ui.token') {
+        seq += 1;
+        const pid = String(params?.plugin_id ?? 'acme/demo');
+        return Promise.resolve({
+          token: `pui_${seq}`,
+          url: `http://127.0.0.1:43210/plugin-ui/pui_${seq}/${pid}/panel/index.html`,
+          expires_at: Date.now() + 300_000,
+          permissions: {},
+        });
+      }
+      return Promise.resolve({});
+    });
+    const client = {
+      call,
+      onNotification: vi.fn(() => () => {}),
+      onStatus: vi.fn(() => () => {}),
+    } as unknown as TobiRpcClient;
+
+    const { container } = renderWithProviders(
+      <>
+        <SandboxedWebview
+          client={client}
+          pluginId="acme/target"
+          viewId="panel"
+          slot="workbench.side_panel"
+        />
+        <SandboxedWebview
+          client={client}
+          pluginId="acme/other"
+          viewId="panel"
+          slot="workbench.side_panel"
+        />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('iframe')).toHaveLength(2);
+    });
+    const [targetIframe, otherIframe] = Array.from(container.querySelectorAll('iframe'));
+    const targetInitialSrc = targetIframe.getAttribute('src');
+    const otherInitialSrc = otherIframe.getAttribute('src');
+
+    // Dispatch reload specifically for acme/target
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('tobi:plugin_reloaded', { detail: { pluginId: 'acme/target' } }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(targetIframe.getAttribute('src')).not.toBe(targetInitialSrc);
+    });
+    // Unrelated plugin webview must stay untouched
+    expect(otherIframe.getAttribute('src')).toBe(otherInitialSrc);
+  });
+
   it('discards stale DeclarativeUiRenderer loadTree responses on thread switch', async () => {
     const first = deferred<{ tree: { root: { type: 'text'; text: string } } }>();
     const second = deferred<{ tree: { root: { type: 'text'; text: string } } }>();

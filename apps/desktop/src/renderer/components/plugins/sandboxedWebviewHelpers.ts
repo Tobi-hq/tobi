@@ -263,7 +263,19 @@ export function resolveScopedPluginUrl(
 export const WEBVIEW_NAVIGATE_THREAD_EVENT = 'tobi:webview-navigate-thread';
 export const WEBVIEW_COMPOSER_INSERT_EVENT = 'tobi:webview-composer-insert';
 export const WEBVIEW_THEME_OVERRIDDEN_EVENT = 'tobi:webview-theme-overridden';
+export const PLUGIN_RELOADED_EVENT = 'tobi:plugin_reloaded';
 export const MAX_COMPOSER_INSERT_LENGTH = 32_000;
+
+/** Notify mounted `SandboxedWebview` instances for a specific plugin to perform a non-silent reload. */
+export function dispatchPluginReloaded(pluginId: string): void {
+  const clean = pluginId.trim();
+  if (!clean || typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<{ pluginId: string }>(PLUGIN_RELOADED_EVENT, {
+      detail: { pluginId: clean },
+    }),
+  );
+}
 
 export interface WebviewNavigateThreadDetail {
   pluginId: string;
