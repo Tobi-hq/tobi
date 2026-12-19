@@ -44,6 +44,8 @@ import type {
   ThreadAttachResult,
   ThreadCreateParams,
   ThreadCreateResult,
+  ThreadGetParams,
+  ThreadGetResult,
   ThreadListParams,
   ThreadListResult,
   TurnAttachment,
@@ -76,6 +78,7 @@ import type {
 export interface ThreadRpcMethodMap {
   'thread.create': { params: ThreadCreateParams; result: ThreadCreateResult };
   'thread.list': { params: ThreadListParams; result: ThreadListResult };
+  'thread.get': { params: ThreadGetParams; result: ThreadGetResult };
   'thread.attach': { params: ThreadAttachParams; result: ThreadAttachResult };
   'thread.detach': { params: { thread_id: string }; result: { ok: boolean } };
   'thread.fork': {

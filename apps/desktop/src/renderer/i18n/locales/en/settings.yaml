@@ -142,6 +142,9 @@ kb.resetOne: Reset to default
 kb.resetAll: Reset all
 kb.requireModifier: Include Ctrl, Alt, Meta, or use F1–F12.
 kb.conflict: Conflicts with "{action}". Choose another shortcut.
+kb.coreProtected: Reserved by a core shortcut. Choose another combination.
+kb.pluginSectionTitle: Plugin shortcuts
+kb.disableOne: Disable shortcut
 kb.hint: Click any shortcut to record a new key combination. Press Backspace while recording to clear.
 kb.action.sidebarToggle: Toggle left sidebar
 kb.action.drawerToggle: Toggle right workbench

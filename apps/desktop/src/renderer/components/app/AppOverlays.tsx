@@ -148,9 +148,10 @@ export const AppOverlays = memo(function AppOverlays({
     [notify, toast],
   );
 
-  const hasSidePanelSlots = slotEntries.some(
-    (e) => normalizeSlotPath(e.canonical_slot ?? e.slot ?? '') === 'workbench.side_panel',
-  );
+  const hasSidePanelSlots = slotEntries.some((e) => {
+    const canon = normalizeSlotPath(e.canonical_slot ?? e.slot ?? '');
+    return canon === 'workbench.side_panel' || canon === 'workbench.right_rail';
+  });
   const hasOverlaySlots = slotEntries.some(
     (e) => normalizeSlotPath(e.canonical_slot ?? e.slot ?? '') === 'workbench.overlay',
   );
@@ -165,7 +166,7 @@ export const AppOverlays = memo(function AppOverlays({
             entries={slotEntries}
             threadId={thread?.thread_id}
             activity={activity}
-            onNotify={(msg) => handlePluginNotify(msg, 'info')}
+            onNotify={(msg, lvl) => handlePluginNotify(msg, lvl)}
           />
         </Suspense>
       )}

@@ -32,7 +32,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
     () =>
       entries
         .filter((e) => {
-          const canon = normalizeSlotPath(e.canonical_slot ?? e.slot);
+          const canon = normalizeSlotPath(e.canonical_slot ?? e.slot ?? '');
           return canon === 'workbench.side_panel' || canon === 'workbench.right_rail';
         })
         .sort((a, b) => (a.order ?? 100) - (b.order ?? 100)),
@@ -123,12 +123,8 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                 </div>
               </div>
 
-              <ScrollArea
-                axis="y"
-                className="flex min-h-0 flex-1 flex-col"
-                viewportClassName="min-h-0 flex-1 bg-surface-container-lowest p-3"
-              >
-                {entryLayer(activeEntry) === 'webview' ? (
+              {entryLayer(activeEntry) === 'webview' ? (
+                <div className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest p-2">
                   <SandboxedWebview
                     key={`${activeEntry.plugin_id}:${activeEntry.view_id}`}
                     client={client}
@@ -139,10 +135,16 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                     title={activeEntry.title}
                     activity={activity}
                     onNotify={onNotify}
-                    className="h-full"
-                    minHeight={300}
+                    className="min-h-0 flex-1"
+                    minHeight={240}
                   />
-                ) : (
+                </div>
+              ) : (
+                <ScrollArea
+                  axis="y"
+                  className="flex min-h-0 flex-1 flex-col"
+                  viewportClassName="min-h-0 flex-1 bg-surface-container-lowest p-3"
+                >
                   <DeclarativeUiRenderer
                     key={`${activeEntry.plugin_id}:${activeEntry.view_id}`}
                     client={client}
@@ -151,8 +153,8 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                     threadId={threadId}
                     onNotify={onNotify}
                   />
-                )}
-              </ScrollArea>
+                </ScrollArea>
+              )}
             </>
           )}
         </aside>

@@ -142,6 +142,9 @@ kb.resetOne: 恢复默认
 kb.resetAll: 全部恢复默认
 kb.requireModifier: 请使用 Ctrl / Alt / Meta 组合键或 F1–F12。
 kb.conflict: 与「{action}」快捷键冲突，请换一个组合键。
+kb.coreProtected: 该组合键已被核心快捷键占用，请换一个组合键。
+kb.pluginSectionTitle: 插件快捷键
+kb.disableOne: 禁用快捷键
 kb.hint: 点击任意快捷键即可按键录制；录制时按 Backspace 可清除绑定，按 Esc 取消。
 kb.action.sidebarToggle: 切换左侧栏
 kb.action.drawerToggle: 切换右侧工作台

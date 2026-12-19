@@ -471,11 +471,12 @@ Tobi 的前端可扩展性支持严格通过 `tobi-app-server` 路由的**两个
      `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-ancestors 'self' http://127.0.0.1:* https://*`
      （通过 `connect-src 'none'` 防止未经中介的数据外泄——网络访问均在受 `[permissions].network_hosts` 约束的 Python 后端中进行）。
 4. **Tobi UI Bridge v1（`window.postMessage`）**：
-   宿主客户端与 `iframe` 之间桥接六种类型化消息信封：
+   宿主客户端与 `iframe` 之间桥接类型化消息信封：
    - `tobi:theme`（Host -> `iframe`）：Tobi Design Tokens 的实时 CSS 自定义属性值（`--surface-*`、`--on-surface*`、`--primary`、`--hairline`、字体族）。
    - `tobi:context`（Host -> `iframe`）：只读 `{ thread_id, slot, view_id, locale, plugin_id }`。
    - `tobi:activity`（Host -> `iframe`）：脱敏后的 `ActivityEvent` 脉冲（`{ agent_state, tool_kind?, kv_hit_rate?, ttl_expired }`，其中 `agent_state` 为 `"idle" | "thinking" | "running_tool" | "awaiting_approval" | "folding" | "completed" | "error"`，`tool_kind` 为 `"read" | "edit" | "shell" | "search" | "other" | null`），使桌宠与伴侣组件能够做出响应，而不会接收原始提示词、文件内容或密钥。
-   - `tobi:rpc`（`iframe` -> Host -> `tobi-app-server`）：严格限制在插件自身 `ext.<publisher>.<name>.*` 命名空间以及 `[permissions]` 中显式授予的核心只读方法（例如当 `rpc_read_thread = true` 时的 `fs.list`、`fs.read`、`git.status`）内的代理 JSON-RPC。
+   - `tobi:rpc`（`iframe` -> Host -> `tobi-app-server`）：严格限制在插件自身 `ext.<publisher>.<name>.*` 命名空间，以及 `[permissions]` 中声明且经用户授权的核心只读方法：`fs.list`、`fs.read`、`git.status`、`git.diff`（需 `fs_read = true`），以及 `thread.list`、`thread.get`、`context.inspect`、`sandbox.session.status`（需 `rpc_read_thread = true`）。其中 `thread.list` / `thread.get` 仅返回只读元数据摘要（`thread_id`、`title`、`updated_at`、`workspace`、`workspace_root`、`project_id`、`sandbox_backend`、`active_turn_id`），绝不暴露密钥或写权限；未授权时严格返回 `-32012`。
+   - `tobi:shortcut:register` / `tobi:shortcut:unregister`（`iframe` -> Host）与 `tobi:shortcut:result` / `tobi:shortcut:triggered`（Host -> `iframe`）：受控插件快捷键（`{ id, accelerator, label, scope? }`）。核心快捷键优先级永远最高，冲突时返回 `{ type: "tobi:shortcut:result", id, ok: false, reason: "conflict" }` 拒绝抢占；未冲突的快捷键会登记进「设置 -> 快捷键」供用户改键或禁用，触发时向对应 `iframe` 回传 `{ type: "tobi:shortcut:triggered", id }`。
    - `tobi:notify`（`iframe` -> Host）：非侵入式 Toast/横幅通知请求。
    - `tobi:open_external`（`iframe` -> Host）：由宿主中介的外部 URL 确认提示（仅限 `https://`）。
 

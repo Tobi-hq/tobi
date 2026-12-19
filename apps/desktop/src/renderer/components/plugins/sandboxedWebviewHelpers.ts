@@ -15,6 +15,8 @@ const CORE_RPC_REQUIRED_PERMISSION: Readonly<Record<string, 'fs_read' | 'rpc_rea
   'git.diff': 'fs_read',
   'context.inspect': 'rpc_read_thread',
   'sandbox.session.status': 'rpc_read_thread',
+  'thread.list': 'rpc_read_thread',
+  'thread.get': 'rpc_read_thread',
 };
 
 const THEME_TOKEN_NAMES = [
@@ -77,6 +79,10 @@ export function isAllowedWebviewRpcMethod(
 /**
  * Bind host-owned thread context onto core workspace/thread RPC calls from a WebView,
  * stripping untrusted `workspace_root` / `thread_id` supplied by the iframe.
+ *
+ * Read-only thread metadata methods (`thread.list` / `thread.get`) follow narrower
+ * parameter allowlists so plugins can enumerate or inspect thread summaries without
+ * exposing secrets or write permissions.
  */
 export function bindWebviewRpcParams(
   method: string,
@@ -85,6 +91,36 @@ export function bindWebviewRpcParams(
 ): { ok: true; params: Record<string, unknown> } | { ok: false; message: string } {
   if (!Object.prototype.hasOwnProperty.call(CORE_RPC_REQUIRED_PERMISSION, method)) {
     return { ok: true, params };
+  }
+  if (method === 'thread.list') {
+    const clean: Record<string, unknown> = {};
+    if (typeof params.limit === 'number' && Number.isFinite(params.limit)) {
+      clean.limit = Math.max(1, Math.min(200, Math.floor(params.limit)));
+    }
+    if (typeof params.cursor === 'number' && Number.isFinite(params.cursor)) {
+      clean.cursor = Math.max(0, Math.floor(params.cursor));
+    } else if (typeof params.cursor === 'string' && params.cursor.trim()) {
+      clean.cursor = params.cursor.trim();
+    }
+    if (typeof params.workspace_root === 'string' && params.workspace_root.trim()) {
+      clean.workspace_root = params.workspace_root.trim();
+    }
+    return { ok: true, params: clean };
+  }
+  if (method === 'thread.get') {
+    const requestedTid =
+      typeof params.thread_id === 'string' && params.thread_id.trim()
+        ? params.thread_id.trim()
+        : threadId && threadId.trim()
+          ? threadId.trim()
+          : '';
+    if (!requestedTid) {
+      return {
+        ok: false,
+        message: 'Method thread.get requires a thread_id or an active host thread.',
+      };
+    }
+    return { ok: true, params: { thread_id: requestedTid } };
   }
   if (!threadId || !threadId.trim()) {
     return {
@@ -97,6 +133,57 @@ export function bindWebviewRpcParams(
     ok: true,
     params: { ...rest, thread_id: threadId },
   };
+}
+
+/** Pick strictly read-only metadata summary fields for a thread record. */
+function sanitizeThreadSummary(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const workspace =
+    typeof rec.workspace === 'string'
+      ? rec.workspace
+      : typeof rec.workspace_root === 'string'
+        ? rec.workspace_root
+        : null;
+  return {
+    thread_id: typeof rec.thread_id === 'string' ? rec.thread_id : '',
+    title: typeof rec.title === 'string' ? rec.title : null,
+    updated_at:
+      typeof rec.updated_at === 'number' || typeof rec.updated_at === 'string'
+        ? rec.updated_at
+        : null,
+    workspace,
+    workspace_root: workspace,
+    project_id: typeof rec.project_id === 'string' ? rec.project_id : null,
+    sandbox_backend:
+      typeof rec.sandbox_backend === 'string' && rec.sandbox_backend.trim()
+        ? rec.sandbox_backend
+        : 'local-os',
+    active_turn_id: typeof rec.active_turn_id === 'string' ? rec.active_turn_id : null,
+  };
+}
+
+/**
+ * Redact core RPC responses before forwarding them to a plugin WebView so
+ * `thread.list` / `thread.get` never expose secrets, static prompts, or ledger contents.
+ */
+export function sanitizeWebviewRpcResult(method: string, result: unknown): unknown {
+  if (method === 'thread.list') {
+    const rec =
+      result && typeof result === 'object' && !Array.isArray(result)
+        ? (result as Record<string, unknown>)
+        : {};
+    const rawThreads = Array.isArray(rec.threads) ? rec.threads : [];
+    return {
+      threads: rawThreads
+        .map((item) => sanitizeThreadSummary(item))
+        .filter((item): item is Record<string, unknown> => item !== null && Boolean(item.thread_id)),
+    };
+  }
+  if (method === 'thread.get') {
+    return sanitizeThreadSummary(result);
+  }
+  return result;
 }
 
 /** Read computed CSS design tokens from the host document for iframe theming. */

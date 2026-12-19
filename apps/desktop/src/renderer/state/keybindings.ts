@@ -38,6 +38,48 @@ export const DEFAULT_KEYBINDINGS: readonly KeybindingDef[] = [
 
 export const KEYBINDINGS_STORAGE_KEY = 'tobi.desktop.keybindings.v1';
 export const KEYBINDINGS_CHANGED_EVENT = 'tobi:keybindings-changed';
+export const PLUGIN_KEYBINDINGS_STORAGE_KEY = 'tobi.desktop.plugin_keybindings.v1';
+export const PLUGIN_KEYBINDINGS_CHANGED_EVENT = 'tobi:plugin-keybindings-changed';
+
+/** Non-rebindable built-in desktop shortcuts that plugins may never preempt. */
+export const FIXED_CORE_CHORDS: readonly string[] = [
+  'Ctrl+Shift+P',
+  'Ctrl+Shift+B',
+  'Ctrl+Shift+/',
+  'Ctrl+Shift+?',
+  'Ctrl+[',
+  'Ctrl+]',
+  'Alt+ArrowDown',
+  'Alt+ArrowUp',
+  'Ctrl+T',
+  'Alt+Shift+P',
+  'Ctrl+Alt+A',
+  'Ctrl+D',
+  'Ctrl+Shift+D',
+];
+
+export type PluginShortcutScope = 'global' | 'thread' | 'webview';
+
+export interface PluginKeybindingEntry {
+  /** Globally unique identifier: `${pluginId}:${shortcutId}`. */
+  fullId: string;
+  pluginId: string;
+  shortcutId: string;
+  viewId: string;
+  label: string;
+  defaultChord: string;
+  scope: PluginShortcutScope;
+  onTrigger: () => void;
+}
+
+export type PluginKeybindingOverrides = Record<string, string>;
+
+export type RegisterPluginKeybindingResult =
+  | { ok: true; fullId: string; chord: string }
+  | { ok: false; reason: 'conflict' | 'invalid' };
+
+const pluginRegistry = new Map<string, PluginKeybindingEntry>();
+let pluginOverridesCache: PluginKeybindingOverrides | null = null;
 
 const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'OS', 'AltGraph']);
 const FUNCTION_KEY_RE = /^F([1-9]|1[0-2])$/i;
@@ -181,4 +223,260 @@ export function matchesChord(e: KeyboardEvent, chord: string | undefined): boole
   if (pressed === targetKey) return true;
   if (targetKey === '=' && (e.key === '+' || e.key === '=')) return true;
   return false;
+}
+
+// ---------------------------------------------------------------------------
+// Controlled Plugin Keybindings Registry
+// ---------------------------------------------------------------------------
+
+function emitPluginKeybindingsChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(PLUGIN_KEYBINDINGS_CHANGED_EVENT));
+  }
+}
+
+/**
+ * Normalize an accelerator string (e.g. `CommandOrControl+Shift+L`, `Ctrl+Alt+K`, `F9`)
+ * into Tobi's canonical chord format (`Ctrl+Alt+Meta+Shift+<Key>`), or `null` if invalid.
+ */
+export function normalizeAccelerator(raw: string | undefined | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const parts = parseChordParts(raw);
+  if (parts.length === 0) return null;
+
+  let ctrl = false;
+  let alt = false;
+  let meta = false;
+  let shift = false;
+  let mainKey = '';
+
+  for (const part of parts) {
+    const low = part.toLowerCase();
+    if (low === 'ctrl' || low === 'control' || low === 'cmdorctrl' || low === 'commandorcontrol') {
+      ctrl = true;
+    } else if (low === 'alt' || low === 'option') {
+      alt = true;
+    } else if (low === 'meta' || low === 'cmd' || low === 'command' || low === 'super' || low === 'win') {
+      meta = true;
+    } else if (low === 'shift') {
+      shift = true;
+    } else {
+      if (mainKey) return null; // multiple non-modifier keys
+      mainKey = normalizeMainKey(part);
+    }
+  }
+
+  if (!mainKey) return null;
+  const hasPrimaryModifier = ctrl || alt || meta;
+  if (!hasPrimaryModifier && !FUNCTION_KEY_RE.test(mainKey)) {
+    return null;
+  }
+
+  const out: string[] = [];
+  if (ctrl) out.push('Ctrl');
+  if (alt) out.push('Alt');
+  if (meta) out.push('Meta');
+  if (shift) out.push('Shift');
+  out.push(mainKey);
+  return out.join('+');
+}
+
+/** Return true if `chord` collides with any active or fixed core desktop shortcut. */
+export function isCoreChordConflict(chord: string, coreMap?: KeybindingMap): boolean {
+  const normalized = normalizeAccelerator(chord);
+  if (!normalized) return false;
+  const target = normalized.toLowerCase();
+  const activeCore = coreMap ?? loadKeybindings();
+  for (const bound of Object.values(activeCore)) {
+    const normBound = normalizeAccelerator(bound);
+    if (normBound && normBound.toLowerCase() === target) {
+      return true;
+    }
+  }
+  for (const fixed of FIXED_CORE_CHORDS) {
+    const normFixed = normalizeAccelerator(fixed);
+    if (normFixed && normFixed.toLowerCase() === target) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Load persisted user overrides for plugin keybindings from `localStorage`. */
+export function loadPluginKeybindingOverrides(): PluginKeybindingOverrides {
+  try {
+    const raw = window.localStorage.getItem(PLUGIN_KEYBINDINGS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const out: PluginKeybindingOverrides = {};
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (typeof v === 'string') out[k] = v.trim();
+        }
+        pluginOverridesCache = out;
+        return { ...out };
+      }
+    }
+  } catch {
+    /* ignore storage errors and fall back to in-memory cache */
+  }
+  return pluginOverridesCache ? { ...pluginOverridesCache } : {};
+}
+
+/** Persist user overrides for plugin keybindings and notify live listeners. */
+export function persistPluginKeybindingOverrides(overrides: PluginKeybindingOverrides): void {
+  pluginOverridesCache = { ...overrides };
+  try {
+    window.localStorage.setItem(PLUGIN_KEYBINDINGS_STORAGE_KEY, JSON.stringify(overrides));
+  } catch {
+    /* ignore storage errors */
+  }
+  emitPluginKeybindingsChanged();
+}
+
+/** Set or disable (`''`) a user override for a plugin shortcut. */
+export function setPluginKeybindingOverride(fullId: string, chord: string): void {
+  const overrides = loadPluginKeybindingOverrides();
+  overrides[fullId] = chord.trim();
+  persistPluginKeybindingOverrides(overrides);
+}
+
+/** Reset a single plugin shortcut back to its plugin-declared default chord. */
+export function resetPluginKeybindingOverride(fullId: string): void {
+  const overrides = loadPluginKeybindingOverrides();
+  if (Object.prototype.hasOwnProperty.call(overrides, fullId)) {
+    delete overrides[fullId];
+    persistPluginKeybindingOverrides(overrides);
+  }
+}
+
+/** Reset all user overrides for plugin shortcuts. */
+export function resetAllPluginKeybindingOverrides(): void {
+  persistPluginKeybindingOverrides({});
+}
+
+/** Resolve the effective active chord for a plugin shortcut (empty string if disabled or blocked by core). */
+export function getEffectivePluginChord(
+  entry: PluginKeybindingEntry,
+  overrides?: PluginKeybindingOverrides,
+  coreMap?: KeybindingMap,
+): string {
+  const map = overrides ?? loadPluginKeybindingOverrides();
+  const hasOverride = Object.prototype.hasOwnProperty.call(map, entry.fullId);
+  const raw = hasOverride ? map[entry.fullId] : entry.defaultChord;
+  if (!raw || !raw.trim()) return '';
+  const normalized = normalizeAccelerator(raw);
+  if (!normalized) return '';
+  if (isCoreChordConflict(normalized, coreMap)) return '';
+  return normalized;
+}
+
+/** Register a controlled plugin shortcut; rejects core or cross-plugin conflicts. */
+export function registerPluginKeybinding(params: {
+  pluginId: string;
+  viewId: string;
+  id: string;
+  accelerator: string;
+  label?: string;
+  scope?: string;
+  onTrigger: () => void;
+}): RegisterPluginKeybindingResult {
+  const shortcutId = typeof params.id === 'string' ? params.id.trim() : '';
+  if (!shortcutId || shortcutId.length > 128) {
+    return { ok: false, reason: 'invalid' };
+  }
+  const normalized = normalizeAccelerator(params.accelerator);
+  if (!normalized) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  const coreMap = loadKeybindings();
+  if (isCoreChordConflict(normalized, coreMap)) {
+    return { ok: false, reason: 'conflict' };
+  }
+
+  const fullId = `${params.pluginId}:${shortcutId}`;
+  const overrides = loadPluginKeybindingOverrides();
+
+  for (const existing of pluginRegistry.values()) {
+    if (existing.fullId === fullId) continue;
+    const existingChord = getEffectivePluginChord(existing, overrides, coreMap);
+    if (existingChord && existingChord.toLowerCase() === normalized.toLowerCase()) {
+      return { ok: false, reason: 'conflict' };
+    }
+  }
+
+  const scope: PluginShortcutScope =
+    params.scope === 'thread' || params.scope === 'webview' ? params.scope : 'global';
+
+  const entry: PluginKeybindingEntry = {
+    fullId,
+    pluginId: params.pluginId,
+    shortcutId,
+    viewId: params.viewId,
+    label: (params.label ?? '').trim() || shortcutId,
+    defaultChord: normalized,
+    scope,
+    onTrigger: params.onTrigger,
+  };
+
+  pluginRegistry.set(fullId, entry);
+  emitPluginKeybindingsChanged();
+
+  return {
+    ok: true,
+    fullId,
+    chord: getEffectivePluginChord(entry, overrides, coreMap),
+  };
+}
+
+/** Unregister a single plugin shortcut by `(pluginId, shortcutId)`. */
+export function unregisterPluginKeybinding(pluginId: string, shortcutId: string): boolean {
+  const fullId = `${pluginId}:${shortcutId.trim()}`;
+  const deleted = pluginRegistry.delete(fullId);
+  if (deleted) emitPluginKeybindingsChanged();
+  return deleted;
+}
+
+/** Unregister all shortcuts owned by a plugin view (e.g. on WebView unmount/reload). */
+export function unregisterPluginKeybindingsForView(pluginId: string, viewId: string): void {
+  let changed = false;
+  for (const [key, entry] of pluginRegistry.entries()) {
+    if (entry.pluginId === pluginId && entry.viewId === viewId) {
+      pluginRegistry.delete(key);
+      changed = true;
+    }
+  }
+  if (changed) emitPluginKeybindingsChanged();
+}
+
+/** Return a stable sorted snapshot of all live plugin keybindings. */
+export function getPluginKeybindings(): PluginKeybindingEntry[] {
+  return Array.from(pluginRegistry.values()).sort((a, b) => a.fullId.localeCompare(b.fullId));
+}
+
+/** Match a DOM `KeyboardEvent` against live plugin keybindings (strictly lower priority than core). */
+export function matchPluginKeybinding(
+  e: KeyboardEvent,
+  coreMap: KeybindingMap,
+  ctx: { hasThread: boolean; paletteOpen: boolean },
+): PluginKeybindingEntry | null {
+  if (pluginRegistry.size === 0) return null;
+  const overrides = loadPluginKeybindingOverrides();
+  for (const entry of pluginRegistry.values()) {
+    if (entry.scope === 'thread' && (!ctx.hasThread || ctx.paletteOpen)) {
+      continue;
+    }
+    const chord = getEffectivePluginChord(entry, overrides, coreMap);
+    if (!chord) continue;
+    if (matchesChord(e, chord)) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/** Clear all live plugin keybindings (intended for unit tests). */
+export function clearPluginKeybindingRegistry(): void {
+  pluginRegistry.clear();
 }

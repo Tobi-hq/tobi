@@ -8,17 +8,27 @@ import { useI18n } from '../../i18n';
 import { APP_VERSION } from '../../appVersion';
 import {
   DEFAULT_KEYBINDINGS,
+  PLUGIN_KEYBINDINGS_CHANGED_EVENT,
   buildDefaultKeybindingMap,
   eventToChord,
   extractKeybindingOverrides,
+  getEffectivePluginChord,
+  getPluginKeybindings,
+  isCoreChordConflict,
   loadKeybindings,
+  loadPluginKeybindingOverrides,
   mergeKeybindings,
   parseChordParts,
   persistKeybindings,
+  resetAllPluginKeybindingOverrides,
+  resetPluginKeybindingOverride,
+  setPluginKeybindingOverride,
   type CommandId,
   type KeybindingMap,
+  type PluginKeybindingEntry,
+  type PluginKeybindingOverrides,
 } from '../../state/keybindings';
-import { Button, Icon, IconButton, ScrollArea, SearchField, cx } from '../ui';
+import { Button, Icon, IconButton, ScrollArea, SearchField, Tag, cx } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -30,13 +40,30 @@ const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'OS', 'AltGrap
 // Primary Exports
 // ---------------------------------------------------------------------------
 
+type RecordingTarget = { kind: 'core'; id: CommandId } | { kind: 'plugin'; fullId: string };
+
 /** Interactive shortcut customization table persisted to user config. */
 export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
   const { t } = useI18n();
   const [filter, setFilter] = useState('');
   const [bindings, setBindings] = useState<KeybindingMap>(() => loadKeybindings());
-  const [recordingId, setRecordingId] = useState<CommandId | null>(null);
+  const [pluginEntries, setPluginEntries] = useState<PluginKeybindingEntry[]>(() =>
+    getPluginKeybindings(),
+  );
+  const [pluginOverrides, setPluginOverrides] = useState<PluginKeybindingOverrides>(() =>
+    loadPluginKeybindingOverrides(),
+  );
+  const [recording, setRecording] = useState<RecordingTarget | null>(null);
   const [kbError, setKbError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncPlugins = () => {
+      setPluginEntries(getPluginKeybindings());
+      setPluginOverrides(loadPluginKeybindingOverrides());
+    };
+    window.addEventListener(PLUGIN_KEYBINDINGS_CHANGED_EVENT, syncPlugins);
+    return () => window.removeEventListener(PLUGIN_KEYBINDINGS_CHANGED_EVENT, syncPlugins);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -73,7 +100,7 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
   );
 
   useEffect(() => {
-    if (!recordingId) {
+    if (!recording) {
       delete document.body.dataset.recordingKeybinding;
       return;
     }
@@ -84,7 +111,7 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
       e.stopPropagation();
 
       if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        setRecordingId(null);
+        setRecording(null);
         setKbError(null);
         return;
       }
@@ -96,8 +123,12 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
         !e.metaKey &&
         !e.shiftKey
       ) {
-        commitMap({ ...bindings, [recordingId]: '' });
-        setRecordingId(null);
+        if (recording.kind === 'core') {
+          commitMap({ ...bindings, [recording.id]: '' });
+        } else {
+          setPluginKeybindingOverride(recording.fullId, '');
+        }
+        setRecording(null);
         setKbError(null);
         return;
       }
@@ -110,23 +141,51 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
         return;
       }
 
-      const conflict = DEFAULT_KEYBINDINGS.find(
-        (d) =>
-          d.id !== recordingId &&
-          (bindings[d.id] ?? '').toLowerCase() === chord.toLowerCase(),
-      );
-      if (conflict) {
-        setKbError(t('kb.conflict', { action: t(conflict.labelKey) }));
+      if (recording.kind === 'core') {
+        const conflict = DEFAULT_KEYBINDINGS.find(
+          (d) =>
+            d.id !== recording.id &&
+            (bindings[d.id] ?? '').toLowerCase() === chord.toLowerCase(),
+        );
+        if (conflict) {
+          setKbError(t('kb.conflict', { action: t(conflict.labelKey) }));
+          return;
+        }
+        commitMap({ ...bindings, [recording.id]: chord });
+        setRecording(null);
+        setKbError(null);
         return;
       }
 
-      commitMap({ ...bindings, [recordingId]: chord });
-      setRecordingId(null);
+      // Recording a plugin shortcut: core keybindings ALWAYS have highest priority.
+      const coreConflict = DEFAULT_KEYBINDINGS.find(
+        (d) => (bindings[d.id] ?? '').toLowerCase() === chord.toLowerCase(),
+      );
+      if (coreConflict) {
+        setKbError(t('kb.conflict', { action: t(coreConflict.labelKey) }));
+        return;
+      }
+      if (isCoreChordConflict(chord, bindings)) {
+        setKbError(t('kb.coreProtected'));
+        return;
+      }
+      const pluginConflict = pluginEntries.find((entry) => {
+        if (entry.fullId === recording.fullId) return false;
+        const effective = getEffectivePluginChord(entry, pluginOverrides, bindings);
+        return effective.toLowerCase() === chord.toLowerCase();
+      });
+      if (pluginConflict) {
+        setKbError(t('kb.conflict', { action: pluginConflict.label }));
+        return;
+      }
+
+      setPluginKeybindingOverride(recording.fullId, chord);
+      setRecording(null);
       setKbError(null);
     };
 
     const onBlur = () => {
-      setRecordingId(null);
+      setRecording(null);
       setKbError(null);
     };
 
@@ -137,18 +196,31 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('blur', onBlur);
     };
-  }, [bindings, commitMap, recordingId, t]);
+  }, [bindings, commitMap, pluginEntries, pluginOverrides, recording, t]);
 
-  const hasCustomized = DEFAULT_KEYBINDINGS.some(
+  const hasCustomizedCore = DEFAULT_KEYBINDINGS.some(
     (d) => (bindings[d.id] ?? '') !== d.defaultChord,
   );
+  const hasCustomizedPlugins = Object.keys(pluginOverrides).length > 0;
+  const hasCustomized = hasCustomizedCore || hasCustomizedPlugins;
 
+  const q = filter.trim().toLowerCase();
   const visible = DEFAULT_KEYBINDINGS.filter((d) => {
-    const q = filter.trim().toLowerCase();
     if (!q) return true;
     const label = t(d.labelKey).toLowerCase();
     const chord = (bindings[d.id] ?? '').toLowerCase();
     return label.includes(q) || d.id.toLowerCase().includes(q) || chord.includes(q);
+  });
+
+  const visiblePlugins = pluginEntries.filter((entry) => {
+    if (!q) return true;
+    const effective = getEffectivePluginChord(entry, pluginOverrides, bindings).toLowerCase();
+    return (
+      entry.label.toLowerCase().includes(q) ||
+      entry.fullId.toLowerCase().includes(q) ||
+      entry.pluginId.toLowerCase().includes(q) ||
+      effective.includes(q)
+    );
   });
 
   return (
@@ -161,7 +233,8 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
             icon="restart_alt"
             onClick={() => {
               commitMap(buildDefaultKeybindingMap());
-              setRecordingId(null);
+              resetAllPluginKeybindingOverrides();
+              setRecording(null);
               setKbError(null);
             }}
           >
@@ -209,7 +282,7 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
             {visible.map((def) => {
               const chord = bindings[def.id] ?? '';
               const parts = parseChordParts(chord);
-              const isRecording = recordingId === def.id;
+              const isRecording = recording?.kind === 'core' && recording.id === def.id;
               const isCustom = chord !== def.defaultChord;
               return (
                 <tr key={def.id} className="hover:bg-surface-container/50">
@@ -226,7 +299,11 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
                         title={t('kb.clickToEdit')}
                         onClick={() => {
                           setKbError(null);
-                          setRecordingId((cur) => (cur === def.id ? null : def.id));
+                          setRecording((cur) =>
+                            cur?.kind === 'core' && cur.id === def.id
+                              ? null
+                              : { kind: 'core', id: def.id },
+                          );
                         }}
                         className={cx(
                           'inline-flex min-h-[28px] items-center gap-gutter-2xs rounded-md border px-2 py-0 transition-colors',
@@ -266,6 +343,104 @@ export function KeybindingsSection({ client }: { client: TobiRpcClient }) {
                             commitMap({ ...bindings, [def.id]: def.defaultChord });
                           }}
                           className="h-7 w-7"
+                        />
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {visiblePlugins.length > 0 && (
+              <tr className="bg-surface-container-low/70">
+                <td
+                  colSpan={3}
+                  className="px-gutter-sm py-gutter-2xs font-label text-label-sm text-on-surface-variant"
+                >
+                  {t('kb.pluginSectionTitle')}
+                </td>
+              </tr>
+            )}
+            {visiblePlugins.map((entry) => {
+              const chord = getEffectivePluginChord(entry, pluginOverrides, bindings);
+              const parts = parseChordParts(chord);
+              const isRecording =
+                recording?.kind === 'plugin' && recording.fullId === entry.fullId;
+              const isCustom = Object.prototype.hasOwnProperty.call(pluginOverrides, entry.fullId);
+              return (
+                <tr key={entry.fullId} className="hover:bg-surface-container/50">
+                  <td className="px-gutter-sm py-gutter-xs font-body text-body-sm text-on-surface">
+                    <div className="flex items-center gap-2">
+                      <span>{entry.label}</span>
+                      <Tag tone="neutral">{entry.pluginId}</Tag>
+                    </div>
+                  </td>
+                  <td className="px-gutter-sm py-gutter-xs font-code text-code-sm text-on-surface-variant">
+                    {entry.fullId}
+                  </td>
+                  <td className="px-gutter-sm py-gutter-xs">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        title={t('kb.clickToEdit')}
+                        onClick={() => {
+                          setKbError(null);
+                          setRecording((cur) =>
+                            cur?.kind === 'plugin' && cur.fullId === entry.fullId
+                              ? null
+                              : { kind: 'plugin', fullId: entry.fullId },
+                          );
+                        }}
+                        className={cx(
+                          'inline-flex min-h-[28px] items-center gap-gutter-2xs rounded-md border px-2 py-0 transition-colors',
+                          isRecording
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-transparent hover:border-hairline hover:bg-surface-container',
+                        )}
+                      >
+                        {isRecording ? (
+                          <span className="font-label text-label-sm">{t('kb.pressKeys')}</span>
+                        ) : parts.length === 0 ? (
+                          <span className="font-body text-body-sm text-on-surface-variant">
+                            {t('kb.unbound')}
+                          </span>
+                        ) : (
+                          parts.map((k, i) => (
+                            <span
+                              key={`${entry.fullId}-${i}`}
+                              className="inline-flex items-center gap-gutter-2xs"
+                            >
+                              {i > 0 && <span className="text-on-surface-variant">+</span>}
+                              <kbd className="rounded-sm border border-hairline bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
+                                {k}
+                              </kbd>
+                            </span>
+                          ))
+                        )}
+                      </button>
+
+                      {chord && !isRecording && (
+                        <IconButton
+                          icon="block"
+                          label={t('kb.disableOne')}
+                          size={15}
+                          onClick={() => {
+                            setKbError(null);
+                            setPluginKeybindingOverride(entry.fullId, '');
+                          }}
+                          className="h-8 w-8"
+                        />
+                      )}
+
+                      {isCustom && !isRecording && (
+                        <IconButton
+                          icon="restart_alt"
+                          label={t('kb.resetOne')}
+                          size={15}
+                          onClick={() => {
+                            setKbError(null);
+                            resetPluginKeybindingOverride(entry.fullId);
+                          }}
+                          className="h-8 w-8"
                         />
                       )}
                     </div>

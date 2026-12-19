@@ -560,19 +560,19 @@ class PluginMethodsMixin:
             raise invalid_params(f"invalid plugin_id: {plugin_id!r}")
 
         manifest = None
+        installed_rec = next(
+            (r for r in self.marketplace.list_installed() if r.get("plugin_id") == plugin_id),
+            None,
+        )
         spec = self.plugin_host._loaded_specs.get(plugin_id)
         if spec is not None:
             from ...plugins.manifest import load_manifest
 
             manifest = load_manifest(spec.plugin_dir)
         else:
-            rec = next(
-                (r for r in self.marketplace.list_installed() if r.get("plugin_id") == plugin_id),
-                None,
-            )
-            if rec is None:
+            if installed_rec is None:
                 raise plugin_not_found(plugin_id)
-            if not rec.get("enabled", True):
+            if not installed_rec.get("enabled", True):
                 raise plugin_permission_denied(f"Plugin {plugin_id!r} is disabled")
             manifest = self.marketplace.get_installed_manifest(plugin_id)
 
@@ -584,6 +584,30 @@ class PluginMethodsMixin:
         )
         if slot_spec is None:
             raise invalid_params(f"Unknown webview slot {view_id!r} for plugin {plugin_id!r}")
+
+        declared_perms = manifest.permissions.model_dump() if manifest else {}
+        accepted_perms = (
+            installed_rec.get("permissions")
+            if isinstance(installed_rec, dict)
+            and isinstance(installed_rec.get("permissions"), dict)
+            else None
+        )
+        if accepted_perms is not None:
+            effective_perms: dict[str, Any] = {}
+            for k, v in declared_perms.items():
+                if isinstance(v, bool):
+                    effective_perms[k] = bool(v and accepted_perms.get(k, False))
+                elif isinstance(v, list):
+                    accepted_list = accepted_perms.get(k)
+                    if isinstance(accepted_list, list):
+                        accepted_set = set(accepted_list)
+                        effective_perms[k] = [item for item in v if item in accepted_set]
+                    else:
+                        effective_perms[k] = []
+                else:
+                    effective_perms[k] = v
+        else:
+            effective_perms = declared_perms
 
         minted = self.plugin_ui_tokens.mint(plugin_id, view_id, thread_id=params.get("thread_id"))
         pub, short_name = plugin_id.split("/", 1)
@@ -597,7 +621,7 @@ class PluginMethodsMixin:
             "title": slot_spec.title or slot_spec.id,
             "default_pinned": bool(getattr(slot_spec, "default_pinned", False)),
             "settings_group": getattr(slot_spec, "settings_group", "plugins"),
-            "permissions": manifest.permissions.model_dump() if manifest else {},
+            "permissions": effective_perms,
         }
 
     # ------------------------------------------------------------------

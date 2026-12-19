@@ -6,7 +6,7 @@
  */
 import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import type { Thread } from '../../../rpc/protocol';
-import { matchesChord, type KeybindingMap } from '../../state/keybindings';
+import { matchesChord, matchPluginKeybinding, type KeybindingMap } from '../../state/keybindings';
 import type { PaletteScope } from '../CommandPalette';
 import type { InspectorTabRequest } from '../Inspector';
 import type { NavView } from '../LeftRail';
@@ -199,6 +199,17 @@ export function useAppKeybindings({
         e.preventDefault();
         if (e.shiftKey) onSplitDown?.();
         else onSplitRight?.();
+        return;
+      }
+
+      // Controlled plugin shortcuts — strictly lower priority than all core keybindings above.
+      const pluginMatch = matchPluginKeybinding(e, keybindings, {
+        hasThread: Boolean(thread),
+        paletteOpen,
+      });
+      if (pluginMatch) {
+        e.preventDefault();
+        pluginMatch.onTrigger();
       }
     };
     window.addEventListener('keydown', onKey);

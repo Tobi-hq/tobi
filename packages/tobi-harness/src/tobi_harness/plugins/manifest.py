@@ -282,10 +282,18 @@ class TuiFrontendSpec(_ManifestModel):
         }
 
 
+class KeybindingSpec(_ManifestModel):
+    id: str
+    accelerator: str
+    label: str = ""
+    scope: Literal["global", "thread", "webview"] = "global"
+
+
 class FrontendCapSpec(_ManifestModel):
     declarative_views: list[DeclarativeViewSpec] = Field(default_factory=list)
     webview_slots: list[WebviewSlotSpec] = Field(default_factory=list)
     tui_frontends: list[TuiFrontendSpec] = Field(default_factory=list)
+    keybindings: list[KeybindingSpec] = Field(default_factory=list)
 
 
 class ThemeContributionSpec(_ManifestModel):

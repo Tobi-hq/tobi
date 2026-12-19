@@ -3,7 +3,21 @@ import {
   bindWebviewRpcParams,
   isAllowedWebviewRpcMethod,
   resolveScopedPluginUrl,
+  sanitizeWebviewRpcResult,
 } from '../src/renderer/components/plugins/sandboxedWebviewHelpers';
+import {
+  buildDefaultKeybindingMap,
+  clearPluginKeybindingRegistry,
+  getEffectivePluginChord,
+  getPluginKeybindings,
+  isCoreChordConflict,
+  matchPluginKeybinding,
+  normalizeAccelerator,
+  registerPluginKeybinding,
+  resetAllPluginKeybindingOverrides,
+  setPluginKeybindingOverride,
+  unregisterPluginKeybinding,
+} from '../src/renderer/state/keybindings';
 import { formatPermissionDiffEntries } from '../src/renderer/components/plugins/PluginModals';
 import { applyPluginThemeById } from '../src/renderer/state/theme';
 import type { TobiRpcClient } from '../src/rpc/client';
@@ -31,6 +45,21 @@ describe('WebView RPC permissions & param binding (P0-1)', () => {
     expect(
       isAllowedWebviewRpcMethod('acme/demo', 'sandbox.session.status', { rpc_read_thread: true }),
     ).toBe(true);
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.list', { fs_read: true })).toBe(false);
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.get', {})).toBe(false);
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.list', { rpc_read_thread: true })).toBe(
+      true,
+    );
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.get', { rpc_read_thread: true })).toBe(
+      true,
+    );
+    // Write methods remain strictly denied even with rpc_read_thread
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.delete', { rpc_read_thread: true })).toBe(
+      false,
+    );
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'turn.start', { rpc_read_thread: true })).toBe(
+      false,
+    );
 
     // Plugin's own namespace is allowed; other plugins' namespaces are blocked
     expect(isAllowedWebviewRpcMethod('acme/demo', 'ext.acme.demo.ping', {})).toBe(true);
@@ -51,9 +80,177 @@ describe('WebView RPC permissions & param binding (P0-1)', () => {
     const denied = bindWebviewRpcParams('fs.list', { workspace_root: '/' }, null);
     expect(denied.ok).toBe(false);
 
+    // thread.list works without an active host thread and allowlists safe pagination params
+    expect(
+      bindWebviewRpcParams('thread.list', { limit: 20, cursor: 0, secret: 'nope' }, null),
+    ).toEqual({
+      ok: true,
+      params: { limit: 20, cursor: 0 },
+    });
+
+    // thread.get accepts explicit thread_id or falls back to active host thread
+    expect(
+      bindWebviewRpcParams('thread.get', { thread_id: 'thr_123', extra: 'drop' }, null),
+    ).toEqual({
+      ok: true,
+      params: { thread_id: 'thr_123' },
+    });
+    expect(bindWebviewRpcParams('thread.get', {}, 'host-thread-1')).toEqual({
+      ok: true,
+      params: { thread_id: 'host-thread-1' },
+    });
+    expect(bindWebviewRpcParams('thread.get', {}, null).ok).toBe(false);
+
     // Plugin-scoped RPC params pass through untouched
     const ext = bindWebviewRpcParams('ext.acme.demo.ping', { foo: 'bar' }, null);
     expect(ext).toEqual({ ok: true, params: { foo: 'bar' } });
+  });
+
+  it('redacts thread.list and thread.get responses to read-only metadata summaries', () => {
+    const rawList = {
+      threads: [
+        {
+          thread_id: 'thr_1',
+          title: 'Compat Layer',
+          workspace_root: '/repo/demo',
+          updated_at: 1700000000,
+          active_turn_id: null,
+          sandbox_backend: 'local-os',
+          static_prefix: 'SECRET_SYSTEM_PROMPT',
+          api_key: 'sk-secret',
+        },
+      ],
+    };
+    expect(sanitizeWebviewRpcResult('thread.list', rawList)).toEqual({
+      threads: [
+        {
+          thread_id: 'thr_1',
+          title: 'Compat Layer',
+          updated_at: 1700000000,
+          workspace: '/repo/demo',
+          workspace_root: '/repo/demo',
+          project_id: null,
+          sandbox_backend: 'local-os',
+          active_turn_id: null,
+        },
+      ],
+    });
+
+    expect(
+      sanitizeWebviewRpcResult('thread.get', {
+        thread_id: 'thr_2',
+        title: 'Inspect',
+        workspace_root: '/repo/b',
+        updated_at: 1700000100,
+        sandbox_config: { token: 'secret-token' },
+      }),
+    ).toEqual({
+      thread_id: 'thr_2',
+      title: 'Inspect',
+      updated_at: 1700000100,
+      workspace: '/repo/b',
+      workspace_root: '/repo/b',
+      project_id: null,
+      sandbox_backend: 'local-os',
+      active_turn_id: null,
+    });
+  });
+});
+
+describe('Controlled Plugin Keybindings', () => {
+  it('rejects core conflicts and invalid accelerators, and supports user rebind/disable', () => {
+    clearPluginKeybindingRegistry();
+    resetAllPluginKeybindingOverrides();
+
+    expect(normalizeAccelerator('CommandOrControl+Shift+L')).toBe('Ctrl+Shift+L');
+    expect(normalizeAccelerator('a')).toBeNull();
+    expect(isCoreChordConflict('Ctrl+K')).toBe(true);
+    expect(isCoreChordConflict('Ctrl+Shift+P')).toBe(true);
+    expect(isCoreChordConflict('Ctrl+Shift+L')).toBe(false);
+
+    const onTrigger = vi.fn();
+    // Core conflict rejected
+    expect(
+      registerPluginKeybinding({
+        pluginId: 'acme/compat',
+        viewId: 'panel',
+        id: 'steal-palette',
+        accelerator: 'Ctrl+K',
+        label: 'Steal palette',
+        onTrigger,
+      }),
+    ).toEqual({ ok: false, reason: 'conflict' });
+
+    // Fixed core shortcut conflict rejected
+    expect(
+      registerPluginKeybinding({
+        pluginId: 'acme/compat',
+        viewId: 'panel',
+        id: 'steal-split',
+        accelerator: 'Ctrl+D',
+        label: 'Steal split',
+        onTrigger,
+      }),
+    ).toEqual({ ok: false, reason: 'conflict' });
+
+    // Non-conflicting registration succeeds
+    const ok = registerPluginKeybinding({
+      pluginId: 'acme/compat',
+      viewId: 'panel',
+      id: 'toggle-compat',
+      accelerator: 'CommandOrControl+Shift+L',
+      label: 'Toggle Compat Panel',
+      onTrigger,
+    });
+    expect(ok).toEqual({
+      ok: true,
+      fullId: 'acme/compat:toggle-compat',
+      chord: 'Ctrl+Shift+L',
+    });
+    expect(getPluginKeybindings()).toHaveLength(1);
+
+    // Cross-plugin conflict rejected
+    expect(
+      registerPluginKeybinding({
+        pluginId: 'other/plugin',
+        viewId: 'v1',
+        id: 'dup',
+        accelerator: 'Ctrl+Shift+L',
+        label: 'Dup',
+        onTrigger,
+      }),
+    ).toEqual({ ok: false, reason: 'conflict' });
+
+    // Trigger matches KeyboardEvent
+    const fakeEvent = {
+      key: 'l',
+      ctrlKey: true,
+      shiftKey: true,
+      altKey: false,
+      metaKey: false,
+    } as KeyboardEvent;
+    const coreMap = buildDefaultKeybindingMap();
+    const matched = matchPluginKeybinding(fakeEvent, coreMap, {
+      hasThread: true,
+      paletteOpen: false,
+    });
+    expect(matched?.fullId).toBe('acme/compat:toggle-compat');
+    matched?.onTrigger();
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+
+    // User disable prevents trigger
+    setPluginKeybindingOverride('acme/compat:toggle-compat', '');
+    expect(
+      getEffectivePluginChord(getPluginKeybindings()[0], undefined, coreMap),
+    ).toBe('');
+    expect(
+      matchPluginKeybinding(fakeEvent, coreMap, { hasThread: true, paletteOpen: false }),
+    ).toBeNull();
+
+    // Unregister cleans up
+    expect(unregisterPluginKeybinding('acme/compat', 'toggle-compat')).toBe(true);
+    expect(getPluginKeybindings()).toHaveLength(0);
+    resetAllPluginKeybindingOverrides();
   });
 });
 

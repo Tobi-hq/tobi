@@ -23,6 +23,8 @@ from tobi_core.types import (
 from ..errors import (
     SANDBOX_SWITCH_FORBIDDEN,
     RpcError,
+    invalid_params,
+    thread_not_found,
 )
 from ..sandbox.launcher import SandboxLauncher
 from ..sandbox.session import LocalOsSandboxSession
@@ -857,6 +859,7 @@ class KernelThreadsMixin:
                 {
                     "thread_id": t["thread_id"],
                     "title": t["title"],
+                    "workspace": t["workspace_root"],
                     "workspace_root": t["workspace_root"],
                     "project_id": t.get("project_id"),
                     "additional_roots": t.get("additional_roots", []),
@@ -866,6 +869,39 @@ class KernelThreadsMixin:
                 }
                 for t in threads
             ]
+        }
+
+    async def _rpc_thread_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return a read-only metadata summary for a single thread (no secrets or ledger body)."""
+        thread_id = str(params.get("thread_id") or "").strip()
+        if not thread_id:
+            raise invalid_params("thread_id is required")
+        row = self.store.get_thread(thread_id)
+        if row is not None:
+            return {
+                "thread_id": row["thread_id"],
+                "title": row.get("title"),
+                "workspace": row.get("workspace_root"),
+                "workspace_root": row.get("workspace_root"),
+                "project_id": row.get("project_id"),
+                "additional_roots": row.get("additional_roots", []),
+                "updated_at": row.get("updated_at"),
+                "active_turn_id": row.get("active_turn_id"),
+                "sandbox_backend": row.get("sandbox_backend") or "local-os",
+            }
+        st = self.threads.get(thread_id)
+        if st is None:
+            raise thread_not_found(thread_id)
+        return {
+            "thread_id": st.thread_id,
+            "title": st.title,
+            "workspace": st.workspace_root,
+            "workspace_root": st.workspace_root,
+            "project_id": st.project_id,
+            "additional_roots": list(st.additional_roots),
+            "updated_at": _iso_now(),
+            "active_turn_id": st.active_turn_id,
+            "sandbox_backend": st.sandbox_backend or "local-os",
         }
 
     async def _ensure_thread_sandbox_session(

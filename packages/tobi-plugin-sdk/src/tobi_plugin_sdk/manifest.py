@@ -167,10 +167,28 @@ class TuiFrontendDecl(SdkModel):
         }
 
 
+PluginShortcutScope = Literal["global", "thread", "webview"]
+
+
+class KeybindingDecl(SdkModel):
+    """Additive ``plugin_api = "1"`` declaration for a controlled plugin shortcut.
+
+    Core desktop keybindings always take priority; conflicting accelerators are
+    rejected at registration time (`reason: "conflict"`), and users may rebind or
+    disable registered shortcuts from Settings -> Keybindings.
+    """
+
+    id: str
+    accelerator: str
+    label: str = ""
+    scope: PluginShortcutScope = "global"
+
+
 class FrontendCapability(SdkModel):
     declarative_views: list[DeclarativeViewDecl] = Field(default_factory=list)
     webview_slots: list[WebviewSlotDecl] = Field(default_factory=list)
     tui_frontends: list[TuiFrontendDecl] = Field(default_factory=list)
+    keybindings: list[KeybindingDecl] = Field(default_factory=list)
 
 
 class ThemeContribution(SdkModel):

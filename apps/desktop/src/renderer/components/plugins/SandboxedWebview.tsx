@@ -14,6 +14,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { ActivityEvent, PluginPermissions, PluginUiSlot, RpcMethod } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
+import {
+  registerPluginKeybinding,
+  unregisterPluginKeybinding,
+  unregisterPluginKeybindingsForView,
+} from '../../state/keybindings';
 import { Button, ConfirmDialog, Icon, cx } from '../ui';
 import {
   bindWebviewRpcParams,
@@ -22,6 +27,7 @@ import {
   isAllowedWebviewRpcMethod,
   resolveScopedPluginUrl,
   sanitizeActivityEvent,
+  sanitizeWebviewRpcResult,
 } from './sandboxedWebviewHelpers';
 
 // ---------------------------------------------------------------------------
@@ -34,6 +40,7 @@ export {
   collectThemeTokens,
   isAllowedWebviewRpcMethod,
   sanitizeActivityEvent,
+  sanitizeWebviewRpcResult,
 };
 
 export const WEBVIEW_RPC_TIMEOUT_MS = 30_000;
@@ -153,12 +160,13 @@ export function SandboxedWebview({
       iframeGenRef.current += 1;
       clearRefreshTimer();
       clearRpcTimers();
+      unregisterPluginKeybindingsForView(pluginId, viewId);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
       }
     };
-  }, [clearRefreshTimer, clearRpcTimers]);
+  }, [clearRefreshTimer, clearRpcTimers, pluginId, viewId]);
 
   const mintToken = useCallback(async () => {
     clearRefreshTimer();
@@ -361,6 +369,52 @@ export function SandboxedWebview({
         return;
       }
 
+      if (type === 'tobi:shortcut:register') {
+        const shortcutId = typeof msg.id === 'string' ? msg.id.trim() : '';
+        const accelerator = typeof msg.accelerator === 'string' ? msg.accelerator.trim() : '';
+        const label = typeof msg.label === 'string' ? msg.label.trim() : '';
+        const scope = typeof msg.scope === 'string' ? msg.scope.trim() : undefined;
+        const reg = registerPluginKeybinding({
+          pluginId,
+          viewId,
+          id: shortcutId,
+          accelerator,
+          label: label || shortcutId,
+          scope,
+          onTrigger: () => {
+            postToIframe({ type: 'tobi:shortcut:triggered', id: shortcutId });
+          },
+        });
+        if (reg.ok) {
+          postToIframe({
+            type: 'tobi:shortcut:result',
+            id: shortcutId,
+            ok: true,
+            accelerator: reg.chord,
+          });
+        } else {
+          postToIframe({
+            type: 'tobi:shortcut:result',
+            id: shortcutId,
+            ok: false,
+            reason: reg.reason,
+          });
+        }
+        return;
+      }
+
+      if (type === 'tobi:shortcut:unregister') {
+        const shortcutId = typeof msg.id === 'string' ? msg.id.trim() : '';
+        unregisterPluginKeybinding(pluginId, shortcutId);
+        postToIframe({
+          type: 'tobi:shortcut:result',
+          id: shortcutId,
+          ok: true,
+          unregistered: true,
+        });
+        return;
+      }
+
       if (type !== 'tobi:rpc') return;
 
       const reqId = msg.id ?? null;
@@ -426,7 +480,11 @@ export function SandboxedWebview({
           rpcTimersRef.current.delete(timerId);
           if (settled || !isResponseValid()) return;
           settled = true;
-          postToIframe({ type: 'tobi:rpc:response', id: reqId, result });
+          postToIframe({
+            type: 'tobi:rpc:response',
+            id: reqId,
+            result: sanitizeWebviewRpcResult(method, result),
+          });
         })
         .catch((e) => {
           window.clearTimeout(timerId);
@@ -455,6 +513,7 @@ export function SandboxedWebview({
     pushContext,
     pushTheme,
     threadId,
+    viewId,
   ]);
 
   const isFullStageOverlay = isOverlay && overlayHitMode !== null;

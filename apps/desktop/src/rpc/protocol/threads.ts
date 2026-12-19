@@ -59,6 +59,7 @@ export interface ThreadListParams {
 export interface ThreadSummary {
   thread_id: string;
   title: string | null;
+  workspace?: string;
   workspace_root: string;
   project_id?: string | null;
   additional_roots?: string[];
@@ -66,6 +67,12 @@ export interface ThreadSummary {
   active_turn_id: string | null;
   sandbox_backend?: string;
 }
+
+export interface ThreadGetParams {
+  thread_id: string;
+}
+
+export type ThreadGetResult = ThreadSummary;
 
 export interface ProjectFolder {
   path: string;
