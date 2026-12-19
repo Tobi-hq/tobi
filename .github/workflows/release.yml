@@ -32,6 +32,15 @@ on:
           - win-linux
           - win-only
           - mac-only
+      macos_runner:
+        description: "macOS runner label for mac-arm64 builds"
+        required: true
+        default: "m4-mac-mini"
+        type: choice
+        options:
+          - m4-mac-mini
+          - instabox-macos
+          - macos-latest
       draft:
         description: "Create GitHub Release as a draft"
         required: false
@@ -92,18 +101,19 @@ jobs:
       - name: Resolve target platform matrix
         id: matrix
         run: |
+          MAC_RUNNER="${{ inputs.macos_runner }}"
           case "${{ inputs.platforms }}" in
             win-only)
               MATRIX='[{"os":"windows-latest","platform":"win-x64"}]'
               ;;
             mac-only)
-              MATRIX='[{"os":"instabox-macos","platform":"mac-arm64"}]'
+              MATRIX="[{\"os\":\"${MAC_RUNNER}\",\"platform\":\"mac-arm64\"}]"
               ;;
             win-linux)
               MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"instabox-medium","platform":"linux-x64"}]'
               ;;
             *)
-              MATRIX='[{"os":"windows-latest","platform":"win-x64"},{"os":"instabox-medium","platform":"linux-x64"},{"os":"instabox-macos","platform":"mac-arm64"}]'
+              MATRIX="[{\"os\":\"windows-latest\",\"platform\":\"win-x64\"},{\"os\":\"instabox-medium\",\"platform\":\"linux-x64\"},{\"os\":\"${MAC_RUNNER}\",\"platform\":\"mac-arm64\"}]"
               ;;
           esac
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
