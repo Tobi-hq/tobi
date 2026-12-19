@@ -108,6 +108,8 @@ export function SandboxedWebview({
   const { locale, t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const permissionsRef = useRef<PluginPermissions>({});
+  const threadIdRef = useRef(threadId);
+  threadIdRef.current = threadId;
   const mountedRef = useRef(true);
   const mintGenRef = useRef(0);
   const iframeGenRef = useRef(0);
@@ -115,6 +117,8 @@ export function SandboxedWebview({
   const toastTimerRef = useRef<number | null>(null);
   const rpcTimersRef = useRef<Set<number>>(new Set());
   const [iframeSrc, setIframeSrc] = useState<string | null>(null);
+  const iframeSrcRef = useRef<string | null>(null);
+  iframeSrcRef.current = iframeSrc;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -173,48 +177,83 @@ export function SandboxedWebview({
     };
   }, [clearRefreshTimer, clearRpcTimers, pluginId, viewId]);
 
-  const mintToken = useCallback(async () => {
-    clearRefreshTimer();
-    const gen = ++mintGenRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const [tokenRes, status] = await Promise.all([
-        client.call('plugin.ui.token', {
-          plugin_id: pluginId,
-          view_id: viewId,
-          thread_id: threadId ?? undefined,
-        }),
-        window.tobi?.getStatus?.().catch(() => undefined),
-      ]);
-      if (!mountedRef.current || mintGenRef.current !== gen) return;
-      permissionsRef.current = tokenRes.permissions ?? {};
-      const resolved = resolveScopedPluginUrl(tokenRes.url, tokenRes.token, status?.endpoint);
-      if (!/^https?:\/\//i.test(resolved)) {
-        setError(t('pluginUi.httpHostRequired', { url: resolved }));
-        setIframeSrc(null);
-      } else {
-        iframeGenRef.current += 1;
-        clearRpcTimers();
-        setIframeSrc(resolved);
-        const delayMs = computeTokenRefreshDelayMs(tokenRes.expires_at);
-        refreshTimerRef.current = window.setTimeout(() => {
-          refreshTimerRef.current = null;
-          if (mountedRef.current && mintGenRef.current === gen) {
-            void mintToken();
+  const postToIframe = useCallback((payload: Record<string, unknown>) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    // Target origin is '*' because an opaque sandbox="allow-scripts" iframe
+    // has origin "null" and is already verified via source window identity.
+    win.postMessage(payload, '*');
+  }, []);
+
+  const mintToken = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      clearRefreshTimer();
+      const gen = ++mintGenRef.current;
+      const isSilent = Boolean(opts?.silent) && Boolean(iframeSrcRef.current);
+      if (!isSilent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const [tokenRes, status] = await Promise.all([
+          client.call('plugin.ui.token', {
+            plugin_id: pluginId,
+            view_id: viewId,
+            thread_id: threadIdRef.current ?? undefined,
+          }),
+          window.tobi?.getStatus?.().catch(() => undefined),
+        ]);
+        if (!mountedRef.current || mintGenRef.current !== gen) return;
+        permissionsRef.current = tokenRes.permissions ?? {};
+        const resolved = resolveScopedPluginUrl(tokenRes.url, tokenRes.token, status?.endpoint);
+        if (!/^https?:\/\//i.test(resolved)) {
+          if (!isSilent) {
+            setError(t('pluginUi.httpHostRequired', { url: resolved }));
+            setIframeSrc(null);
           }
-        }, delayMs);
+        } else {
+          if (isSilent) {
+            // Silent background token refresh: keep the live iframe intact and notify it.
+            postToIframe({
+              type: 'tobi:token_refreshed',
+              url: resolved,
+              expires_at: tokenRes.expires_at ?? null,
+            });
+          } else {
+            iframeGenRef.current += 1;
+            clearRpcTimers();
+            setIframeSrc(resolved);
+          }
+          const delayMs = computeTokenRefreshDelayMs(tokenRes.expires_at);
+          refreshTimerRef.current = window.setTimeout(() => {
+            refreshTimerRef.current = null;
+            if (mountedRef.current && mintGenRef.current === gen) {
+              void mintToken({ silent: true });
+            }
+          }, delayMs);
+        }
+      } catch (e) {
+        if (!mountedRef.current || mintGenRef.current !== gen) return;
+        if (isSilent) {
+          // Preserve the live iframe on transient refresh failure and retry later.
+          refreshTimerRef.current = window.setTimeout(() => {
+            refreshTimerRef.current = null;
+            if (mountedRef.current && mintGenRef.current === gen) {
+              void mintToken({ silent: true });
+            }
+          }, DEFAULT_TOKEN_REFRESH_MS);
+        } else {
+          setError(e instanceof Error ? e.message : String(e));
+          setIframeSrc(null);
+        }
+      } finally {
+        if (!isSilent && mountedRef.current && mintGenRef.current === gen) {
+          setLoading(false);
+        }
       }
-    } catch (e) {
-      if (!mountedRef.current || mintGenRef.current !== gen) return;
-      setError(e instanceof Error ? e.message : String(e));
-      setIframeSrc(null);
-    } finally {
-      if (mountedRef.current && mintGenRef.current === gen) {
-        setLoading(false);
-      }
-    }
-  }, [clearRefreshTimer, clearRpcTimers, client, pluginId, t, threadId, viewId]);
+    },
+    [clearRefreshTimer, clearRpcTimers, client, pluginId, postToIframe, t, viewId],
+  );
 
   useEffect(() => {
     void mintToken();
@@ -225,14 +264,6 @@ export function SandboxedWebview({
       clearRpcTimers();
     };
   }, [clearRefreshTimer, clearRpcTimers, mintToken]);
-
-  const postToIframe = useCallback((payload: Record<string, unknown>) => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    // Target origin is '*' because an opaque sandbox="allow-scripts" iframe
-    // has origin "null" and is already verified via source window identity.
-    win.postMessage(payload, '*');
-  }, []);
 
   const pushTheme = useCallback(() => {
     const { theme, tokens } = collectThemeTokens();
