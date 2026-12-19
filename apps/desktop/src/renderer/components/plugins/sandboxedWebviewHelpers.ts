@@ -98,10 +98,12 @@ export function bindWebviewRpcParams(
     return { ok: true, params };
   }
   if (method === 'theme.override') {
-    const clean: Record<string, unknown> = {
-      tokens: params.tokens,
-      replace: Boolean(params.replace),
-    };
+    const clean: Record<string, unknown> = params.clear
+      ? { clear: true }
+      : {
+          tokens: params.tokens,
+          replace: Boolean(params.replace),
+        };
     if (pluginId && pluginId.trim()) clean.plugin_id = pluginId.trim();
     if (threadId && threadId.trim()) clean.thread_id = threadId.trim();
     return { ok: true, params: clean };

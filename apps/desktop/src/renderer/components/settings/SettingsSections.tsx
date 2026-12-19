@@ -3,7 +3,7 @@
  * selector, extensions/plugins config panels, server runtime restart card)
  * and SearchResults re-export.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   isLocalRestartableTransport,
   type TobiRpcClient,
@@ -16,9 +16,15 @@ import type {
   SlotConflict,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
+import {
+  THEME_WALLPAPER_CHANGED_EVENT,
+  loadThemeWallpaperPrefs,
+  saveThemeWallpaperPrefs,
+  type ThemeWallpaperPrefs,
+} from '../../state/theme';
 import { ExternalImportCard } from '../ExternalImportCard';
 import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
-import { Button, IconButton, Select, Tag } from '../ui';
+import { Button, IconButton, Select, Switch, Tag } from '../ui';
 import { PluginSettingsCard } from './PluginSettingsCard';
 
 // ---------------------------------------------------------------------------
@@ -45,8 +51,18 @@ export function PluginThemeSelectorSection({
 }) {
   const { t } = useI18n();
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [wpPrefs, setWpPrefs] = useState<ThemeWallpaperPrefs>(() => loadThemeWallpaperPrefs());
+  useEffect(() => {
+    const sync = () => setWpPrefs(loadThemeWallpaperPrefs());
+    window.addEventListener(THEME_WALLPAPER_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(THEME_WALLPAPER_CHANGED_EVENT, sync);
+  }, []);
   if (themes.length === 0) return null;
   const removableThemes = themes.filter((th) => Boolean(th.removable));
+  const selectedTheme = themes.find((th) => th.id === selectedThemeId);
+  const activeWallpaper = selectedTheme?.wallpaper ?? null;
+  const effectiveOpacity = wpPrefs.opacity ?? activeWallpaper?.opacity ?? 0.22;
+  const effectiveBlur = wpPrefs.blur ?? activeWallpaper?.blur ?? 0;
   return (
     <section className="flex flex-col gap-gutter-xs">
       <h2 className="font-label text-label-md text-on-surface-variant">
@@ -79,6 +95,69 @@ export function PluginThemeSelectorSection({
             ]}
           />
         </div>
+        {activeWallpaper && (
+          <div className="flex flex-col gap-3 py-gutter-sm">
+            <div className="flex items-center justify-between gap-gutter-md">
+              <div className="flex min-w-0 flex-col gap-gutter-2xs">
+                <span className="font-body text-body-md text-on-surface">
+                  {t('settings.themeWallpaperTitle')}
+                </span>
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  {t('settings.themeWallpaperDesc')}
+                </span>
+              </div>
+              <Switch
+                checked={wpPrefs.enabled}
+                onChange={(checked) => {
+                  const next = { ...wpPrefs, enabled: checked };
+                  setWpPrefs(next);
+                  saveThemeWallpaperPrefs(next);
+                }}
+                label={t('settings.themeWallpaperTitle')}
+              />
+            </div>
+            {wpPrefs.enabled && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant">
+                    {t('settings.themeWallpaperOpacity', {
+                      pct: Math.round(effectiveOpacity * 100),
+                    })}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(effectiveOpacity * 100)}
+                    onChange={(e) => {
+                      const next = { ...wpPrefs, opacity: Number(e.target.value) / 100 };
+                      setWpPrefs(next);
+                      saveThemeWallpaperPrefs(next);
+                    }}
+                    className="w-full accent-primary"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant">
+                    {t('settings.themeWallpaperBlur', { px: effectiveBlur })}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    value={effectiveBlur}
+                    onChange={(e) => {
+                      const next = { ...wpPrefs, blur: Number(e.target.value) };
+                      setWpPrefs(next);
+                      saveThemeWallpaperPrefs(next);
+                    }}
+                    className="w-full accent-primary"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
         {removableThemes.length > 0 && onDeleteTheme && (
           <div className="flex flex-col gap-2 py-gutter-sm">
             <span className="font-label text-label-sm text-on-surface-variant">

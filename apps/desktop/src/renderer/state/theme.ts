@@ -6,15 +6,24 @@
  * for zero-FOUC startup and syncs authoritative selection via `config.set`.
  */
 import type { TobiRpcClient } from '../../rpc/client';
-import type { PluginThemeDefinition, ThemeAppearance } from '../../rpc/protocol';
+import type { PluginThemeDefinition, ThemeAppearance, ThemeWallpaper } from '../../rpc/protocol';
 
 export interface ThemeSnapshot {
   themeId: string | null;
   appearance: ThemeAppearance;
   tokens: Record<string, string>;
+  wallpaper?: ThemeWallpaper | null;
+}
+
+export interface ThemeWallpaperPrefs {
+  enabled: boolean;
+  opacity: number | null;
+  blur: number | null;
 }
 
 export const THEME_SNAPSHOT_KEY = 'tobi.desktop.themeSnapshot';
+export const THEME_WALLPAPER_PREFS_KEY = 'tobi.desktop.themeWallpaperPrefs.v1';
+export const THEME_WALLPAPER_CHANGED_EVENT = 'tobi:theme-wallpaper-changed';
 
 export const ALLOWED_THEME_TOKENS = new Set<string>([
   '--primary',
@@ -120,11 +129,100 @@ export function applyThemeTokens(
   return clean;
 }
 
+let wallpaperPrefsCache: ThemeWallpaperPrefs | null = null;
+let snapshotWallpaperCache: ThemeWallpaper | null = null;
+
+function emitWallpaperChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(THEME_WALLPAPER_CHANGED_EVENT));
+  }
+}
+
+/** Load persisted user wallpaper visibility/opacity/blur preferences. */
+export function loadThemeWallpaperPrefs(): ThemeWallpaperPrefs {
+  try {
+    const raw = window.localStorage.getItem(THEME_WALLPAPER_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ThemeWallpaperPrefs>;
+      if (parsed && typeof parsed === 'object') {
+        const prefs: ThemeWallpaperPrefs = {
+          enabled: parsed.enabled !== false,
+          opacity:
+            typeof parsed.opacity === 'number' && Number.isFinite(parsed.opacity)
+              ? Math.max(0, Math.min(1, parsed.opacity))
+              : null,
+          blur:
+            typeof parsed.blur === 'number' && Number.isFinite(parsed.blur)
+              ? Math.max(0, Math.min(40, Math.round(parsed.blur)))
+              : null,
+        };
+        wallpaperPrefsCache = prefs;
+        return { ...prefs };
+      }
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return wallpaperPrefsCache
+    ? { ...wallpaperPrefsCache }
+    : { enabled: true, opacity: null, blur: null };
+}
+
+/** Persist user wallpaper preferences and notify live listeners. */
+export function saveThemeWallpaperPrefs(prefs: ThemeWallpaperPrefs): void {
+  const clean: ThemeWallpaperPrefs = {
+    enabled: Boolean(prefs.enabled),
+    opacity:
+      typeof prefs.opacity === 'number' && Number.isFinite(prefs.opacity)
+        ? Math.max(0, Math.min(1, prefs.opacity))
+        : null,
+    blur:
+      typeof prefs.blur === 'number' && Number.isFinite(prefs.blur)
+        ? Math.max(0, Math.min(40, Math.round(prefs.blur)))
+        : null,
+  };
+  wallpaperPrefsCache = clean;
+  try {
+    window.localStorage.setItem(THEME_WALLPAPER_PREFS_KEY, JSON.stringify(clean));
+  } catch {
+    /* ignore storage errors */
+  }
+  emitWallpaperChanged();
+}
+
+function sanitizeWallpaper(raw: unknown): ThemeWallpaper | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const url = typeof r.url === 'string' ? r.url.trim() : '';
+  if (!url.startsWith('/theme-wallpaper/')) return null;
+  const kind = r.kind === 'video' ? 'video' : 'image';
+  const mime = typeof r.mime_type === 'string' && r.mime_type.trim() ? r.mime_type.trim() : 'image/png';
+  const opacity =
+    typeof r.opacity === 'number' && Number.isFinite(r.opacity)
+      ? Math.max(0, Math.min(1, r.opacity))
+      : 0.22;
+  const blur =
+    typeof r.blur === 'number' && Number.isFinite(r.blur)
+      ? Math.max(0, Math.min(40, Math.round(r.blur)))
+      : 0;
+  return {
+    file: typeof r.file === 'string' ? r.file : '',
+    kind,
+    mime_type: mime,
+    opacity,
+    blur,
+    glass: Boolean(r.glass),
+    url,
+  };
+}
+
 /** Persist a sanitized theme snapshot in `localStorage` for zero-FOUC boot. */
 export function saveThemeSnapshot(snapshot: ThemeSnapshot | null): void {
+  snapshotWallpaperCache = snapshot ? sanitizeWallpaper(snapshot.wallpaper) : null;
   try {
     if (!snapshot) {
       window.localStorage.removeItem(THEME_SNAPSHOT_KEY);
+      emitWallpaperChanged();
       return;
     }
     const clean = sanitizeThemeTokens(snapshot.tokens);
@@ -134,11 +232,13 @@ export function saveThemeSnapshot(snapshot: ThemeSnapshot | null): void {
         themeId: snapshot.themeId,
         appearance: snapshot.appearance,
         tokens: clean,
+        wallpaper: snapshotWallpaperCache,
       }),
     );
   } catch {
     /* ignore storage errors */
   }
+  emitWallpaperChanged();
 }
 
 /** Read and sanitize the cached first-paint theme snapshot from `localStorage`. */
@@ -152,6 +252,7 @@ export function loadThemeSnapshot(): ThemeSnapshot | null {
       themeId: typeof parsed.themeId === 'string' ? parsed.themeId : null,
       appearance: parsed.appearance === 'dark' ? 'dark' : 'light',
       tokens: sanitizeThemeTokens(parsed.tokens),
+      wallpaper: sanitizeWallpaper(parsed.wallpaper) ?? snapshotWallpaperCache,
     };
   } catch {
     return null;
@@ -196,6 +297,11 @@ export async function applyPluginThemeById(
   const clean = applyThemeTokens(merged, { preserveFontSettings: true });
   const appearance: ThemeAppearance = theme.appearance === 'light' ? 'light' : 'dark';
   onBaseThemeChange?.(appearance);
-  saveThemeSnapshot({ themeId: theme.id || themeId, appearance, tokens: clean });
+  saveThemeSnapshot({
+    themeId: theme.id || themeId,
+    appearance,
+    tokens: clean,
+    wallpaper: sanitizeWallpaper(theme.wallpaper),
+  });
   return { applied: theme, overrides: sanitizeThemeTokens(res.overrides) };
 }

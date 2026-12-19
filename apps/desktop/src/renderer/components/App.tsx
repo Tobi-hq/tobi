@@ -13,6 +13,7 @@ import { CollapsedRailBar, LeftRail } from './LeftRail';
 import { TobiLogoMark, useDelayedFlag } from './ui';
 import { AppMainContent } from './app/AppMainContent';
 import { AppOverlays } from './app/AppOverlays';
+import { ThemeWallpaperLayer } from './app/ThemeWallpaperLayer';
 import { AppOnboardingScreen, AppSettingsScreen, BridgeMissingView } from './app/AppSecondaryViews';
 import { useAppController } from './app/useAppController';
 
@@ -226,7 +227,8 @@ export function App() {
         />
       )}
 
-      <div className={isSettingsView ? 'hidden' : 'flex h-full min-h-0'}>
+      <ThemeWallpaperLayer />
+      <div className={isSettingsView ? 'hidden' : 'relative z-10 flex h-full min-h-0'}>
       <LeftRail
         activeView={s.view}
         onNavigate={(v) => {

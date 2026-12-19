@@ -330,6 +330,16 @@ export interface ActivityEvent {
 
 export type ThemeAppearance = 'light' | 'dark';
 
+export interface ThemeWallpaper {
+  file: string;
+  kind: 'image' | 'video';
+  mime_type: string;
+  opacity: number;
+  blur: number;
+  glass?: boolean;
+  url: string;
+}
+
 export interface PluginThemeDefinition {
   id: string;
   theme_id?: string;
@@ -339,6 +349,7 @@ export interface PluginThemeDefinition {
   description?: string;
   source?: 'plugin' | 'user';
   removable?: boolean;
+  wallpaper?: ThemeWallpaper | null;
   tokens: Record<string, string>;
   ansi?: Record<string, string>;
   syntax?: Record<string, string>;

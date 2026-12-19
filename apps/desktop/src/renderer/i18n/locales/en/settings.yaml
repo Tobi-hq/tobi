@@ -56,6 +56,10 @@ settings.userThemeSource: User
 settings.deleteTheme: Delete theme
 settings.themeDeleted: Deleted theme "{name}".
 settings.themeDeleteFailed: "Failed to delete theme: {error}"
+settings.themeWallpaperTitle: Theme Wallpaper
+settings.themeWallpaperDesc: Render the theme's local static image or muted looping video wallpaper.
+settings.themeWallpaperOpacity: "Wallpaper opacity ({pct}%)"
+settings.themeWallpaperBlur: "Wallpaper blur ({px}px)"
 settings.extAppearanceSandbox: Extension Appearance & Sandbox Controls
 settings.extPanelsTitle: Plugin Settings Panels
 settings.extControlsTitle: Plugin Controls

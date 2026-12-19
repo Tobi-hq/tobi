@@ -13,6 +13,7 @@ import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -151,6 +152,115 @@ def validate_palette(palette: Mapping[str, Any] | None, *, kind: str = "palette"
 
 DEFAULT_USER_THEMES_DIR = Path.home() / ".tobi" / "themes"
 _USER_THEME_SLUG_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+_WALLPAPER_MAX_BYTES = 50 * 1024 * 1024  # 50 MiB
+_WALLPAPER_URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_AVIF_BRANDS = frozenset({b"avif", b"avis", b"mif1", b"msf1"})
+_MP4_BRANDS = frozenset({b"isom", b"iso2", b"mp41", b"mp42", b"avc1", b"M4V ", b"qt  "})
+
+
+def detect_wallpaper_magic(head: bytes) -> tuple[str, Literal["image", "video"]] | None:
+    """Identify allowed wallpaper MIME type strictly by file header magic bytes."""
+    if len(head) >= 8 and head[:8] == b"\x89PNG\r\n\x1a\n":
+        return ("image/png", "image")
+    if len(head) >= 3 and head[:3] == b"\xff\xd8\xff":
+        return ("image/jpeg", "image")
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ("image/webp", "image")
+    if len(head) >= 12 and head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in _AVIF_BRANDS:
+            return ("image/avif", "image")
+        if brand in _MP4_BRANDS:
+            return ("video/mp4", "video")
+    if len(head) >= 4 and head[:4] == b"\x1a\x45\xdf\xa3":
+        return ("video/webm", "video")
+    return None
+
+
+class ThemeWallpaperSpec(BaseModel):
+    """Controlled local-only wallpaper metadata attached to a pure-data theme."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    file: str
+    kind: Literal["image", "video"] = "image"
+    mime_type: str = "image/png"
+    opacity: float = Field(default=0.22, ge=0.0, le=1.0)
+    blur: int = Field(default=0, ge=0, le=40)
+    glass: bool = False
+    url: str = ""
+    abs_path: str = Field(default="", exclude=True)
+
+
+def validate_wallpaper_spec(
+    raw_wallpaper: Any,
+    *,
+    base_dir: Path,
+    full_theme_id: str,
+) -> ThemeWallpaperSpec | None:
+    """Validate optional ``wallpaper`` config: local relative file + magic-byte check."""
+    if raw_wallpaper is None:
+        return None
+    if not isinstance(raw_wallpaper, Mapping):
+        raise RpcError(INVALID_PARAMS, "Theme wallpaper must be a JSON object")
+
+    rel_file = str(raw_wallpaper.get("file") or "").strip()
+    if not rel_file:
+        raise RpcError(INVALID_PARAMS, "Theme wallpaper.file is required")
+    if _WALLPAPER_URL_SCHEME_RE.match(rel_file) or rel_file.startswith(("//", "/", "\\")):
+        raise RpcError(
+            INVALID_PARAMS,
+            "Theme wallpaper.file must be a relative local path (remote URLs are forbidden)",
+        )
+    if rel_file.lower().endswith((".svg", ".svgz")):
+        raise RpcError(INVALID_PARAMS, "SVG wallpapers are not allowed")
+
+    target = _resolve_within_dir(base_dir, rel_file)
+    if not target.is_file():
+        raise RpcError(INVALID_PARAMS, f"Wallpaper file not found: {rel_file!r}")
+    size = target.stat().st_size
+    if size <= 0 or size > _WALLPAPER_MAX_BYTES:
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Wallpaper file {rel_file!r} exceeds size limits (max {_WALLPAPER_MAX_BYTES} bytes)",
+        )
+    with target.open("rb") as fh:
+        head = fh.read(16)
+    detected = detect_wallpaper_magic(head)
+    if detected is None:
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Unsupported wallpaper binary format for {rel_file!r} "
+            "(allowed magic headers: png, jpg, webp, avif, mp4, webm)",
+        )
+    mime_type, kind = detected
+
+    raw_opacity = raw_wallpaper.get("opacity", 0.22)
+    try:
+        opacity = float(raw_opacity)
+    except (TypeError, ValueError):
+        opacity = 0.22
+    opacity = max(0.0, min(1.0, opacity))
+
+    raw_blur = raw_wallpaper.get("blur", 0)
+    try:
+        blur = int(round(float(raw_blur)))
+    except (TypeError, ValueError):
+        blur = 0
+    blur = max(0, min(40, blur))
+
+    glass = bool(raw_wallpaper.get("glass", False))
+    url = f"/theme-wallpaper/{quote(full_theme_id, safe='')}"
+    return ThemeWallpaperSpec(
+        file=rel_file,
+        kind=kind,
+        mime_type=mime_type,
+        opacity=opacity,
+        blur=blur,
+        glass=glass,
+        url=url,
+        abs_path=str(target),
+    )
 
 
 class ThemeDefinition(BaseModel):
@@ -165,6 +275,7 @@ class ThemeDefinition(BaseModel):
     source: Literal["plugin", "user"] = "plugin"
     removable: bool = False
     file_path: str = Field(default="", exclude=True)
+    wallpaper: ThemeWallpaperSpec | None = None
     tokens: dict[str, str] = Field(default_factory=dict)
     ansi: dict[str, str] = Field(default_factory=dict)
     syntax: dict[str, str] = Field(default_factory=dict)
@@ -179,6 +290,7 @@ class ThemeDefinition(BaseModel):
             "description": self.description,
             "source": self.source,
             "removable": self.removable,
+            "wallpaper": self.wallpaper.model_dump() if self.wallpaper is not None else None,
             "token_count": len(self.tokens),
         }
 
@@ -227,6 +339,11 @@ def load_theme_contribution(
         raise RpcError(INVALID_PARAMS, f"Invalid theme appearance {appearance!r}")
 
     full_id = f"{manifest.plugin_id}:{contrib.id}"
+    wallpaper = validate_wallpaper_spec(
+        raw.get("wallpaper"),
+        base_dir=plugin_dir,
+        full_theme_id=full_id,
+    )
     return ThemeDefinition(
         id=full_id,
         theme_id=contrib.id,
@@ -236,6 +353,7 @@ def load_theme_contribution(
         description=str(contrib.description or raw.get("description") or ""),
         source="plugin",
         removable=False,
+        wallpaper=wallpaper,
         tokens=tokens,
         ansi=ansi,
         syntax=syntax,
@@ -269,6 +387,11 @@ def load_user_theme_file(path: Path) -> ThemeDefinition:
         raw_slug = raw_slug[len("user:") :]
     slug = _USER_THEME_SLUG_RE.sub("-", raw_slug).strip("-") or path.stem
     full_id = f"user:{slug}"
+    wallpaper = validate_wallpaper_spec(
+        raw.get("wallpaper"),
+        base_dir=resolved.parent,
+        full_theme_id=full_id,
+    )
     return ThemeDefinition(
         id=full_id,
         theme_id=slug,
@@ -279,6 +402,7 @@ def load_user_theme_file(path: Path) -> ThemeDefinition:
         source="user",
         removable=True,
         file_path=str(resolved),
+        wallpaper=wallpaper,
         tokens=tokens,
         ansi=ansi,
         syntax=syntax,
@@ -467,6 +591,18 @@ class ThemeRegistry:
     def get_overrides(self) -> dict[str, str]:
         return dict(self._overrides)
 
+    def get_wallpaper_file(self, theme_id: str) -> tuple[Path, str] | None:
+        """Resolve validated local wallpaper ``(path, mime_type)`` for ``theme_id``."""
+        theme = self._themes.get(theme_id)
+        if theme is None and theme_id in self._by_short_id:
+            theme = self._themes.get(self._by_short_id[theme_id])
+        if theme is None or theme.wallpaper is None or not theme.wallpaper.abs_path:
+            return None
+        target = Path(theme.wallpaper.abs_path)
+        if not target.is_file():
+            return None
+        return (target, theme.wallpaper.mime_type)
+
     def clear_overrides(self) -> None:
         self._overrides.clear()
 
@@ -475,9 +611,12 @@ __all__ = [
     "ALLOWED_THEME_TOKENS",
     "DEFAULT_USER_THEMES_DIR",
     "ThemeDefinition",
+    "ThemeWallpaperSpec",
     "ThemeRegistry",
+    "detect_wallpaper_magic",
     "validate_theme_tokens",
     "validate_palette",
+    "validate_wallpaper_spec",
     "load_theme_contribution",
     "load_user_theme_file",
 ]

@@ -3,10 +3,15 @@
  * selector (with honest `sandboxEnforcement` indicator), isolated
  * `LiveTpsBadge`, telemetry context ring, and send/stop button.
  */
-import { memo, type CSSProperties, type RefObject } from 'react';
+import { memo, useEffect, useState, type CSSProperties, type RefObject } from 'react';
 import type { PluginUiViewDescriptor, SandboxBackendInfo, Telemetry } from '../../../rpc/protocol';
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n, type MsgKey } from '../../i18n';
+import {
+  COMPOSER_ACTIONS_CHANGED_EVENT,
+  getPluginComposerActions,
+  type PluginComposerAction,
+} from '../../state/composerActions';
 import { TelemetryDrawer } from '../TelemetryDrawer';
 import { Icon, Switch, Tooltip, cx } from '../ui';
 import {
@@ -67,6 +72,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   canSend,
   canQueue = false,
   onSubmit,
+  draftText = '',
 }: {
   compact: boolean;
   tierRef: RefObject<HTMLDivElement>;
@@ -109,8 +115,17 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   canSend: boolean;
   canQueue?: boolean;
   onSubmit: () => void;
+  draftText?: string;
 }) {
   const { t } = useI18n();
+  const [pluginActions, setPluginActions] = useState<PluginComposerAction[]>(() =>
+    getPluginComposerActions(),
+  );
+  useEffect(() => {
+    const sync = () => setPluginActions(getPluginComposerActions());
+    window.addEventListener(COMPOSER_ACTIONS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(COMPOSER_ACTIONS_CHANGED_EVENT, sync);
+  }, []);
   const visibleEnvs = getAvailableEnvs(sandboxBackends);
   const activeMode = AGENT_MODES.find((m) => m.value === agentMode) ?? AGENT_MODES[0];
   const isolationLevel = sandboxEnforcement?.isolation_level;
@@ -379,6 +394,30 @@ export const ComposerRightControls = memo(function ComposerRightControls({
             />
           </div>
         </>
+      )}
+
+      {pluginActions.length > 0 && (
+        <div className="flex items-center gap-1">
+          {pluginActions.map((act) => (
+            <Tooltip key={act.fullId} label={act.tooltip ?? act.label}>
+              <button
+                type="button"
+                aria-label={act.tooltip ?? act.label}
+                disabled={act.disabled}
+                onClick={() => act.onTrigger(draftText)}
+                className={cx(
+                  'inline-flex h-8 items-center gap-1 rounded-md px-2 font-label text-label-sm transition-colors duration-state-change ease-state-change',
+                  act.disabled
+                    ? 'cursor-not-allowed text-on-surface-variant/50'
+                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
+                )}
+              >
+                {act.icon && <Icon name={act.icon} size={15} />}
+                <span className="max-w-[120px] truncate">{act.label}</span>
+              </button>
+            </Tooltip>
+          ))}
+        </div>
       )}
 
       {running ? (

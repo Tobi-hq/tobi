@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import hmac
 import inspect
@@ -351,7 +352,43 @@ class HttpWsServer:
                 if parsed.path.startswith("/plugin-ui/"):
                     self._handle_plugin_ui(parsed)
                     return
+                if parsed.path.startswith("/theme-wallpaper/"):
+                    self._handle_theme_wallpaper(parsed)
+                    return
                 self._send_json(404, {"error": "not found"})
+
+            def _handle_theme_wallpaper(self, parsed: Any) -> None:
+                raw_id = parsed.path[len("/theme-wallpaper/") :]
+                theme_id = unquote(raw_id).strip()
+                if not theme_id or "/" in raw_id or "\\" in theme_id or "\x00" in theme_id:
+                    self._send_json(400, {"error": "invalid theme_id"})
+                    return
+                reg = getattr(outer.kernel, "theme_registry", None)
+                if reg is None:
+                    self._send_json(404, {"error": "theme registry unavailable"})
+                    return
+                resolved = reg.get_wallpaper_file(theme_id)
+                if resolved is None and hasattr(outer.kernel, "_sync_themes"):
+                    with contextlib.suppress(Exception):
+                        outer.kernel._sync_themes()
+                    resolved = reg.get_wallpaper_file(theme_id)
+                if resolved is None:
+                    self._send_json(404, {"error": "wallpaper not found"})
+                    return
+                target, mime_type = resolved
+                try:
+                    data = target.read_bytes()
+                except OSError:
+                    self._send_json(404, {"error": "wallpaper unreadable"})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", mime_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "private, max-age=300")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(data)
 
             def _extract_plugin_ui_token(self, parsed: Any) -> str | None:
                 qs = parse_qs(parsed.query, keep_blank_values=False)

@@ -19,6 +19,11 @@ import {
   unregisterPluginKeybinding,
   unregisterPluginKeybindingsForView,
 } from '../../state/keybindings';
+import {
+  registerPluginComposerAction,
+  unregisterPluginComposerAction,
+  unregisterPluginComposerActionsForView,
+} from '../../state/composerActions';
 import { Button, ConfirmDialog, Icon, cx } from '../ui';
 import {
   MAX_COMPOSER_INSERT_LENGTH,
@@ -171,6 +176,7 @@ export function SandboxedWebview({
       clearRefreshTimer();
       clearRpcTimers();
       unregisterPluginKeybindingsForView(pluginId, viewId);
+      unregisterPluginComposerActionsForView(pluginId, viewId);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
@@ -426,6 +432,37 @@ export function SandboxedWebview({
           const detail: WebviewComposerInsertDetail = { pluginId, text: bounded, mode };
           window.dispatchEvent(new CustomEvent(WEBVIEW_COMPOSER_INSERT_EVENT, { detail }));
         }
+        return;
+      }
+
+      if (type === 'tobi:composer:register_action') {
+        const actionId = typeof msg.id === 'string' ? msg.id.trim() : '';
+        const label = typeof msg.label === 'string' ? msg.label.trim() : '';
+        const icon = typeof msg.icon === 'string' ? msg.icon.trim() : undefined;
+        const tooltip = typeof msg.tooltip === 'string' ? msg.tooltip.trim() : undefined;
+        const disabled = Boolean(msg.disabled);
+        registerPluginComposerAction({
+          pluginId,
+          viewId,
+          id: actionId,
+          label,
+          icon,
+          tooltip,
+          disabled,
+          onTrigger: (draft) => {
+            postToIframe({
+              type: 'tobi:composer:action_triggered',
+              id: actionId,
+              draft,
+            });
+          },
+        });
+        return;
+      }
+
+      if (type === 'tobi:composer:unregister_action') {
+        const actionId = typeof msg.id === 'string' ? msg.id.trim() : '';
+        unregisterPluginComposerAction(pluginId, actionId);
         return;
       }
 

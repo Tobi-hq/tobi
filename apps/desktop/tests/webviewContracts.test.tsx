@@ -19,6 +19,13 @@ import {
   setPluginKeybindingOverride,
   unregisterPluginKeybinding,
 } from '../src/renderer/state/keybindings';
+import {
+  clearPluginComposerActions,
+  getPluginComposerActions,
+  registerPluginComposerAction,
+  unregisterPluginComposerAction,
+  unregisterPluginComposerActionsForView,
+} from '../src/renderer/state/composerActions';
 import { formatPermissionDiffEntries } from '../src/renderer/components/plugins/PluginModals';
 import { applyPluginThemeById } from '../src/renderer/state/theme';
 import type { TobiRpcClient } from '../src/rpc/client';
@@ -124,6 +131,12 @@ describe('WebView RPC permissions & param binding (P0-1)', () => {
     ).toEqual({
       ok: true,
       params: { tokens: { '--primary': '#38bdf8' }, replace: true, plugin_id: 'acme/studio' },
+    });
+    expect(
+      bindWebviewRpcParams('theme.override', { clear: true }, null, 'acme/studio'),
+    ).toEqual({
+      ok: true,
+      params: { clear: true, plugin_id: 'acme/studio' },
     });
     expect(
       bindWebviewRpcParams('theme.clear_override', { plugin_id: 'forged/other' }, null, 'acme/studio'),
@@ -296,6 +309,57 @@ describe('WebView Composer Insert helper (tobi:composer:insert)', () => {
     );
     expect(mergeComposerInsertText('Old draft', 'New draft', 'replace')).toBe('New draft');
     expect(mergeComposerInsertText('Keep me', '')).toBe('Keep me');
+  });
+});
+
+describe('Declarative Plugin Composer Actions (tobi:composer:register_action)', () => {
+  it('registers, updates, triggers with draft text, and cleans up on unregister/view unmount', () => {
+    clearPluginComposerActions();
+    const onTrigger = vi.fn();
+
+    const first = registerPluginComposerAction({
+      pluginId: 'acme/prompt-polish',
+      viewId: 'panel',
+      id: 'polish',
+      label: 'Polish',
+      icon: 'auto_awesome',
+      tooltip: 'Optimize prompt',
+      onTrigger,
+    });
+    expect(first?.fullId).toBe('acme/prompt-polish:polish');
+    expect(getPluginComposerActions()).toHaveLength(1);
+
+    // Same id updates in place
+    registerPluginComposerAction({
+      pluginId: 'acme/prompt-polish',
+      viewId: 'panel',
+      id: 'polish',
+      label: 'Polishing…',
+      disabled: true,
+      onTrigger,
+    });
+    expect(getPluginComposerActions()).toHaveLength(1);
+    expect(getPluginComposerActions()[0].label).toBe('Polishing…');
+    expect(getPluginComposerActions()[0].disabled).toBe(true);
+
+    // Trigger forwards current draft text
+    getPluginComposerActions()[0].onTrigger('fix this bug');
+    expect(onTrigger).toHaveBeenCalledWith('fix this bug');
+
+    // Unregister by view cleans up
+    unregisterPluginComposerActionsForView('acme/prompt-polish', 'panel');
+    expect(getPluginComposerActions()).toHaveLength(0);
+
+    // Explicit unregister
+    registerPluginComposerAction({
+      pluginId: 'acme/prompt-polish',
+      viewId: 'panel',
+      id: 'translate',
+      label: 'Translate',
+      onTrigger,
+    });
+    expect(unregisterPluginComposerAction('acme/prompt-polish', 'translate')).toBe(true);
+    expect(getPluginComposerActions()).toHaveLength(0);
   });
 });
 

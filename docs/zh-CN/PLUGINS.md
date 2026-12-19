@@ -479,6 +479,7 @@ Tobi 的前端可扩展性支持严格通过 `tobi-app-server` 路由的**两个
    - `tobi:shortcut:register` / `tobi:shortcut:unregister`（`iframe` -> Host）与 `tobi:shortcut:result` / `tobi:shortcut:triggered`（Host -> `iframe`）：受控插件快捷键（`{ id, accelerator, label, scope? }`）。核心快捷键优先级永远最高，冲突时返回 `{ type: "tobi:shortcut:result", id, ok: false, reason: "conflict" }` 拒绝抢占；未冲突的快捷键会登记进「设置 -> 快捷键」供用户改键或禁用，触发时向对应 `iframe` 回传 `{ type: "tobi:shortcut:triggered", id }`。
    - `tobi:navigate_thread`（`iframe` -> Host）：请求宿主将主视图切换到指定会话 `{ thread_id }`（零安全风险，适用于通知卡片与桌宠气泡）。
    - `tobi:composer:insert`（`iframe` -> Host）：将 `{ text, mode?: "append" | "replace" }` 填入当前输入框草稿（仅填草稿，**绝不**自动发送）。
+   - `tobi:composer:register_action` / `tobi:composer:unregister_action`（`iframe` -> Host）与 `tobi:composer:action_triggered`（Host -> `iframe`）：在聊天输入框工具栏安全挂载原生风格声明式按钮（`{ id, label, icon?, tooltip?, disabled? }`），零宿主 DOM 暴露；点击时向对应 `iframe` 回传 `{ type: "tobi:composer:action_triggered", id, draft }`，WebView 卸载时自动反注册。
    - `tobi:notify`（`iframe` -> Host）：非侵入式 Toast/横幅通知请求。
    - `tobi:open_external`（`iframe` -> Host）：由宿主中介的外部 URL 确认提示（仅限 `https://`）。
 5. **后端只读生命周期事件总线（`@app.on_event`）**：

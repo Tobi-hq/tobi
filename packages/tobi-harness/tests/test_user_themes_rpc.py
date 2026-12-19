@@ -149,3 +149,77 @@ class TestUserThemesAndDeleteRpc(TestCase):
                     store.close()
 
         asyncio.run(_run())
+
+    def test_theme_wallpaper_magic_byte_validation_and_rejection(self) -> None:
+        from tobi_harness.plugins.themes import detect_wallpaper_magic, validate_wallpaper_spec
+
+        # Magic byte detection
+        assert detect_wallpaper_magic(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8) == ("image/png", "image")
+        assert detect_wallpaper_magic(b"\xff\xd8\xff\xe0" + b"\x00" * 12) == ("image/jpeg", "image")
+        assert detect_wallpaper_magic(b"RIFF\x00\x00\x00\x00WEBP\x00\x00\x00\x00") == (
+            "image/webp",
+            "image",
+        )
+        assert detect_wallpaper_magic(b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00") == (
+            "image/avif",
+            "image",
+        )
+        assert detect_wallpaper_magic(b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00") == (
+            "video/mp4",
+            "video",
+        )
+        assert detect_wallpaper_magic(b"\x1a\x45\xdf\xa3" + b"\x00" * 12) == ("video/webm", "video")
+        assert detect_wallpaper_magic(b"<svg xmlns='http://www.w3.org/2000/svg'/>") is None
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_str:
+            user_dir = Path(tmp_str)
+            png_path = user_dir / "bg.png"
+            png_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 24)
+            fake_png = user_dir / "spoofed.png"
+            fake_png.write_bytes(b"<script>alert(1)</script>")
+
+            spec = validate_wallpaper_spec(
+                {"file": "bg.png", "opacity": 0.3, "blur": 6, "glass": True},
+                base_dir=user_dir,
+                full_theme_id="user:whale",
+            )
+            assert spec is not None
+            assert spec.kind == "image"
+            assert spec.mime_type == "image/png"
+            assert spec.opacity == 0.3
+            assert spec.blur == 6
+            assert spec.glass is True
+            assert spec.url == "/theme-wallpaper/user%3Awhale"
+
+            # Reject remote URL, SVG, path traversal, and spoofed magic bytes
+            for bad in (
+                {"file": "https://cdn.example.com/bg.png"},
+                {"file": "bg.svg"},
+                {"file": "../outside.png"},
+                {"file": "spoofed.png"},
+            ):
+                with self.assertRaises(RpcError):
+                    validate_wallpaper_spec(bad, base_dir=user_dir, full_theme_id="user:bad")
+
+            # Verify ThemeRegistry registers wallpaper and serves via get_wallpaper_file
+            (user_dir / "whale.json").write_text(
+                json.dumps(
+                    {
+                        "id": "whale",
+                        "name": "Whale Glass",
+                        "appearance": "dark",
+                        "tokens": {"--primary": "#38bdf8"},
+                        "wallpaper": {"file": "bg.png", "opacity": 0.25, "blur": 4, "glass": True},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            reg = ThemeRegistry(user_themes_dir=user_dir)
+            listed = reg.sync_from_installed([], user_themes_dir=user_dir)
+            assert len(listed) == 1
+            assert listed[0]["wallpaper"]["url"] == "/theme-wallpaper/user%3Awhale"
+            assert "abs_path" not in listed[0]["wallpaper"]
+            wp_file = reg.get_wallpaper_file("user:whale")
+            assert wp_file is not None
+            assert wp_file[0].resolve() == png_path.resolve()
+            assert wp_file[1] == "image/png"

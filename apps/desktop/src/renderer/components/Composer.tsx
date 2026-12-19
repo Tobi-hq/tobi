@@ -513,6 +513,7 @@ export const Composer = memo(function Composer({
 
           <ComposerRightControls
             compact={compact}
+            draftText={value}
             tierRef={st.tierRef}
             tierOpen={st.tierOpen}
             activeTier={activeTier}

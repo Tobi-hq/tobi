@@ -56,6 +56,10 @@ settings.userThemeSource: 用户主题
 settings.deleteTheme: 删除主题
 settings.themeDeleted: 已删除主题「{name}」。
 settings.themeDeleteFailed: 删除主题失败：{error}
+settings.themeWallpaperTitle: 主题壁纸
+settings.themeWallpaperDesc: 渲染当前主题附带的本地静态图片或静音循环视频壁纸。
+settings.themeWallpaperOpacity: 壁纸透明度（{pct}%）
+settings.themeWallpaperBlur: 壁纸模糊度（{px}px）
 settings.extAppearanceSandbox: 扩展外观与沙箱控制
 settings.extPanelsTitle: 插件自定义设置面板
 settings.extControlsTitle: 插件控制项
