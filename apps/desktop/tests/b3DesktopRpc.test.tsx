@@ -131,14 +131,14 @@ describe('P2-5: SandboxedWebview & DeclarativeUiRenderer async robustness', () =
       />,
     );
 
-    // Switch threadId before first mintToken resolves
+    // Switch viewId before first mintToken resolves
     rerender(
       <TestProviders>
         <FeedbackProvider>
           <SandboxedWebview
             client={client}
             pluginId="acme/demo"
-            viewId="panel"
+            viewId="panel-2"
             slot="inspector_tab"
             threadId="thr-2"
           />
@@ -248,6 +248,7 @@ describe('P2-5: SandboxedWebview & DeclarativeUiRenderer async robustness', () =
     });
 
     // Advance to proactive token refresh (90s - 30s buffer = 60s total; already advanced 30.01s)
+    const initialSrc = iframe.getAttribute('src');
     const tokenCallsBefore = call.mock.calls.filter(([m]) => m === 'plugin.ui.token').length;
     await act(async () => {
       vi.advanceTimersByTime(35_000);
@@ -256,6 +257,14 @@ describe('P2-5: SandboxedWebview & DeclarativeUiRenderer async robustness', () =
     });
     const tokenCallsAfter = call.mock.calls.filter(([m]) => m === 'plugin.ui.token').length;
     expect(tokenCallsAfter).toBe(tokenCallsBefore + 1);
+    // Silent background token refresh must NOT reload iframe src, and must post `tobi:token_refreshed`.
+    expect(iframe.getAttribute('src')).toBe(initialSrc);
+    expect(posted).toContainEqual(
+      expect.objectContaining({
+        type: 'tobi:token_refreshed',
+        url: expect.stringContaining('tok-'),
+      }),
+    );
 
     // Unmount and verify no further refresh timers fire
     unmount();
