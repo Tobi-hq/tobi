@@ -110,6 +110,10 @@ export function SandboxedWebview({
   const isOverlay = slot === 'workbench.overlay';
   const [overlaySize, setOverlaySize] = useState<{ width: number; height: number } | null>(null);
   const [overlayOffset, setOverlayOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [overlayHitMode, setOverlayHitMode] = useState<{
+    rects: Array<{ x: number; y: number; w: number; h: number }>;
+    full: boolean;
+  } | null>(null);
   const overlaySizeRef = useRef<{ width: number; height: number } | null>(null);
   overlaySizeRef.current = overlaySize;
 
@@ -307,6 +311,25 @@ export function SandboxedWebview({
         return;
       }
 
+      if (type === 'tobi:hit_rects' && isOverlay) {
+        const rawRects = Array.isArray(msg.rects) ? msg.rects : [];
+        const full = Boolean(msg.full);
+        const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+        for (const item of rawRects.slice(0, 32)) {
+          if (!item || typeof item !== 'object') continue;
+          const r = item as Record<string, unknown>;
+          const x = typeof r.x === 'number' && Number.isFinite(r.x) ? Math.round(r.x) : null;
+          const y = typeof r.y === 'number' && Number.isFinite(r.y) ? Math.round(r.y) : null;
+          const w = typeof r.w === 'number' && Number.isFinite(r.w) ? Math.round(r.w) : null;
+          const h = typeof r.h === 'number' && Number.isFinite(r.h) ? Math.round(r.h) : null;
+          if (x !== null && y !== null && w !== null && h !== null && w > 0 && h > 0) {
+            rects.push({ x, y, w, h });
+          }
+        }
+        setOverlayHitMode({ rects, full });
+        return;
+      }
+
       if (type === 'tobi:notify') {
         const message = typeof msg.message === 'string' ? msg.message.trim() : '';
         const level =
@@ -434,27 +457,50 @@ export function SandboxedWebview({
     threadId,
   ]);
 
-  const overlayCollapsed = isOverlay && overlaySize !== null && (overlaySize.width === 0 || overlaySize.height === 0);
+  const isFullStageOverlay = isOverlay && overlayHitMode !== null;
+  const fullStageClipPath = isFullStageOverlay
+    ? overlayHitMode.full
+      ? undefined
+      : overlayHitMode.rects.length === 0
+        ? 'inset(100%)'
+        : `path("${overlayHitMode.rects
+            .map((r) => `M ${r.x} ${r.y} H ${r.x + r.w} V ${r.y + r.h} H ${r.x} Z`)
+            .join(' ')}")`
+    : undefined;
+  const fullStageEmpty =
+    isFullStageOverlay && !overlayHitMode.full && overlayHitMode.rects.length === 0;
+  const overlayCollapsed =
+    !isFullStageOverlay &&
+    isOverlay &&
+    overlaySize !== null &&
+    (overlaySize.width === 0 || overlaySize.height === 0);
 
   return (
     <div
       style={
-        isOverlay
-          ? {
-              ...(overlaySize ? { width: overlaySize.width, height: overlaySize.height } : {}),
-              ...(overlayOffset.x !== 0 || overlayOffset.y !== 0
-                ? { transform: `translate3d(${overlayOffset.x}px, ${overlayOffset.y}px, 0)` }
-                : {}),
-            }
-          : undefined
+        isFullStageOverlay
+          ? { clipPath: fullStageClipPath }
+          : isOverlay
+            ? {
+                ...(overlaySize ? { width: overlaySize.width, height: overlaySize.height } : {}),
+                ...(overlayOffset.x !== 0 || overlayOffset.y !== 0
+                  ? { transform: `translate3d(${overlayOffset.x}px, ${overlayOffset.y}px, 0)` }
+                  : {}),
+              }
+            : undefined
       }
       className={cx(
-        isOverlay
+        isFullStageOverlay
           ? cx(
-              'relative flex min-h-0 flex-col border-0 bg-transparent',
-              overlayCollapsed ? 'pointer-events-none overflow-hidden' : 'overflow-visible',
+              'fixed inset-0 z-20 border-0 bg-transparent',
+              fullStageEmpty ? 'pointer-events-none' : 'pointer-events-auto',
             )
-          : 'relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest',
+          : isOverlay
+            ? cx(
+                'relative flex min-h-0 flex-col border-0 bg-transparent',
+                overlayCollapsed ? 'pointer-events-none overflow-hidden' : 'overflow-visible',
+              )
+            : 'relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest',
         className,
       )}
     >
@@ -497,9 +543,11 @@ export function SandboxedWebview({
           referrerPolicy="no-referrer"
           onLoad={handleLoad}
           style={
-            isOverlay && overlaySize
-              ? { width: overlaySize.width, height: overlaySize.height, minHeight: 0 }
-              : { minHeight }
+            isFullStageOverlay
+              ? { width: '100%', height: '100%', minHeight: 0 }
+              : isOverlay && overlaySize
+                ? { width: overlaySize.width, height: overlaySize.height, minHeight: 0 }
+                : { minHeight }
           }
           className="h-full w-full flex-1 border-0 bg-transparent"
         />
