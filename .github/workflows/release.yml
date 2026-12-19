@@ -237,8 +237,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        if: ${{ matrix.os != 'm4-mac-mini' }}
         with:
           python-version: "3.12"
+      - name: Use local Python on m4-mac-mini
+        if: ${{ matrix.os == 'm4-mac-mini' }}
+        shell: bash
+        run: |
+          export PATH="/opt/homebrew/opt/python@3.12/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          PY_BIN="$(command -v python3.12 || command -v python3.13 || command -v python3.14 || command -v python3.15 || command -v python3.11 || true)"
+          if [ -z "$PY_BIN" ]; then
+            echo "::error::No Python >= 3.11 found on m4-mac-mini"
+            exit 1
+          fi
+          echo "Using local Python: $PY_BIN ($($PY_BIN --version))"
+          rm -rf "$RUNNER_TEMP/tobi-tui-venv"
+          "$PY_BIN" -m venv "$RUNNER_TEMP/tobi-tui-venv"
+          echo "$RUNNER_TEMP/tobi-tui-venv/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
       - name: Compile tobi-tui-native
         shell: bash
         run: |
@@ -284,13 +301,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        if: ${{ matrix.os != 'm4-mac-mini' }}
         with:
           python-version: "3.12"
       - uses: actions/setup-node@v4
+        if: ${{ matrix.os != 'm4-mac-mini' }}
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - name: Use local Python & Node on m4-mac-mini
+        if: ${{ matrix.os == 'm4-mac-mini' }}
+        shell: bash
+        run: |
+          export PATH="/opt/homebrew/opt/python@3.12/bin:/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          PY_BIN="$(command -v python3.12 || command -v python3.13 || command -v python3.14 || command -v python3.15 || command -v python3.11 || true)"
+          if [ -z "$PY_BIN" ]; then
+            echo "::error::No Python >= 3.11 found on m4-mac-mini"
+            exit 1
+          fi
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::Node.js not found on m4-mac-mini"
+            exit 1
+          fi
+          echo "Using local Python: $PY_BIN ($($PY_BIN --version))"
+          echo "Using local Node: $(command -v node) ($(node --version))"
+          rm -rf "$RUNNER_TEMP/tobi-desktop-venv"
+          "$PY_BIN" -m venv "$RUNNER_TEMP/tobi-desktop-venv"
+          echo "$RUNNER_TEMP/tobi-desktop-venv/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/node@22/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
       - name: Stamp x.x.x.YYYYMMDD version
         shell: bash
         run: |
