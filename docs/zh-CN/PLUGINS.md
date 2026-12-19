@@ -477,8 +477,12 @@ Tobi 的前端可扩展性支持严格通过 `tobi-app-server` 路由的**两个
    - `tobi:activity`（Host -> `iframe`）：脱敏后的 `ActivityEvent` 脉冲（`{ agent_state, tool_kind?, kv_hit_rate?, ttl_expired }`，其中 `agent_state` 为 `"idle" | "thinking" | "running_tool" | "awaiting_approval" | "folding" | "completed" | "error"`，`tool_kind` 为 `"read" | "edit" | "shell" | "search" | "other" | null`），使桌宠与伴侣组件能够做出响应，而不会接收原始提示词、文件内容或密钥。
    - `tobi:rpc`（`iframe` -> Host -> `tobi-app-server`）：严格限制在插件自身 `ext.<publisher>.<name>.*` 命名空间，以及 `[permissions]` 中声明且经用户授权的核心只读方法：`fs.list`、`fs.read`、`git.status`、`git.diff`（需 `fs_read = true`），以及 `thread.list`、`thread.get`、`context.inspect`、`sandbox.session.status`（需 `rpc_read_thread = true`）。其中 `thread.list` / `thread.get` 仅返回只读元数据摘要（`thread_id`、`title`、`updated_at`、`workspace`、`workspace_root`、`project_id`、`sandbox_backend`、`active_turn_id`），绝不暴露密钥或写权限；未授权时严格返回 `-32012`。
    - `tobi:shortcut:register` / `tobi:shortcut:unregister`（`iframe` -> Host）与 `tobi:shortcut:result` / `tobi:shortcut:triggered`（Host -> `iframe`）：受控插件快捷键（`{ id, accelerator, label, scope? }`）。核心快捷键优先级永远最高，冲突时返回 `{ type: "tobi:shortcut:result", id, ok: false, reason: "conflict" }` 拒绝抢占；未冲突的快捷键会登记进「设置 -> 快捷键」供用户改键或禁用，触发时向对应 `iframe` 回传 `{ type: "tobi:shortcut:triggered", id }`。
+   - `tobi:navigate_thread`（`iframe` -> Host）：请求宿主将主视图切换到指定会话 `{ thread_id }`（零安全风险，适用于通知卡片与桌宠气泡）。
+   - `tobi:composer:insert`（`iframe` -> Host）：将 `{ text, mode?: "append" | "replace" }` 填入当前输入框草稿（仅填草稿，**绝不**自动发送）。
    - `tobi:notify`（`iframe` -> Host）：非侵入式 Toast/横幅通知请求。
    - `tobi:open_external`（`iframe` -> Host）：由宿主中介的外部 URL 确认提示（仅限 `https://`）。
+5. **后端只读生命周期事件总线（`@app.on_event`）**：
+   Python 稳定层插件（`tobi-plugin-sdk`）可通过 `@app.on_event("turn.started" | "turn.completed" | "turn.error" | "approval.requested" | "question.requested" | "tool.after" | "*")` 订阅非阻塞、脱敏后的只读生命周期事件。事件载荷仅包含安全元数据（`thread_id`、`turn_id`、`thread_title`、`workspace`、`tool_name`、`ok`、脱敏后的 `error_message`/`reason` 等），绝不暴露密钥、原始工具参数或命令输出。
 
 ### 6.4 纯数据主题插件（`[[capabilities.themes]]`）
 

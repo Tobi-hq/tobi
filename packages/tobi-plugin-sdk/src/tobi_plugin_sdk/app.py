@@ -9,9 +9,11 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from .models import (
+    LIFECYCLE_EVENTS,
     CommandContext,
     CommandDefinition,
     CommandResult,
+    EventContext,
     MentionContent,
     MentionContext,
     MentionDefinition,
@@ -312,6 +314,7 @@ class PluginApp:
         self.triggers: dict[str, RegisteredTrigger] = {}
         self.sinks: dict[str, RegisteredSink] = {}
         self.mention_providers: dict[str, RegisteredMentionProvider] = {}
+        self.event_handlers: dict[str, list[HandlerFn]] = {}
         self._startup_hooks: list[Callable[..., Any]] = []
         self._shutdown_hooks: list[Callable[..., Any]] = []
 
@@ -616,6 +619,29 @@ class PluginApp:
 
         return decorator
 
+    def on_event(self, *event_names: str) -> Callable[[HandlerFn], HandlerFn]:
+        """Register a read-only lifecycle event listener on the plugin host bus.
+
+        Supported event names (``LIFECYCLE_EVENTS``):
+        ``turn.started``, ``turn.completed``, ``turn.error``,
+        ``approval.requested``, ``question.requested``, ``tool.after``,
+        or ``"*"`` (all supported lifecycle events).
+        """
+        targets = [str(e).strip() for e in event_names if str(e).strip()] or ["*"]
+        for ev in targets:
+            if ev != "*" and ev not in LIFECYCLE_EVENTS:
+                allowed = ", ".join(sorted(LIFECYCLE_EVENTS))
+                raise ValueError(
+                    f"Unknown lifecycle event {ev!r}; expected '*' or one of: {allowed}"
+                )
+
+        def decorator(fn: HandlerFn) -> HandlerFn:
+            for ev in targets:
+                self.event_handlers.setdefault(ev, []).append(fn)
+            return fn
+
+        return decorator
+
     # -- Direct invocation helpers (for unit testing plugins directly) -------
 
     async def call_tool(
@@ -761,6 +787,30 @@ class PluginApp:
         raw = await invoke_adapted(reg.resolve_handler, call_ctx, item_id)
         return coerce_mention_content(raw, item_id=item_id)
 
+    async def dispatch_event(
+        self,
+        event: str,
+        payload: dict[str, Any] | None = None,
+        ctx: EventContext | None = None,
+    ) -> int:
+        """Invoke all ``@app.on_event`` handlers subscribed to ``event`` or ``"*"``."""
+        handlers = list(self.event_handlers.get(event, [])) + list(self.event_handlers.get("*", []))
+        if not handlers:
+            return 0
+        data = dict(payload or {})
+        call_ctx = ctx or EventContext(
+            plugin_id=self.plugin_id or "",
+            event=event,
+            thread_id=str(data.get("thread_id") or ""),
+            turn_id=str(data.get("turn_id") or ""),
+            workspace_root=str(data.get("workspace") or data.get("workspace_root") or ""),
+        )
+        dispatched = 0
+        for fn in handlers:
+            await invoke_adapted(fn, call_ctx, dict(data))
+            dispatched += 1
+        return dispatched
+
     def describe(self, *, rpc_prefix: str = "") -> dict[str, Any]:
         return {
             "tools": [t.definition.model_dump() for t in self.tools.values()],
@@ -777,6 +827,7 @@ class PluginApp:
             "triggers": [t.definition.model_dump() for t in self.triggers.values()],
             "sinks": [s.definition.model_dump() for s in self.sinks.values()],
             "mentions": [m.definition.model_dump() for m in self.mention_providers.values()],
+            "event_subscriptions": sorted(self.event_handlers.keys()),
         }
 
 

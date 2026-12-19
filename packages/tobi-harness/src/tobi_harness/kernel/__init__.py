@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
+import re
 import weakref
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -48,6 +50,20 @@ from .turn_approvals import KernelApprovalsMixin
 from .turn_attachments import KernelAttachmentsMixin
 from .turn_builders import KernelBuildersMixin
 from .turns import KernelTurnsMixin
+
+_SECRET_REDACT_RE = re.compile(
+    r"(?i)(?:sk-[a-z0-9_-]{8,}|bearer\s+[a-z0-9._-]{8,}|(?:api[_-]?key|secret|token|password)\s*[:=]\s*\S+)"
+)
+
+
+def _sanitize_event_text(raw: Any, *, max_len: int = 240) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    redacted = _SECRET_REDACT_RE.sub("[REDACTED]", text)
+    if len(redacted) > max_len:
+        return redacted[:max_len] + "…"
+    return redacted
 
 
 class ServerKernel(
@@ -244,7 +260,112 @@ class ServerKernel(
                         asyncio.create_task(res)
                 except Exception:  # noqa: BLE001
                     pass
+        self._maybe_dispatch_plugin_lifecycle_event(
+            thread_id, event, payload, envelope["timestamp"], st
+        )
         return seq
+
+    def _build_plugin_lifecycle_event(
+        self,
+        thread_id: str,
+        event: str,
+        payload: dict[str, Any],
+        timestamp: str,
+        st: ThreadState | None,
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Map internal thread events to sanitized, read-only plugin lifecycle events."""
+        title = st.title if st else None
+        workspace = st.workspace_root if st else None
+        base: dict[str, Any] = {
+            "thread_id": thread_id,
+            "thread_title": title,
+            "workspace": workspace,
+            "timestamp": timestamp,
+        }
+        if event == "turn.started":
+            return (
+                "turn.started",
+                {**base, "turn_id": payload.get("turn_id")},
+            )
+        if event == "turn.completed":
+            return (
+                "turn.completed",
+                {**base, "turn_id": payload.get("turn_id"), "status": "completed"},
+            )
+        if event in ("error", "turn.error"):
+            err_obj = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+            return (
+                "turn.error",
+                {
+                    **base,
+                    "turn_id": payload.get("turn_id"),
+                    "error_type": str(err_obj.get("type") or payload.get("error_type") or "Error"),
+                    "error_message": _sanitize_event_text(
+                        err_obj.get("message") or payload.get("message") or ""
+                    ),
+                },
+            )
+        if event == "approval.requested":
+            appr = payload.get("approval") if isinstance(payload.get("approval"), dict) else payload
+            return (
+                "approval.requested",
+                {
+                    **base,
+                    "turn_id": appr.get("turn_id") or payload.get("turn_id"),
+                    "approval_id": appr.get("approval_id"),
+                    "tool_name": appr.get("tool_name") or appr.get("tool"),
+                    "reason": _sanitize_event_text(appr.get("reason") or ""),
+                },
+            )
+        if event == "question.requested":
+            q = payload.get("question") if isinstance(payload.get("question"), dict) else payload
+            questions = q.get("questions") if isinstance(q.get("questions"), list) else []
+            return (
+                "question.requested",
+                {
+                    **base,
+                    "turn_id": q.get("turn_id") or payload.get("turn_id"),
+                    "question_id": q.get("question_id"),
+                    "title": _sanitize_event_text(q.get("title") or "", max_len=120),
+                    "question_count": len(questions),
+                },
+            )
+        if event == "item.completed" and payload.get("kind") == "tool_call":
+            res_obj = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            exit_code = res_obj.get("exit_code")
+            ok = bool(res_obj.get("ok", exit_code == 0 if isinstance(exit_code, int) else True))
+            return (
+                "tool.after",
+                {
+                    **base,
+                    "turn_id": payload.get("turn_id"),
+                    "item_id": payload.get("item_id"),
+                    "tool_name": payload.get("tool_name") or payload.get("tool") or "",
+                    "ok": ok,
+                    "exit_code": exit_code if isinstance(exit_code, int) else None,
+                },
+            )
+        return None
+
+    def _maybe_dispatch_plugin_lifecycle_event(
+        self,
+        thread_id: str,
+        event: str,
+        payload: dict[str, Any],
+        timestamp: str,
+        st: ThreadState | None,
+    ) -> None:
+        host = getattr(self, "plugin_host", None)
+        if host is None or not host.is_running:
+            return
+        mapped = self._build_plugin_lifecycle_event(thread_id, event, payload, timestamp, st)
+        if mapped is None:
+            return
+        plugin_event, safe_payload = mapped
+        if not host.has_event_subscribers(plugin_event):
+            return
+        with contextlib.suppress(RuntimeError):
+            asyncio.create_task(host.dispatch_event(plugin_event, safe_payload))
 
     def subscribe_global(
         self, callback: Callable[[str, dict[str, Any]], Any]

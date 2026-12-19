@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   bindWebviewRpcParams,
   isAllowedWebviewRpcMethod,
+  mergeComposerInsertText,
   resolveScopedPluginUrl,
   sanitizeWebviewRpcResult,
 } from '../src/renderer/components/plugins/sandboxedWebviewHelpers';
@@ -251,6 +252,20 @@ describe('Controlled Plugin Keybindings', () => {
     expect(unregisterPluginKeybinding('acme/compat', 'toggle-compat')).toBe(true);
     expect(getPluginKeybindings()).toHaveLength(0);
     resetAllPluginKeybindingOverrides();
+  });
+});
+
+describe('WebView Composer Insert helper (tobi:composer:insert)', () => {
+  it('appends with smart spacing, supports replace mode, and never empties existing draft on empty input', () => {
+    expect(mergeComposerInsertText('', '@"picks/btn.json"')).toBe('@"picks/btn.json"');
+    expect(mergeComposerInsertText('Inspect', '@"picks/btn.json"')).toBe(
+      'Inspect @"picks/btn.json"',
+    );
+    expect(mergeComposerInsertText('Inspect ', '@"picks/btn.json"')).toBe(
+      'Inspect @"picks/btn.json"',
+    );
+    expect(mergeComposerInsertText('Old draft', 'New draft', 'replace')).toBe('New draft');
+    expect(mergeComposerInsertText('Keep me', '')).toBe('Keep me');
   });
 });
 

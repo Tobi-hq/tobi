@@ -238,6 +238,42 @@ export function resolveScopedPluginUrl(
   }
 }
 
+export const WEBVIEW_NAVIGATE_THREAD_EVENT = 'tobi:webview-navigate-thread';
+export const WEBVIEW_COMPOSER_INSERT_EVENT = 'tobi:webview-composer-insert';
+export const MAX_COMPOSER_INSERT_LENGTH = 32_000;
+
+export interface WebviewNavigateThreadDetail {
+  pluginId: string;
+  threadId: string;
+}
+
+export interface WebviewComposerInsertDetail {
+  pluginId: string;
+  text: string;
+  mode: 'append' | 'replace';
+}
+
+/**
+ * Merge plugin-inserted draft text into the active composer draft without
+ * ever auto-sending. Defaults to `append` with smart spacing.
+ */
+export function mergeComposerInsertText(
+  current: string,
+  insertText: string,
+  mode: 'append' | 'replace' = 'append',
+): string {
+  const bounded =
+    insertText.length > MAX_COMPOSER_INSERT_LENGTH
+      ? insertText.slice(0, MAX_COMPOSER_INSERT_LENGTH)
+      : insertText;
+  if (!bounded) return current;
+  if (mode === 'replace' || !current) return bounded;
+  if (/\s$/.test(current) || /^\s/.test(bounded)) {
+    return `${current}${bounded}`;
+  }
+  return `${current} ${bounded}`;
+}
+
 /** Strip sensitive fields and return only coarse agent activity telemetry. */
 export function sanitizeActivityEvent(
   activity: ActivityEvent | null | undefined,

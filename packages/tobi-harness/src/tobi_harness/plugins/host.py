@@ -105,6 +105,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._backend_owner: dict[str, str] = {}
         self._provider_owner: dict[str, str] = {}
         self._protocol_owner: dict[str, str] = {}
+        self._event_subscribers: dict[str, set[str]] = {}
         self._provider_stream_listeners: dict[str, Callable[[dict[str, Any]], Any]] = {}
         self._sandbox_sessions: weakref.WeakSet[Any] = weakref.WeakSet()
         self._stderr_tail: list[str] = []
@@ -267,6 +268,29 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._backend_owner.clear()
         self._provider_owner.clear()
         self._protocol_owner.clear()
+        self._event_subscribers.clear()
+
+    def has_event_subscribers(self, event: str) -> bool:
+        """Return True if at least one loaded plugin subscribes to ``event`` or ``'*'``."""
+        if not self.is_running:
+            return False
+        return bool(self._event_subscribers.get(event) or self._event_subscribers.get("*"))
+
+    async def dispatch_event(self, event: str, payload: dict[str, Any]) -> None:
+        """Broadcast a sanitized read-only lifecycle event as a non-blocking notification."""
+        if not self.has_event_subscribers(event):
+            return
+        with contextlib.suppress(Exception):
+            await self._send_json(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "event.dispatch",
+                    "params": {
+                        "event": event,
+                        "payload": dict(payload),
+                    },
+                }
+            )
         self._provider_stream_listeners.clear()
 
     async def _terminate_proc(self) -> None:
@@ -625,6 +649,10 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             proto_key = str(proto.get("protocol_id") or "").strip().lower()
             if proto_key:
                 self._protocol_owner[proto_key] = spec.plugin_id
+        for ev_name in res.get("event_subscriptions", []):
+            ev_key = str(ev_name or "").strip()
+            if ev_key:
+                self._event_subscribers.setdefault(ev_key, set()).add(spec.plugin_id)
         return res
 
     async def load_plugin(self, spec: PluginLoadSpec | dict[str, Any]) -> dict[str, Any]:
@@ -645,6 +673,10 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
             self._provider_owner.pop(k, None)
         for k in [k for k, v in self._protocol_owner.items() if v == plugin_id]:
             self._protocol_owner.pop(k, None)
+        for ev_key in list(self._event_subscribers.keys()):
+            self._event_subscribers[ev_key].discard(plugin_id)
+            if not self._event_subscribers[ev_key]:
+                self._event_subscribers.pop(ev_key, None)
         if not self.is_running:
             return {"plugin_id": plugin_id, "unloaded": True}
         return await self._raw_call("host.unload_plugin", {"plugin_id": plugin_id})

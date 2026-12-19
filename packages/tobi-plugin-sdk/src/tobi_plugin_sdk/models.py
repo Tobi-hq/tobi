@@ -298,6 +298,35 @@ class SinkContext(_CallContext):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+LIFECYCLE_EVENTS: frozenset[str] = frozenset(
+    {
+        "turn.started",
+        "turn.completed",
+        "turn.error",
+        "approval.requested",
+        "question.requested",
+        "tool.after",
+    }
+)
+
+LifecycleEventName = Literal[
+    "turn.started",
+    "turn.completed",
+    "turn.error",
+    "approval.requested",
+    "question.requested",
+    "tool.after",
+    "*",
+]
+
+
+class EventContext(_CallContext):
+    """Context passed to ``@app.on_event(...)`` read-only lifecycle listeners."""
+
+    event: str = ""
+    turn_id: str = ""
+
+
 class MentionContext(_CallContext):
     prefix: str = ""
 

@@ -21,6 +21,9 @@ import {
 } from '../../state/keybindings';
 import { Button, ConfirmDialog, Icon, cx } from '../ui';
 import {
+  MAX_COMPOSER_INSERT_LENGTH,
+  WEBVIEW_COMPOSER_INSERT_EVENT,
+  WEBVIEW_NAVIGATE_THREAD_EVENT,
   bindWebviewRpcParams,
   buildPluginBridgeScopePrefix,
   collectThemeTokens,
@@ -28,6 +31,8 @@ import {
   resolveScopedPluginUrl,
   sanitizeActivityEvent,
   sanitizeWebviewRpcResult,
+  type WebviewComposerInsertDetail,
+  type WebviewNavigateThreadDetail,
 } from './sandboxedWebviewHelpers';
 
 // ---------------------------------------------------------------------------
@@ -365,6 +370,29 @@ export function SandboxedWebview({
           if (parsed.protocol === 'https:') setPendingExternalUrl(parsed.toString());
         } catch {
           /* ignore invalid URLs */
+        }
+        return;
+      }
+
+      if (type === 'tobi:navigate_thread') {
+        const targetThreadId = typeof msg.thread_id === 'string' ? msg.thread_id.trim() : '';
+        if (targetThreadId && targetThreadId.length <= 256) {
+          const detail: WebviewNavigateThreadDetail = { pluginId, threadId: targetThreadId };
+          window.dispatchEvent(new CustomEvent(WEBVIEW_NAVIGATE_THREAD_EVENT, { detail }));
+        }
+        return;
+      }
+
+      if (type === 'tobi:composer:insert') {
+        const rawText = typeof msg.text === 'string' ? msg.text : '';
+        if (rawText) {
+          const bounded =
+            rawText.length > MAX_COMPOSER_INSERT_LENGTH
+              ? rawText.slice(0, MAX_COMPOSER_INSERT_LENGTH)
+              : rawText;
+          const mode = msg.mode === 'replace' ? 'replace' : 'append';
+          const detail: WebviewComposerInsertDetail = { pluginId, text: bounded, mode };
+          window.dispatchEvent(new CustomEvent(WEBVIEW_COMPOSER_INSERT_EVENT, { detail }));
         }
         return;
       }

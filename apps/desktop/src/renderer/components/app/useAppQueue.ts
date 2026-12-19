@@ -198,9 +198,21 @@ export function useAppQueue({
     thread?.thread_id,
   ]);
 
+  const applyComposerDraft = useCallback(
+    (text: string) => {
+      setPendingComposerDraft((prev) => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        text,
+      }));
+      setThreadComposerFocusSeq((n) => n + 1);
+    },
+    [setThreadComposerFocusSeq],
+  );
+
   return {
     activeQueuedMessages,
     pendingComposerDraft,
+    applyComposerDraft,
     enqueueMessage,
     removeQueuedMessage,
     editQueuedMessage,

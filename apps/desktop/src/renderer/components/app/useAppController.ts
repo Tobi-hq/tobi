@@ -26,6 +26,13 @@ import { useAppDerived } from './useAppDerived';
 import { useAppEffects } from './useAppEffects';
 import { useAppKeybindings } from './useAppKeybindings';
 import { useAppQueue } from './useAppQueue';
+import {
+  WEBVIEW_COMPOSER_INSERT_EVENT,
+  WEBVIEW_NAVIGATE_THREAD_EVENT,
+  mergeComposerInsertText,
+  type WebviewComposerInsertDetail,
+  type WebviewNavigateThreadDetail,
+} from '../plugins/sandboxedWebviewHelpers';
 import { useAppShellState } from './useAppShellState';
 import { useAppWorkspace } from './useAppWorkspace';
 import { useSplitPanes } from './useSplitPanes';
@@ -459,6 +466,30 @@ export function useAppController() {
     cancelTurn: actions.cancelTurn,
     setThreadComposerFocusSeq: s.setThreadComposerFocusSeq,
   });
+
+  // Handle plugin WebView `tobi:navigate_thread` and `tobi:composer:insert` bridge events.
+  useEffect(() => {
+    const onNavigateThread = (event: Event) => {
+      const detail = (event as CustomEvent<WebviewNavigateThreadDetail>).detail;
+      const tid = detail?.threadId?.trim();
+      if (!tid) return;
+      s.setView('conversation');
+      void s.openThreadRef.current(tid, 0);
+    };
+    const onComposerInsert = (event: Event) => {
+      const detail = (event as CustomEvent<WebviewComposerInsertDetail>).detail;
+      if (!detail || typeof detail.text !== 'string' || !detail.text) return;
+      const nextText = mergeComposerInsertText(s.promptStore.get(), detail.text, detail.mode);
+      s.promptStore.set(nextText);
+      queue.applyComposerDraft(nextText);
+    };
+    window.addEventListener(WEBVIEW_NAVIGATE_THREAD_EVENT, onNavigateThread);
+    window.addEventListener(WEBVIEW_COMPOSER_INSERT_EVENT, onComposerInsert);
+    return () => {
+      window.removeEventListener(WEBVIEW_NAVIGATE_THREAD_EVENT, onNavigateThread);
+      window.removeEventListener(WEBVIEW_COMPOSER_INSERT_EVENT, onComposerInsert);
+    };
+  }, [queue.applyComposerDraft, s.openThreadRef, s.promptStore, s.setView]);
 
   const agents = useAppAgents({
     client: s.client,

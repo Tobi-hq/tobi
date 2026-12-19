@@ -36,6 +36,7 @@ from .models import (
     PLUGIN_API_VERSION,
     SDK_VERSION,
     CommandContext,
+    EventContext,
     MentionContext,
     RpcContext,
     RunDeliveryPayload,
@@ -383,6 +384,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
             "sink.deliver": self._sink_deliver,
             "mention.search": self._mention_search,
             "mention.resolve": self._mention_resolve,
+            "event.dispatch": self._event_dispatch,
             "plugin.provider.auth_start": self._provider_auth_start,
             "plugin.provider.auth_complete": self._provider_auth_complete,
             "plugin.provider.auth_poll": self._provider_auth_poll,
@@ -623,6 +625,7 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
                 "triggers": [],
                 "sinks": [],
                 "mentions": [],
+                "event_subscriptions": [],
             }
         )
         # Merge manifest-declared triggers/sinks/mentions if not already registered via decorators.
@@ -983,6 +986,52 @@ class PluginHostWorker(SandboxWorkerMixin, ProviderWorkerMixin):
         raw = await invoke_adapted(reg.resolve_handler, ctx, req.item_id)
         content = coerce_mention_content(raw, item_id=req.item_id)
         return content.model_dump()
+
+    async def _event_dispatch(self, params: dict[str, Any]) -> dict[str, Any]:
+        event = str(params.get("event") or "").strip()
+        if not event:
+            return {"dispatched": 0}
+        raw_payload = params.get("payload")
+        payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+        target_plugins = params.get("plugin_ids")
+        allowed_ids = (
+            {str(pid) for pid in target_plugins if isinstance(pid, str)}
+            if isinstance(target_plugins, list)
+            else None
+        )
+        dispatched = 0
+        for plugin_id, loaded in list(self._plugins.items()):
+            if allowed_ids is not None and plugin_id not in allowed_ids:
+                continue
+            app = loaded.app
+            if app is None:
+                continue
+            handlers = list(app.event_handlers.get(event, [])) + list(
+                app.event_handlers.get("*", [])
+            )
+            if not handlers:
+                continue
+            ctx = EventContext(
+                plugin_id=plugin_id,
+                event=event,
+                thread_id=str(payload.get("thread_id") or ""),
+                turn_id=str(payload.get("turn_id") or ""),
+                workspace_root=str(payload.get("workspace") or payload.get("workspace_root") or ""),
+                settings=dict(loaded.settings),
+                secrets=dict(loaded.secrets),
+                permissions=dict(loaded.permissions),
+                host=loaded.host,
+            )
+            for fn in handlers:
+                try:
+                    await invoke_adapted(fn, ctx, dict(payload))
+                    dispatched += 1
+                except Exception as exc:  # noqa: BLE001
+                    await loaded.host.log(
+                        f"on_event({event!r}) failed: {type(exc).__name__}: {exc}",
+                        level="error",
+                    )
+        return {"dispatched": dispatched}
 
     # -- Stdio loop ----------------------------------------------------------
 
