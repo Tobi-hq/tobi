@@ -3,12 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Canonical release version resolver and workspace stamper for Tobi CI/Release.
 
-Enforces the ``x.x.x.YYYYMMDD`` release format (MAJOR.MINOR.PATCH.YYYYMMDD),
-appending the 7-character short commit SHA on ``nightly`` / ``prerelease``
-channels (``x.x.x.YYYYMMDD-<short7>`` for tags/installers, PEP 440
-``x.x.x.YYYYMMDD+g<short7>`` for Python packages, and SemVer
-``x.x.x-nightly.YYYYMMDD.<short7>`` for Desktop ``package.json``) while keeping
-16-bit-safe Windows PE build numbers for ``electron-builder``.
+Uses clean SemVer ``x.x.x`` (MAJOR.MINOR.PATCH) on the ``stable`` channel, and
+the dated ``x.x.x.YYYYMMDD`` format on ``nightly`` / ``prerelease`` channels
+(appending ``-<short7>`` for tags/installers, PEP 440 ``+g<short7>`` for Python
+packages, and ``x.x.x-nightly.YYYYMMDD.<short7>`` for Desktop ``package.json``)
+while keeping 16-bit-safe Windows PE build numbers for ``electron-builder``.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from pathlib import Path
 
 _BASE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
-_FULL_VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)\.(\d{8})(?:-([0-9a-fA-F]{7,40}))?$")
+_FULL_VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)(?:\.(\d{8}))?(?:-([0-9a-fA-F]{7,40}))?$")
 _PYPROJECT_VERSION_RE = re.compile(r'(?m)^(version\s*=\s*")([^"]+)(")')
 _PY_DUNDER_VERSION_RE = re.compile(r'(?m)^(__version__\s*=\s*")([^"]+)(")')
 
@@ -87,22 +86,26 @@ def compute_release_metadata(
     clean_base = _validate_base_version(base_version)
     clean_date, dt = _validate_build_date(build_date)
     short_sha = _validate_commit(commit)
-    numeric_version = f"{clean_base}.{clean_date}"
 
-    if channel in ("nightly", "prerelease") and short_sha:
-        release_version = f"{numeric_version}-{short_sha}"
-        python_version = f"{numeric_version}+g{short_sha}"
-        pre_tag = "nightly" if channel == "nightly" else "rc"
-        desktop_semver = f"{clean_base}-{pre_tag}.{clean_date}.{short_sha}"
+    if channel == "stable":
+        numeric_version = clean_base
+        release_version = clean_base
+        python_version = clean_base
+        desktop_semver = clean_base
     else:
-        release_version = numeric_version
-        python_version = numeric_version
-        if channel == "stable":
-            desktop_semver = clean_base
-        elif channel == "nightly":
-            desktop_semver = f"{clean_base}-nightly.{clean_date}"
+        numeric_version = f"{clean_base}.{clean_date}"
+        if short_sha:
+            release_version = f"{numeric_version}-{short_sha}"
+            python_version = f"{numeric_version}+g{short_sha}"
+            pre_tag = "nightly" if channel == "nightly" else "rc"
+            desktop_semver = f"{clean_base}-{pre_tag}.{clean_date}.{short_sha}"
         else:
-            desktop_semver = f"{clean_base}-rc.{clean_date}"
+            release_version = numeric_version
+            python_version = numeric_version
+            if channel == "nightly":
+                desktop_semver = f"{clean_base}-nightly.{clean_date}"
+            else:
+                desktop_semver = f"{clean_base}-rc.{clean_date}"
 
     tag_name = f"v{release_version}"
     if channel == "stable":
@@ -147,9 +150,10 @@ def stamp_workspace(
 ) -> dict[str, str]:
     """Stamp release version metadata across workspace manifests (for CI builds)."""
     m = _FULL_VERSION_RE.fullmatch(version.strip())
-    if not m:
+    if not m or (channel != "stable" and not m.group(2)):
         raise ValueError(
-            f"Invalid --version {version!r}; expected x.x.x.YYYYMMDD or x.x.x.YYYYMMDD-<shortsha>"
+            f"Invalid --version {version!r} for channel {channel!r}; "
+            "expected x.x.x (stable) or x.x.x.YYYYMMDD[-<shortsha>] (nightly/prerelease)"
         )
     version_sha = m.group(3) or ""
     effective_commit = commit.strip() or version_sha
