@@ -77,6 +77,30 @@ _HIDDEN_IMPORTS = (
     "socksio",
     "certifi",
     "truststore",
+    # Stdlib modules commonly imported by Stable Tier plugins inside the bundled
+    # `tobi-plugin-host` runtime even when `tobi-harness` does not import them directly.
+    "html",
+    "html.parser",
+    "html.entities",
+    "xml.etree.ElementTree",
+    "xml.sax.saxutils",
+    "http.cookies",
+    "urllib.robotparser",
+    "csv",
+    "configparser",
+    "difflib",
+    "shlex",
+    "mimetypes",
+    "decimal",
+    "fractions",
+    "statistics",
+    "gzip",
+    "bz2",
+    "lzma",
+    "zipfile",
+    "tarfile",
+    "hmac",
+    "secrets",
 )
 
 _REQUIRED_BUNDLED_FILES = (
