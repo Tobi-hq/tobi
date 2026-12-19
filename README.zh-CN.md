@@ -30,6 +30,15 @@
   </p>
 </div>
 
+<!--
+  TODO: 在此处放一张 Tobi Desktop 实机截图或 15~20 秒演示 GIF（建议同框展示：主对话流 + 折叠存档卡片 / 遥测 HUD + 右侧 Diff 审查抽屉）。
+  将图片放入 `assets/screenshots/desktop-overview.png`（或 `.gif`）后取消下方注释即可展示：
+
+<p align="center">
+  <img src="assets/screenshots/desktop-overview.png" alt="Tobi Desktop 编程工作台" width="900" />
+</p>
+-->
+
 > *得名于“黑耳鸢”（鳶 / tobi，**Milvus migrans lineatus**）：在庞大代码库上空保持敏锐视野，轻盈敏捷，专为长程工程任务而生而不丢失关键上下文。*
 
 - **代码仓库：** [`github.com/Tobi-hq/tobi`](https://github.com/Tobi-hq/tobi)

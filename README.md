@@ -30,6 +30,15 @@
   </p>
 </div>
 
+<!--
+  TODO: Add a Tobi Desktop screenshot or 15-20s demo GIF here (recommended: workspace + folded archive card / telemetry HUD + diff review drawer).
+  Drop the file at `assets/screenshots/desktop-overview.png` (or `.gif`) and uncomment below:
+
+<p align="center">
+  <img src="assets/screenshots/desktop-overview.png" alt="Tobi Desktop Workbench" width="900" />
+</p>
+-->
+
 > *Named after the black-eared kite (黑耳鸢 / 鳶 / tobi, **Milvus migrans lineatus**): keen-eyed over sprawling codebases, light on the wing, and built for long-horizon engineering tasks without losing critical context.*
 
 - **Repository:** [`github.com/tobi-hq/tobi`](https://github.com/tobi-hq/tobi)

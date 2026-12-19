@@ -22,7 +22,7 @@ import type { ExecEnv } from '../Composer';
 import type { InspectorTabRequest } from '../Inspector';
 import type { NavView } from '../LeftRail';
 import type { WorkspaceOption } from '../NewConversationView';
-import { PluginSlotHost } from '../plugins/PluginSlotHost';
+import { PluginSlotHost, normalizeSlotPath } from '../plugins/PluginSlotHost';
 import type { SettingsCategory, SettingsScope } from '../settings/model';
 import { Button, Modal, useFeedback } from '../ui';
 import { CLIENT_ID } from './storage';
@@ -148,8 +148,13 @@ export const AppOverlays = memo(function AppOverlays({
     [notify, toast],
   );
 
-  const hasSidePanelSlots = slotEntries.some((e) => e.slot === 'workbench.side_panel');
-  const hasOverlaySlots = slotEntries.some((e) => e.slot === 'workbench.overlay');
+  const hasSidePanelSlots = slotEntries.some(
+    (e) => normalizeSlotPath(e.canonical_slot ?? e.slot ?? '') === 'workbench.side_panel',
+  );
+  const hasOverlaySlots = slotEntries.some(
+    (e) => normalizeSlotPath(e.canonical_slot ?? e.slot ?? '') === 'workbench.overlay',
+  );
+  const hideOverlayForApproval = Boolean(thread && pending.length > 0);
 
   return (
     <>
@@ -165,7 +170,7 @@ export const AppOverlays = memo(function AppOverlays({
         </Suspense>
       )}
 
-      {hasOverlaySlots && (
+      {hasOverlaySlots && !hideOverlayForApproval && (
         <div className="pointer-events-none fixed bottom-20 right-14 z-20 flex flex-col items-end gap-2">
           <PluginSlotHost
             client={client}
