@@ -286,6 +286,7 @@ export interface PluginUiViewDescriptor {
   kind?: PluginUiLayer;
   title: string;
   icon?: string;
+  plugin_icon?: string | null;
   entry_html?: string;
   slot_mode?: SlotCompositionMode;
   slot_key?: string | null;

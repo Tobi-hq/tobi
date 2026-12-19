@@ -29,10 +29,11 @@ class ToolResult:
     is_edit: bool = False
     file_paths: list[str] | None = None
     raw_stdout: str = ""
+    cards: list[dict[str, Any]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the tool outcome for RPC items and structural TurnMeta."""
-        return {
+        out: dict[str, Any] = {
             "ok": self.ok,
             "output": self.output,
             "error": self.error,
@@ -41,6 +42,9 @@ class ToolResult:
             "is_edit": self.is_edit,
             "file_paths": list(self.file_paths or []),
         }
+        if self.cards:
+            out["cards"] = self.cards
+        return out
 
 
 def _resolve_roots(

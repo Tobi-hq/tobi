@@ -108,6 +108,27 @@ class SdkModel(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+class ToolResultCardAction(SdkModel):
+    """Declarative action triggered when a user clicks a ``ToolResult`` card."""
+
+    type: Literal["open_side_panel"] = "open_side_panel"
+    plugin_id: str = ""
+    view_id: str = ""
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolResultCard(SdkModel):
+    """Pure-data file or result card attached to a ``ToolResult`` in the chat stream."""
+
+    kind: str = "file_card"
+    title: str
+    subtitle: str = ""
+    path: str = ""
+    icon: str = ""
+    badge: str = ""
+    action: ToolResultCardAction | dict[str, Any] | None = None
+
+
 class ToolResult(SdkModel):
     """Result returned by a ``@app.tool`` handler."""
 
@@ -118,6 +139,7 @@ class ToolResult(SdkModel):
     is_edit: bool = False
     file_paths: list[str] = Field(default_factory=list)
     data: dict[str, Any] | None = None
+    cards: list[ToolResultCard | dict[str, Any]] = Field(default_factory=list)
 
 
 class CommandResult(SdkModel):

@@ -480,6 +480,7 @@ Tobi 的前端可扩展性支持严格通过 `tobi-app-server` 路由的**两个
    - `tobi:navigate_thread`（`iframe` -> Host）：请求宿主将主视图切换到指定会话 `{ thread_id }`（零安全风险，适用于通知卡片与桌宠气泡）。
    - `tobi:composer:insert`（`iframe` -> Host）：将 `{ text, mode?: "append" | "replace" }` 填入当前输入框草稿（仅填草稿，**绝不**自动发送）。
    - `tobi:composer:register_action` / `tobi:composer:unregister_action`（`iframe` -> Host）与 `tobi:composer:action_triggered`（Host -> `iframe`）：在聊天输入框工具栏安全挂载原生风格声明式按钮（`{ id, label, icon?, tooltip?, disabled? }`），零宿主 DOM 暴露；点击时向对应 `iframe` 回传 `{ type: "tobi:composer:action_triggered", id, draft }`，WebView 卸载时自动反注册。
+   - `tobi:side_panel:open`（Host -> `iframe`）：当用户在对话流中点击插件工具返回的声明式 `ToolResult.cards`（如 `{ kind: "file_card", title, subtitle?, path?, action: { type: "open_side_panel", plugin_id, view_id, params? } }`）时，自动唤起右侧栏对应插件视图并将 `{ plugin_id, view_id, params }` 传给该 `iframe`。
    - `tobi:notify`（`iframe` -> Host）：非侵入式 Toast/横幅通知请求。
    - `tobi:open_external`（`iframe` -> Host）：由宿主中介的外部 URL 确认提示（仅限 `https://`）。
 5. **后端只读生命周期事件总线（`@app.on_event`）**：

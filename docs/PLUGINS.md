@@ -480,6 +480,7 @@ For plugins requiring custom canvases, graphs, or interactive topology maps:
    - `tobi:navigate_thread` (`iframe` -> Host): Requests the host client to switch the conversation view to `{ thread_id }` (zero write/secret risk; ideal for notification cards and companion bubbles).
    - `tobi:composer:insert` (`iframe` -> Host): Inserts or appends `{ text, mode?: "append" | "replace" }` into the active composer draft (strictly draft-only—**never** auto-sends).
    - `tobi:composer:register_action` / `tobi:composer:unregister_action` (`iframe` -> Host) & `tobi:composer:action_triggered` (Host -> `iframe`): Registers native-styled declarative toolbar buttons in the chat composer (`{ id, label, icon?, tooltip?, disabled? }`) without exposing host DOM; clicking posts `{ type: "tobi:composer:action_triggered", id, draft }` back to the owning `iframe`, and buttons are automatically unregistered on WebView unmount.
+   - `tobi:side_panel:open` (Host -> `iframe`): Delivered when a user clicks a declarative `ToolResult.cards` item (`{ kind: "file_card", title, subtitle?, path?, action: { type: "open_side_panel", plugin_id, view_id, params? } }`), opening the target `workbench.side_panel` view and forwarding `{ plugin_id, view_id, params }`.
    - `tobi:notify` (`iframe` -> Host): Non-intrusive toast/banner notification request.
    - `tobi:open_external` (`iframe` -> Host): Host-mediated external URL confirmation prompt (`https://` only).
 5. **Backend Read-Only Lifecycle Event Bus (`@app.on_event`)**:

@@ -468,11 +468,36 @@ class PluginMethodsMixin:
         )
         entries = list(slot_res.get("entries") or [])
         conflicts = list(slot_res.get("conflicts") or [])
+        plugin_icons: dict[str, str | None] = {}
+        for rec in self.marketplace.list_installed():
+            pid = str(rec.get("plugin_id") or "")
+            if not pid:
+                continue
+            inst_dir = Path(str(rec.get("install_path") or ""))
+            icon_ref = rec.get("icon")
+            try:
+                man = self.marketplace.get_installed_manifest(pid)
+                icon_ref = man.plugin.icon or icon_ref
+            except Exception:  # noqa: BLE001
+                pass
+            plugin_icons[pid] = encode_plugin_icon(inst_dir, icon_ref)
+        for pid, spec in self.plugin_host._loaded_specs.items():
+            if pid not in plugin_icons or not plugin_icons[pid]:
+                plug_meta = spec.manifest.get("plugin") if isinstance(spec.manifest, dict) else None
+                if isinstance(plug_meta, dict):
+                    plugin_icons[pid] = encode_plugin_icon(spec.plugin_dir, plug_meta.get("icon"))
+
         views: list[dict[str, Any]] = []
         enriched_entries: list[dict[str, Any]] = []
         for entry in entries:
             kind_or_layer = entry.get("layer") or entry.get("kind") or "declarative"
-            enriched = {**entry, "layer": kind_or_layer, "kind": entry.get("kind", kind_or_layer)}
+            p_icon = plugin_icons.get(entry["plugin_id"])
+            enriched = {
+                **entry,
+                "layer": kind_or_layer,
+                "kind": entry.get("kind", kind_or_layer),
+                "plugin_icon": p_icon,
+            }
             enriched_entries.append(enriched)
             v: dict[str, Any] = {
                 "plugin_id": entry["plugin_id"],
@@ -485,6 +510,7 @@ class PluginMethodsMixin:
                 "order": entry.get("order", 100),
                 "title": entry.get("title") or entry["view_id"],
                 "icon": entry.get("icon"),
+                "plugin_icon": p_icon,
                 "kind": entry.get("kind", kind_or_layer),
                 "layer": kind_or_layer,
                 "default_pinned": bool(entry.get("default_pinned", False)),

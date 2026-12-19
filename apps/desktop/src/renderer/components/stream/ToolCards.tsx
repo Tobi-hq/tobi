@@ -14,6 +14,7 @@ import { useI18n, type MsgKey } from '../../i18n';
 import type { PlanDocument } from '../inspector/FilesPanes';
 import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
 import { ExpandChevron, Expandable, Icon } from '../ui';
+import { ToolResultCards } from './ToolResultCards';
 import { ToolRow } from './ToolRow';
 import {
   EMPTY_TOOL_ARGS,
@@ -140,6 +141,7 @@ export const ToolGroup = memo(function ToolGroup({
           </div>
         )}
       </Expandable>
+      <ToolResultCards calls={calls} onOpenFile={onOpenFile} />
     </div>
   );
 });

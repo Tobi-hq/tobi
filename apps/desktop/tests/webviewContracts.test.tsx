@@ -26,6 +26,7 @@ import {
   unregisterPluginComposerAction,
   unregisterPluginComposerActionsForView,
 } from '../src/renderer/state/composerActions';
+import { extractToolResultCards } from '../src/renderer/components/stream/ToolResultCards';
 import { formatPermissionDiffEntries } from '../src/renderer/components/plugins/PluginModals';
 import { applyPluginThemeById } from '../src/renderer/state/theme';
 import type { TobiRpcClient } from '../src/rpc/client';
@@ -360,6 +361,55 @@ describe('Declarative Plugin Composer Actions (tobi:composer:register_action)', 
     });
     expect(unregisterPluginComposerAction('acme/prompt-polish', 'translate')).toBe(true);
     expect(getPluginComposerActions()).toHaveLength(0);
+  });
+});
+
+describe('Declarative ToolResult.cards extraction', () => {
+  it('extracts file_card items with open_side_panel action and params', () => {
+    const cards = extractToolResultCards([
+      {
+        item_id: 'itm_1',
+        kind: 'tool_call',
+        status: 'completed',
+        tool_name: 'univer_export',
+        arguments: {},
+        result: {
+          ok: true,
+          output: 'exported',
+          cards: [
+            {
+              kind: 'file_card',
+              title: '销售数据_univer.xlsx',
+              subtitle: '6.8 KB · Sheet1',
+              path: 'univer-demo/销售数据_univer.xlsx',
+              action: {
+                type: 'open_side_panel',
+                plugin_id: 'tobi-official/dsh-compat',
+                view_id: 'sidebar',
+                params: { tab: 'dsh-univer-office', contentId: 'u-123' },
+              },
+            },
+            { kind: 'file_card', title: '' }, // invalid empty title skipped
+          ],
+        },
+      },
+    ]);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toEqual({
+      key: 'itm_1:card:0',
+      kind: 'file_card',
+      title: '销售数据_univer.xlsx',
+      subtitle: '6.8 KB · Sheet1',
+      path: 'univer-demo/销售数据_univer.xlsx',
+      icon: undefined,
+      badge: undefined,
+      action: {
+        type: 'open_side_panel',
+        plugin_id: 'tobi-official/dsh-compat',
+        view_id: 'sidebar',
+        params: { tab: 'dsh-univer-office', contentId: 'u-123' },
+      },
+    });
   });
 });
 

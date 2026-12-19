@@ -264,7 +264,30 @@ export const WEBVIEW_NAVIGATE_THREAD_EVENT = 'tobi:webview-navigate-thread';
 export const WEBVIEW_COMPOSER_INSERT_EVENT = 'tobi:webview-composer-insert';
 export const WEBVIEW_THEME_OVERRIDDEN_EVENT = 'tobi:webview-theme-overridden';
 export const PLUGIN_RELOADED_EVENT = 'tobi:plugin_reloaded';
+export const SIDE_PANEL_OPEN_EVENT = 'tobi:side_panel:open';
 export const MAX_COMPOSER_INSERT_LENGTH = 32_000;
+
+export interface SidePanelOpenDetail {
+  pluginId: string;
+  viewId?: string;
+  params?: Record<string, unknown>;
+}
+
+/** Open a plugin view in the right-edge `SidePanelDrawer` and forward optional `params` via `tobi:side_panel:open`. */
+export function dispatchOpenSidePanel(detail: SidePanelOpenDetail): void {
+  const pluginId = detail.pluginId.trim();
+  if (!pluginId || typeof window === 'undefined') return;
+  const viewId = detail.viewId?.trim() || undefined;
+  const params =
+    detail.params && typeof detail.params === 'object' && !Array.isArray(detail.params)
+      ? detail.params
+      : undefined;
+  window.dispatchEvent(
+    new CustomEvent<SidePanelOpenDetail>(SIDE_PANEL_OPEN_EVENT, {
+      detail: { pluginId, viewId, params },
+    }),
+  );
+}
 
 /** Notify mounted `SandboxedWebview` instances for a specific plugin to perform a non-silent reload. */
 export function dispatchPluginReloaded(pluginId: string): void {

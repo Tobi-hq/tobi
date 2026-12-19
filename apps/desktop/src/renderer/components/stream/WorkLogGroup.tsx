@@ -18,6 +18,7 @@ import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
 import { ExpandChevron, Expandable, Icon } from '../ui';
 import { AssistantMessage } from './MarkdownView';
 import { ToolRow, summarizeToolGroup } from './ToolCards';
+import { ToolResultCards } from './ToolResultCards';
 import type { WorkStep } from './shareImage';
 import { isToolCallCancelled, isToolCallFailed, isToolCallRunning } from './toolClassify';
 
@@ -302,6 +303,7 @@ export const WorkLogGroup = memo(function WorkLogGroup({
           </div>
         )}
       </Expandable>
+      <ToolResultCards calls={allCalls} onOpenFile={onOpenFile} />
     </div>
   );
 });

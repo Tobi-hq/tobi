@@ -98,3 +98,39 @@ class TestThreadReadMetadataAndSdkKeybindings(TestCase):
         assert isinstance(kb, KeybindingDecl)
         assert kb.id == "toggle-panel"
         assert kb.accelerator == "Ctrl+Shift+L"
+
+    def test_tool_result_cards_serialization_in_sdk_and_harness(self) -> None:
+        from tobi_plugin_sdk import ToolResult as SdkToolResult
+        from tobi_plugin_sdk import ToolResultCard, ToolResultCardAction
+
+        from tobi_harness.tools.fs_tools import ToolResult as HarnessToolResult
+
+        sdk_res = SdkToolResult(
+            ok=True,
+            output="exported",
+            cards=[
+                ToolResultCard(
+                    kind="file_card",
+                    title="report.xlsx",
+                    subtitle="6.8 KB",
+                    path="demo/report.xlsx",
+                    action=ToolResultCardAction(
+                        type="open_side_panel",
+                        plugin_id="tobi-official/dsh-compat",
+                        view_id="sidebar",
+                        params={"tab": "dsh-univer-office", "contentId": "u-1"},
+                    ),
+                )
+            ],
+        )
+        dumped = sdk_res.model_dump()
+        assert len(dumped["cards"]) == 1
+        assert dumped["cards"][0]["action"]["params"]["contentId"] == "u-1"
+
+        harness_res = HarnessToolResult(
+            ok=True,
+            output="exported",
+            tool_name="univer_export",
+            cards=dumped["cards"],
+        ).to_dict()
+        assert harness_res["cards"] == dumped["cards"]

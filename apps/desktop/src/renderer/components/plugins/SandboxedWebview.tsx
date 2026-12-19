@@ -90,6 +90,8 @@ export interface SandboxedWebviewProps {
   title?: string;
   /** Sanitized coarse activity event pushed via `tobi:activity` (never code/paths/secrets). */
   activity?: ActivityEvent | null;
+  /** Optional payload forwarded via `tobi:side_panel:open` (e.g. from a ToolResult card click). */
+  openPayload?: { nonce: number; params?: Record<string, unknown> } | null;
   onNotify?: (message: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   className?: string;
   minHeight?: number;
@@ -108,12 +110,18 @@ export function SandboxedWebview({
   threadId,
   title,
   activity,
+  openPayload,
   onNotify,
   className,
   minHeight = 320,
 }: SandboxedWebviewProps) {
   const { locale, t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const iframeLoadedRef = useRef(false);
+  const pendingOpenPayloadRef = useRef<{ nonce: number; params?: Record<string, unknown> } | null>(
+    null,
+  );
+  const lastDeliveredOpenNonceRef = useRef<number>(0);
   const permissionsRef = useRef<PluginPermissions>({});
   const threadIdRef = useRef(threadId);
   threadIdRef.current = threadId;
@@ -306,11 +314,35 @@ export function SandboxedWebview({
     postToIframe({ type: 'tobi:activity', activity: clean, ...clean });
   }, [activity, postToIframe]);
 
+  const flushOpenPayload = useCallback(() => {
+    const pending = pendingOpenPayloadRef.current;
+    if (!pending || pending.nonce === lastDeliveredOpenNonceRef.current) return;
+    if (!iframeRef.current?.contentWindow) return;
+    lastDeliveredOpenNonceRef.current = pending.nonce;
+    pendingOpenPayloadRef.current = null;
+    postToIframe({
+      type: 'tobi:side_panel:open',
+      plugin_id: pluginId,
+      view_id: viewId,
+      params: pending.params ?? {},
+    });
+  }, [pluginId, postToIframe, viewId]);
+
   const handleLoad = useCallback(() => {
+    iframeLoadedRef.current = true;
     pushTheme();
     pushContext();
     pushActivity();
-  }, [pushActivity, pushContext, pushTheme]);
+    flushOpenPayload();
+  }, [flushOpenPayload, pushActivity, pushContext, pushTheme]);
+
+  useEffect(() => {
+    if (!openPayload || openPayload.nonce === lastDeliveredOpenNonceRef.current) return;
+    pendingOpenPayloadRef.current = openPayload;
+    if (iframeLoadedRef.current && iframeRef.current?.contentWindow) {
+      flushOpenPayload();
+    }
+  }, [flushOpenPayload, openPayload]);
 
   useEffect(() => {
     if (iframeSrc) pushContext();
@@ -340,9 +372,11 @@ export function SandboxedWebview({
       const type = msg.type;
 
       if (type === 'tobi:ready') {
+        iframeLoadedRef.current = true;
         pushTheme();
         pushContext();
         pushActivity();
+        flushOpenPayload();
         return;
       }
 
@@ -628,6 +662,7 @@ export function SandboxedWebview({
     pushActivity,
     pushContext,
     pushTheme,
+    flushOpenPayload,
     threadId,
     viewId,
   ]);

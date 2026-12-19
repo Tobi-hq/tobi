@@ -582,6 +582,12 @@ class KernelPrefixPluginsMixin:
                         thread_id=_tid,
                         workspace_root=_ws,
                     )
+                    raw_cards = res.get("cards")
+                    clean_cards = (
+                        [c for c in raw_cards if isinstance(c, dict)]
+                        if isinstance(raw_cards, list)
+                        else None
+                    )
                     return ToolResult(
                         ok=bool(res.get("ok", True)),
                         output=str(res.get("output") or ""),
@@ -590,6 +596,7 @@ class KernelPrefixPluginsMixin:
                         tool_name=_tname,
                         is_edit=bool(res.get("is_edit", False)),
                         file_paths=list(res.get("file_paths") or []),
+                        cards=clean_cards or None,
                     )
 
                 return _handler

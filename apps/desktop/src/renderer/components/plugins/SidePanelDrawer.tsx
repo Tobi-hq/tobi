@@ -1,8 +1,9 @@
 /**
- * SidePanelDrawer — right-edge activity rail + pinnable drawer hosting
- * `workbench.side_panel` / `workbench.right_rail` plugin views.
+ * SidePanelDrawer — right-edge multi-plugin activity rail + resizable pinnable
+ * drawer hosting `workbench.side_panel` / `workbench.right_rail` plugin views,
+ * with per-thread open/selection memory and `tobi:side_panel:open` deep-link support.
  */
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type { ActivityEvent, PluginUiViewDescriptor } from '../../../rpc/protocol';
 import { Icon, IconButton, ResizeOverlay, ScrollArea, Tooltip, cx, usePanelResize } from '../ui';
@@ -10,6 +11,71 @@ import { useI18n } from '../../i18n';
 import { DeclarativeUiRenderer } from './DeclarativeUiRenderer';
 import { SandboxedWebview } from './SandboxedWebview';
 import { entryLayer, normalizeSlotPath } from './PluginSlotHost';
+import { SIDE_PANEL_OPEN_EVENT, type SidePanelOpenDetail } from './sandboxedWebviewHelpers';
+
+const SIDE_PANEL_MEMORY_KEY = 'tobi.desktop.sidePanelByThread.v1';
+const SIDE_PANEL_MEMORY_MAX_THREADS = 64;
+
+interface ThreadSidePanelState {
+  open: boolean;
+  selectedKey: string | null;
+  pinned: boolean;
+  updatedAt: number;
+}
+
+let memoryCache: Record<string, ThreadSidePanelState> | null = null;
+
+function loadSidePanelMemory(): Record<string, ThreadSidePanelState> {
+  try {
+    const raw = window.localStorage.getItem(SIDE_PANEL_MEMORY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        memoryCache = parsed as Record<string, ThreadSidePanelState>;
+        return { ...memoryCache };
+      }
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return memoryCache ? { ...memoryCache } : {};
+}
+
+function saveThreadSidePanelState(threadKey: string, state: Omit<ThreadSidePanelState, 'updatedAt'>): void {
+  const all = loadSidePanelMemory();
+  all[threadKey] = { ...state, updatedAt: Date.now() };
+  const keys = Object.keys(all);
+  if (keys.length > SIDE_PANEL_MEMORY_MAX_THREADS) {
+    keys
+      .sort((a, b) => (all[a]?.updatedAt ?? 0) - (all[b]?.updatedAt ?? 0))
+      .slice(0, keys.length - SIDE_PANEL_MEMORY_MAX_THREADS)
+      .forEach((k) => delete all[k]);
+  }
+  memoryCache = all;
+  try {
+    window.localStorage.setItem(SIDE_PANEL_MEMORY_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function renderPluginHeaderIcon(entry: PluginUiViewDescriptor) {
+  const raw = (entry.plugin_icon ?? '').trim();
+  if (raw.startsWith('data:image/')) {
+    return (
+      <img
+        src={raw}
+        alt=""
+        draggable={false}
+        className="h-5 w-5 shrink-0 rounded object-contain"
+      />
+    );
+  }
+  if (raw && !raw.includes('/') && !raw.includes(':')) {
+    return <Icon name={raw} size={16} className="text-on-surface-variant shrink-0" />;
+  }
+  return <Icon name="extension" size={16} className="text-on-surface-variant shrink-0" />;
+}
 
 interface Props {
   client: TobiRpcClient;
@@ -28,6 +94,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
   onNotify,
 }: Props) {
   const { t } = useI18n();
+  const threadKey = threadId?.trim() || '__global__';
   const sideEntries = useMemo(
     () =>
       entries
@@ -42,8 +109,13 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [initializedDefaultPin, setInitializedDefaultPin] = useState(false);
+  const [openPayloads, setOpenPayloads] = useState<
+    Record<string, { nonce: number; params?: Record<string, unknown> }>
+  >({});
+  const openNonceRef = useRef(0);
+  const initializedThreadRef = useRef<string | null>(null);
   const drawerShellRef = useRef<HTMLDivElement>(null);
+
   const {
     width,
     resizing,
@@ -58,17 +130,70 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
     minRemainingCenter: 380,
   });
 
-  // Auto-open on first discovery if any entry declares `default_pinned: true`.
+  const commitState = useCallback(
+    (next: { open: boolean; selectedKey: string | null; pinned: boolean }) => {
+      setOpen(next.open);
+      setSelectedKey(next.selectedKey);
+      setPinned(next.pinned);
+      saveThreadSidePanelState(threadKey, next);
+    },
+    [threadKey],
+  );
+
+  // Restore saved per-thread side-panel state when switching threads (or apply `default_pinned` on first discovery).
   useEffect(() => {
-    if (initializedDefaultPin || sideEntries.length === 0) return;
+    if (sideEntries.length === 0) return;
+    if (initializedThreadRef.current === threadKey) return;
+    initializedThreadRef.current = threadKey;
+
+    const saved = loadSidePanelMemory()[threadKey];
+    if (saved) {
+      const validKey =
+        saved.selectedKey &&
+        sideEntries.some((e) => `${e.plugin_id}:${e.view_id}` === saved.selectedKey)
+          ? saved.selectedKey
+          : `${sideEntries[0].plugin_id}:${sideEntries[0].view_id}`;
+      setSelectedKey(validKey);
+      setOpen(Boolean(saved.open));
+      setPinned(Boolean(saved.pinned));
+      return;
+    }
+
     const pinnedEntry = sideEntries.find((e) => e.default_pinned);
     if (pinnedEntry) {
       setSelectedKey(`${pinnedEntry.plugin_id}:${pinnedEntry.view_id}`);
       setPinned(true);
       setOpen(true);
+    } else {
+      setSelectedKey(`${sideEntries[0].plugin_id}:${sideEntries[0].view_id}`);
+      setPinned(false);
+      setOpen(false);
     }
-    setInitializedDefaultPin(true);
-  }, [initializedDefaultPin, sideEntries]);
+  }, [sideEntries, threadKey]);
+
+  // Listen to `tobi:side_panel:open` (e.g., from clicking a ToolResult file/result card).
+  useEffect(() => {
+    const onOpenPanel = (event: Event) => {
+      const detail = (event as CustomEvent<SidePanelOpenDetail>).detail;
+      if (!detail?.pluginId || sideEntries.length === 0) return;
+      const target =
+        (detail.viewId
+          ? sideEntries.find(
+              (e) => e.plugin_id === detail.pluginId && e.view_id === detail.viewId,
+            )
+          : undefined) ?? sideEntries.find((e) => e.plugin_id === detail.pluginId);
+      if (!target) return;
+      const key = `${target.plugin_id}:${target.view_id}`;
+      const nonce = ++openNonceRef.current;
+      setOpenPayloads((prev) => ({
+        ...prev,
+        [key]: { nonce, params: detail.params },
+      }));
+      commitState({ open: true, selectedKey: key, pinned });
+    };
+    window.addEventListener(SIDE_PANEL_OPEN_EVENT, onOpenPanel);
+    return () => window.removeEventListener(SIDE_PANEL_OPEN_EVENT, onOpenPanel);
+  }, [commitState, pinned, sideEntries]);
 
   const activeEntry = useMemo(() => {
     if (sideEntries.length === 0) return null;
@@ -78,6 +203,8 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
     }
     return sideEntries[0];
   }, [selectedKey, sideEntries]);
+
+  const activeKey = activeEntry ? `${activeEntry.plugin_id}:${activeEntry.view_id}` : null;
 
   useEffect(() => {
     if (drawerShellRef.current) {
@@ -127,7 +254,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
             <>
               <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3">
                 <div className="flex min-w-0 items-center gap-2">
-                  <Icon name={activeEntry.icon ?? 'widgets'} size={16} className="text-on-surface-variant shrink-0" />
+                  {renderPluginHeaderIcon(activeEntry)}
                   <div className="min-w-0">
                     <div className="truncate font-title text-title-sm text-on-surface">
                       {activeEntry.title || activeEntry.view_id}
@@ -143,16 +270,17 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                     label={pinned ? t('pluginUi.unpinSidePanel') : t('pluginUi.pinSidePanel')}
                     size={15}
                     active={pinned}
-                    onClick={() => setPinned((p) => !p)}
+                    onClick={() =>
+                      commitState({ open, selectedKey: activeKey, pinned: !pinned })
+                    }
                   />
                   <IconButton
                     icon="close"
                     label={t('pluginUi.closeSidePanel')}
                     size={15}
-                    onClick={() => {
-                      setPinned(false);
-                      setOpen(false);
-                    }}
+                    onClick={() =>
+                      commitState({ open: false, selectedKey: activeKey, pinned: false })
+                    }
                   />
                 </div>
               </div>
@@ -160,7 +288,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
               {entryLayer(activeEntry) === 'webview' ? (
                 <div className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest p-2">
                   <SandboxedWebview
-                    key={`${activeEntry.plugin_id}:${activeEntry.view_id}`}
+                    key={activeKey}
                     client={client}
                     pluginId={activeEntry.plugin_id}
                     viewId={activeEntry.view_id}
@@ -168,6 +296,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                     threadId={threadId}
                     title={activeEntry.title}
                     activity={activity}
+                    openPayload={activeKey ? (openPayloads[activeKey] ?? null) : null}
                     onNotify={onNotify}
                     className="min-h-0 flex-1"
                     minHeight={240}
@@ -180,7 +309,7 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                   viewportClassName="min-h-0 flex-1 bg-surface-container-lowest p-3"
                 >
                   <DeclarativeUiRenderer
-                    key={`${activeEntry.plugin_id}:${activeEntry.view_id}`}
+                    key={activeKey}
                     client={client}
                     pluginId={activeEntry.plugin_id}
                     viewId={activeEntry.view_id}
@@ -194,14 +323,16 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
         </aside>
       </div>
 
-      {/* Compact right-edge activity rail */}
+      {/* Compact right-edge multi-plugin activity rail */}
       <nav
         aria-label={t('pluginUi.sidePanelsNav')}
         className="flex w-10 shrink-0 flex-col items-center gap-1 border-l border-hairline bg-surface-container-low py-2"
       >
         {sideEntries.map((entry) => {
           const key = `${entry.plugin_id}:${entry.view_id}`;
-          const active = open && activeEntry && `${activeEntry.plugin_id}:${activeEntry.view_id}` === key;
+          const active = open && activeKey === key;
+          const rawPluginIcon = (entry.plugin_icon ?? '').trim();
+          const showImg = !entry.icon && rawPluginIcon.startsWith('data:image/');
           return (
             <Tooltip key={key} label={entry.title || entry.view_id} side="bottom">
               <button
@@ -210,10 +341,9 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                 aria-pressed={Boolean(active)}
                 onClick={() => {
                   if (active && !pinned) {
-                    setOpen(false);
+                    commitState({ open: false, selectedKey: key, pinned: false });
                   } else {
-                    setSelectedKey(key);
-                    setOpen(true);
+                    commitState({ open: true, selectedKey: key, pinned });
                   }
                 }}
                 className={cx(
@@ -223,7 +353,16 @@ export const SidePanelDrawer = memo(function SidePanelDrawer({
                     : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
                 )}
               >
-                <Icon name={entry.icon ?? 'widgets'} size={17} />
+                {showImg ? (
+                  <img
+                    src={rawPluginIcon}
+                    alt=""
+                    draggable={false}
+                    className="h-4 w-4 rounded object-contain"
+                  />
+                ) : (
+                  <Icon name={entry.icon ?? 'widgets'} size={17} />
+                )}
               </button>
             </Tooltip>
           );
