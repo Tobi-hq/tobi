@@ -176,6 +176,12 @@ When the model calls `ask_user_question` on an interactive `Thread`, the kernel 
 
 Any attached client responds via `question.resolve` (`{ thread_id, question_id, answers?, cancelled?, client_id? }`). The first writer resolves the pending prompt (`accepted: true`) and broadcasts `question.resolved` to all attached clients. Unattended sessions (`non_interactive=true`, automation runs, or subagent child threads) immediately return `non_interactive_session` without waiting for a human.
 
+### 4.4 Zero-Knowledge Plugin Secret Prompts (`plugin.secret_prompt.requested` / `plugin.secret_prompt.resolve`)
+
+When the model calls `plugin(action="request_secrets", plugin_id=...)` on an interactive `Thread`, the kernel validates requested keys strictly against the installed plugin's `[secrets]` manifest allowlist, sets `pending_secret_prompt` on the thread snapshot, and broadcasts `plugin.secret_prompt.requested` with field metadata (`key`, `title`, `description`, `required`, `configured`).
+
+Clients submit secret values via `plugin.secret_prompt.resolve` (`{ thread_id, prompt_id, plugin_id?, secrets?, cancelled?, reload_plugin?, client_id? }`). The kernel writes allowlisted non-empty values directly into `SecretStore`, broadcasts `plugin.secret_prompt.resolved` with **status metadata only** (`updated_keys`, `configured_keys`, `missing_required_keys`, `reloaded`), and returns only that sanitized status to the model—plaintext secret values never enter the model context, event stream, ledger, or `ArchiveStore`.
+
 ---
 
 ## 5. First-Class Context Compaction & Telemetry Items
@@ -350,6 +356,8 @@ For slash-command parity across `tobi` CLI, `Tobi Desktop`, and Remote-Control (
 | `approval.resolve` | `{ thread_id, approval_id, decision, client_id? }` | Idempotent first-writer-wins resolution (`allow_once \| allow_thread \| deny`) dismissing all clients. |
 | `question.requested` | *(Server -> Clients)* | Broadcasts a `PendingQuestion` prompt from `ask_user_question` (also replayed via `pending_question` on `thread.attach`). |
 | `question.resolve` | `{ thread_id, question_id, answers?, cancelled?, client_id? }` | First-writer-wins resolution returning user answers (or `cancelled: true`) and broadcasting `question.resolved`. |
+| `plugin.secret_prompt.requested` | *(Server -> Clients)* | Broadcasts a `PendingSecretPrompt` form from `plugin(action="request_secrets")` (replayed via `pending_secret_prompt` on `thread.attach`). |
+| `plugin.secret_prompt.resolve` | `{ thread_id, prompt_id, plugin_id?, secrets?, cancelled?, reload_plugin?, client_id? }` | Zero-knowledge secret form resolution: writes allowlisted secrets directly to `SecretStore` and returns only configured/missing key names to the model. |
 
 ### 7.4 Configuration, Extensions, Remote & Worktrees
 

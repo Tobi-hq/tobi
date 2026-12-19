@@ -1484,7 +1484,11 @@ class SubagentManager:
                         if not fut.done():
                             fut.cancel()
                     pending_decisions.clear()
-                for fut_attr in ("pending_plan_futures", "pending_question_futures"):
+                for fut_attr in (
+                    "pending_plan_futures",
+                    "pending_question_futures",
+                    "pending_secret_prompt_futures",
+                ):
                     futs = getattr(child_st, fut_attr, None)
                     if isinstance(futs, dict):
                         for fut in list(futs.values()):
@@ -1495,6 +1499,8 @@ class SubagentManager:
                     child_st.pending_plan_approval = None
                 if hasattr(child_st, "pending_question"):
                     child_st.pending_question = None
+                if hasattr(child_st, "pending_secret_prompt"):
+                    child_st.pending_secret_prompt = None
             head = store.head_seq(child_tid) if store is not None else 0
             if store is not None and hasattr(store, "finish_turn"):
                 try:

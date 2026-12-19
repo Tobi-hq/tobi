@@ -191,6 +191,8 @@ class ToolRegistry(ToolRegistryProto):
         max_read_bytes: int | None = None,
         shell_timeout_s: float | None = None,
         intelligent_ui_mode: str = "auto",
+        allow_plugin_tool: bool | None = None,
+        allow_context_tool: bool | None = None,
     ) -> None:
         self.workspace_root = str(workspace_root)
         self.archive_store = archive_store
@@ -222,6 +224,16 @@ class ToolRegistry(ToolRegistryProto):
         self.thread_id = thread_id or ""
         self.allow_subagent_tool = allow_subagent_tool
         self.intelligent_ui_mode = _normalize_intelligent_ui_mode(intelligent_ui_mode)
+        if allow_plugin_tool is not None:
+            self.allow_plugin_tool = bool(allow_plugin_tool)
+        else:
+            raw_pm = tools_cfg.get("allow_plugin_management", True)
+            self.allow_plugin_tool = bool(raw_pm) if isinstance(raw_pm, bool) else True
+        if allow_context_tool is not None:
+            self.allow_context_tool = bool(allow_context_tool)
+        else:
+            raw_cm = tools_cfg.get("allow_context_management", True)
+            self.allow_context_tool = bool(raw_cm) if isinstance(raw_cm, bool) else True
         self.additional_roots = [str(r) for r in (additional_roots or ()) if str(r or "").strip()]
         self.readonly_roots = [str(r) for r in (readonly_roots or ()) if str(r or "").strip()]
         from ..runtime.lazy_context import curated_readonly_context_roots
@@ -514,6 +526,83 @@ class ToolRegistry(ToolRegistryProto):
                     ),
                     handler=self._h_search_marketplace,
                     concurrency_safe=True,
+                )
+            )
+        if self.allow_plugin_tool and self.plan_handler is not None:
+            self.register(
+                ToolSpec(
+                    name="plugin",
+                    description=(
+                        "Inspect and manage Tobi plugins. Read-only actions: 'list', 'inspect', "
+                        "'secrets_status'. Mutating actions (approval follows thread security tier): "
+                        "'install', 'uninstall', 'enable', 'disable', 'configure', 'reload', "
+                        "'reload_thread' (schedules seamless thread reload right after this turn so "
+                        "newly installed/enabled plugin tools become active without breaking KV cache). "
+                        "Use 'request_secrets' to open a secure zero-knowledge secret form for the "
+                        "user (secret values go straight to SecretStore and are never exposed to you)."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "action": {
+                                "type": "string",
+                                "enum": [
+                                    "list",
+                                    "inspect",
+                                    "secrets_status",
+                                    "install",
+                                    "uninstall",
+                                    "enable",
+                                    "disable",
+                                    "configure",
+                                    "reload",
+                                    "request_secrets",
+                                    "reload_thread",
+                                ],
+                            },
+                            "plugin_id": {"type": "string"},
+                            "source": {"type": "string"},
+                            "ref": {"type": "string"},
+                            "config": {"type": "object"},
+                            "keys": {"type": "array", "items": {"type": "string"}},
+                            "reason": {"type": "string"},
+                            "reload_plugins": {"type": "boolean"},
+                        },
+                        ["action"],
+                    ),
+                    handler=self._h_plugin,
+                    concurrency_safe=False,
+                )
+            )
+        if self.allow_context_tool and self.plan_handler is not None:
+            self.register(
+                ToolSpec(
+                    name="context",
+                    description=(
+                        "Inspect and manage the current thread's active context window safely. "
+                        "'inspect' reports token usage, budget, horizon_step, and segment list. "
+                        "'pin' / 'unpin' protects or unprotects a segment_id (or step_range) from "
+                        "compaction. 'compact' monotonically folds older turns into summaries after "
+                        "archiving raw steps to ArchiveStore (reversible via archive tool)."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "action": {
+                                "type": "string",
+                                "enum": ["inspect", "pin", "unpin", "compact"],
+                            },
+                            "segment_id": {"type": "string"},
+                            "step_range": {
+                                "type": "array",
+                                "items": {"type": "integer"},
+                                "minItems": 2,
+                                "maxItems": 2,
+                            },
+                            "instructions": {"type": "string"},
+                        },
+                        ["action"],
+                    ),
+                    handler=self._h_context,
+                    concurrency_safe=False,
                 )
             )
         self.register(
@@ -1810,6 +1899,80 @@ class ToolRegistry(ToolRegistryProto):
             error="widget renderer unavailable in this runtime",
             exit_code=1,
             tool_name="render_widget",
+        )
+
+    async def _h_plugin(
+        self,
+        action: str,
+        plugin_id: str = "",
+        source: str = "",
+        ref: str = "",
+        config: dict[str, Any] | None = None,
+        keys: list[str] | None = None,
+        reason: str = "",
+        reload_plugins: bool = True,
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_plugin_manage"):
+            out = await self.plan_handler._tool_plugin_manage(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                action=str(action or ""),
+                plugin_id=str(plugin_id or ""),
+                source=str(source or ""),
+                ref=str(ref or ""),
+                config=config if isinstance(config, dict) else None,
+                keys=[str(k) for k in keys] if isinstance(keys, list) else None,
+                reason=str(reason or ""),
+                reload_plugins=bool(reload_plugins),
+            )
+            ok = bool(out.get("ok", False))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                error=out.get("error"),
+                exit_code=0 if ok else 1,
+                tool_name="plugin",
+            )
+        return core.ToolResult(
+            ok=False,
+            error="plugin management is unavailable in this runtime",
+            exit_code=1,
+            tool_name="plugin",
+        )
+
+    async def _h_context(
+        self,
+        action: str,
+        segment_id: str = "",
+        step_range: list[int] | None = None,
+        instructions: str = "",
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_context_manage"):
+            out = await self.plan_handler._tool_context_manage(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                action=str(action or ""),
+                segment_id=str(segment_id or ""),
+                step_range=step_range if isinstance(step_range, list) else None,
+                instructions=str(instructions or ""),
+            )
+            ok = bool(out.get("ok", False))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                error=out.get("error"),
+                exit_code=0 if ok else 1,
+                tool_name="context",
+            )
+        return core.ToolResult(
+            ok=False,
+            error="context management is unavailable in this runtime",
+            exit_code=1,
+            tool_name="context",
         )
 
 

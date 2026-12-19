@@ -16,6 +16,7 @@ function projectShell(state: StreamState): StreamShellState {
     planSteps: state.planSteps,
     pendingPlanApproval: state.pendingPlanApproval,
     pendingQuestion: state.pendingQuestion,
+    pendingSecretPrompt: state.pendingSecretPrompt,
     activeTurn: state.activeTurn,
     turns: state.turns,
     activeToolKind: computeActiveToolKind(state.rows),
@@ -29,6 +30,7 @@ function shellEquals(a: StreamShellState, b: StreamShellState): boolean {
     a.planSteps === b.planSteps &&
     a.pendingPlanApproval === b.pendingPlanApproval &&
     a.pendingQuestion === b.pendingQuestion &&
+    a.pendingSecretPrompt === b.pendingSecretPrompt &&
     a.activeTurn === b.activeTurn &&
     a.turns === b.turns &&
     a.activeToolKind === b.activeToolKind

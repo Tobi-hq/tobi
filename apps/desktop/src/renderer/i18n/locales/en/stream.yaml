@@ -17,6 +17,17 @@ stream.fork: Fork
 stream.forkCurrentDesc: Branch this conversation in place
 stream.forkWorktreeDesc: Create isolated worktree directory & branch
 stream.threadReloaded: Thread reloaded with fresh tools and static prefix (history preserved).
+stream.secretPrompt.title: Plugin secret configuration
+stream.secretPrompt.heading: "Configure secrets for {plugin}"
+stream.secretPrompt.zeroKnowledgeBadge: Zero-knowledge
+stream.secretPrompt.privacyHint: Values are saved directly to Tobi SecretStore and never shared with the model or conversation history.
+stream.secretPrompt.configured: Configured
+stream.secretPrompt.required: Required
+stream.secretPrompt.keepExistingPlaceholder: Already configured — leave blank to keep existing
+stream.secretPrompt.enterValuePlaceholder: Enter secret value…
+stream.secretPrompt.showValue: Show value
+stream.secretPrompt.hideValue: Hide value
+stream.secretPrompt.saveAndContinue: Save & continue
 stream.turnCancelled: Turn cancelled.
 stream.turnInterruptedRestart: Turn interrupted because the backend server restarted.
 stream.turnFailed: Turn failed.

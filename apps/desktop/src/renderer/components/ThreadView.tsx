@@ -16,6 +16,7 @@ import { useLiveTps } from './composer/useLiveTps';
 import { PluginSlotHost, entryLayer, resolveSlotEntries } from './plugins/PluginSlotHost';
 import { PlanChecklistBar } from './stream/PlanReviewCard';
 import { QuestionCard } from './stream/QuestionCard';
+import { SecretPromptCard } from './stream/SecretPromptCard';
 import { Icon, IconButton } from './ui';
 import type { PromptStore } from './app/promptStore';
 import { ThreadHeader } from './app/ThreadHeader';
@@ -193,6 +194,7 @@ export const ThreadView = memo(function ThreadView({
   planSteps = [],
   pendingPlanApproval = null,
   pendingQuestion = null,
+  pendingSecretPrompt = null,
   onViewPlanInSidebar,
   onOpenPlanDoc,
   onOpenFile,
@@ -352,6 +354,14 @@ export const ThreadView = memo(function ThreadView({
           <QuestionCard
             key={pendingQuestion.question_id}
             question={pendingQuestion}
+            client={client}
+            threadId={threadId}
+          />
+        )}
+        {pendingSecretPrompt && (
+          <SecretPromptCard
+            key={pendingSecretPrompt.prompt_id}
+            prompt={pendingSecretPrompt}
             client={client}
             threadId={threadId}
           />

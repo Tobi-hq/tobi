@@ -176,6 +176,12 @@
 
 任意已附加的客户端均可通过 `question.resolve`（`{ thread_id, question_id, answers?, cancelled?, client_id? }`）提交答案或跳过。首个写入者先写先胜（`accepted: true`）并向所有客户端广播 `question.resolved`；非交互式或无人值守会话（`non_interactive=true`、自动化运行或子代理线程）会立即返回 `non_interactive_session` 而不会无限等待人工响应。
 
+### 4.4 零知识插件密钥表单（`plugin.secret_prompt.requested` / `plugin.secret_prompt.resolve`）
+
+当模型在交互式 `Thread` 中调用 `plugin(action="request_secrets", plugin_id=...)` 时，微内核会严格按已安装插件清单中的 `[secrets]` 白名单校验字段，在线程快照上记录 `pending_secret_prompt`，并广播携带字段元数据（`key`、`title`、`description`、`required`、`configured`）的 `plugin.secret_prompt.requested` 事件。
+
+客户端通过 `plugin.secret_prompt.resolve`（`{ thread_id, prompt_id, plugin_id?, secrets?, cancelled?, reload_plugin?, client_id? }`）提交密钥或取消。微内核将白名单内非空密钥直接写入 `SecretStore`，仅广播**脱敏状态**（`updated_keys`、`configured_keys`、`missing_required_keys`、`reloaded`）的 `plugin.secret_prompt.resolved` 事件，并仅向模型返回脱敏回执——密钥明文绝不进入模型上下文、事件流、账本或 `ArchiveStore`。
+
 ---
 
 ## 5. 一等上下文压缩与遥测项
@@ -350,6 +356,8 @@
 | `approval.resolve` | `{ thread_id, approval_id, decision, client_id? }` | 先写先胜的幂等裁决（`allow_once \| allow_thread \| deny`），同步关闭所有客户端的弹窗。 |
 | `question.requested` | *（服务端 -> 客户端）* | 广播来自 `ask_user_question` 的 `PendingQuestion` 提问负载（断线重连时通过 `thread.attach` 的 `pending_question` 恢复）。 |
 | `question.resolve` | `{ thread_id, question_id, answers?, cancelled?, client_id? }` | 先写先胜提交结构化答案或取消状态（`cancelled: true`），并向所有客户端广播 `question.resolved`。 |
+| `plugin.secret_prompt.requested` | *（服务端 -> 客户端）* | 广播来自 `plugin(action="request_secrets")` 的零知识密钥表单 `PendingSecretPrompt`（断线重连时通过 `pending_secret_prompt` 恢复）。 |
+| `plugin.secret_prompt.resolve` | `{ thread_id, prompt_id, plugin_id?, secrets?, cancelled?, reload_plugin?, client_id? }` | 零知识密钥表单提交：将白名单密钥直写 `SecretStore`，仅向模型返回已配置/缺失键名列表。 |
 
 ### 7.4 配置、扩展、远程控制与 Worktree
 

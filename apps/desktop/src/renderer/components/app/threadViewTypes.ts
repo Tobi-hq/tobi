@@ -9,6 +9,7 @@ import type {
   Effort,
   PendingPlanApproval,
   PendingQuestion,
+  PendingSecretPrompt,
   PlanStepItem,
   PluginUiViewDescriptor,
   ProviderSummary,
@@ -118,6 +119,7 @@ export interface ThreadViewProps {
   planSteps?: PlanStepItem[];
   pendingPlanApproval?: PendingPlanApproval | null;
   pendingQuestion?: PendingQuestion | null;
+  pendingSecretPrompt?: PendingSecretPrompt | null;
   onViewPlanInSidebar?: () => void;
   onOpenPlanDoc?: (doc: PlanDocument) => void;
   onOpenFile?: (relPath: string) => void;

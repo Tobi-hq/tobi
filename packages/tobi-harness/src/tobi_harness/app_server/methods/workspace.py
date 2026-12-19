@@ -610,6 +610,12 @@ class WorkspaceMethodsMixin:
                         qf.cancel()
                 st.pending_question_futures.clear()
                 st.pending_question = None
+                for sf in list(st.pending_secret_prompt_futures.values()):
+                    if not sf.done():
+                        sf.cancel()
+                st.pending_secret_prompt_futures.clear()
+                st.pending_secret_prompt = None
+                st.pending_thread_reload = None
                 st.plan_steps = []
                 st.plan_goal = ""
                 self.store.update_thread(st.thread_id, horizon_step=st.engine.horizon_step)

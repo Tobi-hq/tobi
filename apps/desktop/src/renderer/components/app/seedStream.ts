@@ -39,6 +39,9 @@ export function seedStreamFromAttach(
   if (threadSnap.pending_question) {
     baseline.pendingQuestion = threadSnap.pending_question;
   }
+  if (threadSnap.pending_secret_prompt) {
+    baseline.pendingSecretPrompt = threadSnap.pending_secret_prompt;
+  }
 
   const normalizedReplay = replayEvents.map((evt) =>
     evt.replay === true ? evt : { ...evt, replay: evt.replay ?? true },
@@ -123,6 +126,14 @@ export function seedStreamFromAttach(
         seeded.pendingQuestion.turn_id === staleTurnId)
     ) {
       seeded.pendingQuestion = null;
+    }
+    if (
+      seeded.pendingSecretPrompt &&
+      (!staleTurnId ||
+        !seeded.pendingSecretPrompt.turn_id ||
+        seeded.pendingSecretPrompt.turn_id === staleTurnId)
+    ) {
+      seeded.pendingSecretPrompt = null;
     }
   }
   seeded.headSeq = Math.max(seeded.headSeq, headSeq ?? 0);

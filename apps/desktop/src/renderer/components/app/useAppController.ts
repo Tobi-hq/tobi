@@ -453,6 +453,7 @@ export function useAppController() {
     activeTurn: s.shell.activeTurn,
     pendingPlanApproval: s.shell.pendingPlanApproval,
     pendingQuestion: s.shell.pendingQuestion,
+    pendingSecretPrompt: s.shell.pendingSecretPrompt,
     pendingApprovals: s.pending,
     sendTurn: actions.sendTurn,
     cancelTurn: actions.cancelTurn,

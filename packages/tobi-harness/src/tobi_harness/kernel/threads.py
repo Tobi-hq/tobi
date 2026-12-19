@@ -79,6 +79,10 @@ def _resolve_tools_kwargs(toml_cfg: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if isinstance(tools_tbl.get("require_read_before_edit"), bool):
         out["require_read_before_edit"] = tools_tbl["require_read_before_edit"]
+    if isinstance(tools_tbl.get("allow_plugin_management"), bool):
+        out["allow_plugin_tool"] = tools_tbl["allow_plugin_management"]
+    if isinstance(tools_tbl.get("allow_context_management"), bool):
+        out["allow_context_tool"] = tools_tbl["allow_context_management"]
     for int_key in ("read_max_lines", "max_read_bytes"):
         raw = tools_tbl.get(int_key)
         if not isinstance(raw, bool) and raw is not None:
@@ -986,6 +990,7 @@ class KernelThreadsMixin:
                 "pending_decisions",
                 "pending_plan_futures",
                 "pending_question_futures",
+                "pending_secret_prompt_futures",
             ):
                 fut_map = getattr(st, fut_map_name, None)
                 if isinstance(fut_map, dict):

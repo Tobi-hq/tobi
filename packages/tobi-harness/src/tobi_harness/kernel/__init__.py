@@ -30,6 +30,9 @@ from ..tools.registry import ToolSpec
 from ..transport.http_ws import PluginUiTokenManager
 from .approval_rules import ApprovalRuleStore
 from .automations_bridge import KernelAutomationsMixin
+from .interactive_tools import KernelInteractiveToolsMixin
+from .model_tools import KernelModelToolsMixin
+from .plan_mode import KernelPlanModeMixin
 from .prefix_plugins import KernelPrefixPluginsMixin
 from .state import (
     _MUTATING_SANDBOX_SWITCH,
@@ -41,6 +44,9 @@ from .state import (
 )
 from .thread_continuation import KernelThreadContinuationMixin
 from .threads import KernelThreadsMixin
+from .turn_approvals import KernelApprovalsMixin
+from .turn_attachments import KernelAttachmentsMixin
+from .turn_builders import KernelBuildersMixin
 from .turns import KernelTurnsMixin
 
 
@@ -50,6 +56,12 @@ class ServerKernel(
     KernelAutomationsMixin,
     KernelThreadsMixin,
     KernelThreadContinuationMixin,
+    KernelAttachmentsMixin,
+    KernelApprovalsMixin,
+    KernelPlanModeMixin,
+    KernelInteractiveToolsMixin,
+    KernelModelToolsMixin,
+    KernelBuildersMixin,
     KernelTurnsMixin,
 ):
     """Microkernel coordinating threads, turns, tools, plugins, sandboxes, and RPC dispatch."""

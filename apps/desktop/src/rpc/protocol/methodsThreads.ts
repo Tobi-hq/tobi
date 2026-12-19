@@ -141,6 +141,27 @@ export interface ThreadRpcMethodMap {
   'turn.rollback': { params: TurnRollbackParams; result: TurnRollbackResult };
   'plan.resolve': { params: PlanResolveParams; result: PlanResolveResult };
   'question.resolve': { params: QuestionResolveParams; result: QuestionResolveResult };
+  'plugin.secret_prompt.resolve': {
+    params: {
+      thread_id: string;
+      prompt_id: string;
+      plugin_id?: string;
+      secrets?: Record<string, string>;
+      cancelled?: boolean;
+      reload_plugin?: boolean;
+      client_id?: string;
+    };
+    result: {
+      accepted: boolean;
+      prompt_id: string;
+      plugin_id: string;
+      cancelled: boolean;
+      updated_keys: string[];
+      configured_keys: string[];
+      missing_required_keys: string[];
+      reloaded: boolean;
+    };
+  };
   'command.list': { params: CommandListParams; result: CommandListResult };
   'command.execute': { params: CommandExecuteParams; result: CommandExecuteResult };
   'context.inspect': { params: ContextInspectParams; result: ContextInspectResult };

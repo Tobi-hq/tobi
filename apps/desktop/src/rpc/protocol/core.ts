@@ -297,6 +297,25 @@ export interface PendingQuestion {
   created_at?: string;
 }
 
+export interface SecretPromptField {
+  key: string;
+  title: string;
+  description?: string;
+  required: boolean;
+  configured: boolean;
+}
+
+export interface PendingSecretPrompt {
+  prompt_id: string;
+  thread_id: string;
+  turn_id: string;
+  plugin_id: string;
+  plugin_name: string;
+  reason?: string;
+  fields: SecretPromptField[];
+  created_at?: string;
+}
+
 export interface QuestionAnswer {
   id: string;
   question?: string;
@@ -338,6 +357,7 @@ export interface Thread {
   plan_steps?: PlanStepItem[];
   pending_plan_approval?: PendingPlanApproval | null;
   pending_question?: PendingQuestion | null;
+  pending_secret_prompt?: PendingSecretPrompt | null;
   frozen_toolset_digest: string;
   horizon_step: number;
   head_seq: number;
@@ -375,7 +395,9 @@ export type ThreadEventName =
   | 'plan.approval_requested'
   | 'plan.approval_resolved'
   | 'question.requested'
-  | 'question.resolved';
+  | 'question.resolved'
+  | 'plugin.secret_prompt.requested'
+  | 'plugin.secret_prompt.resolved';
 
 export interface ItemStartedPayload {
   turn_id: string;

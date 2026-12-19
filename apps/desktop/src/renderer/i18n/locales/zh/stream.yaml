@@ -17,6 +17,17 @@ stream.fork: 分叉
 stream.forkCurrentDesc: 在当前工作区从此处分叉会话
 stream.forkWorktreeDesc: 新建独立 Git Worktree 目录与分支
 stream.threadReloaded: 会话已使用最新工具集与静态前缀重载（已保留对话历史）。
+stream.secretPrompt.title: 插件密钥配置
+stream.secretPrompt.heading: "为 {plugin} 配置密钥"
+stream.secretPrompt.zeroKnowledgeBadge: 零知识直传
+stream.secretPrompt.privacyHint: 密钥将直接写入 Tobi 安全密钥库，绝不会发送给模型或记录在对话历史中。
+stream.secretPrompt.configured: 已配置
+stream.secretPrompt.required: 必填
+stream.secretPrompt.keepExistingPlaceholder: 已配置 — 留空则保持原值
+stream.secretPrompt.enterValuePlaceholder: 输入密钥值…
+stream.secretPrompt.showValue: 显示内容
+stream.secretPrompt.hideValue: 隐藏内容
+stream.secretPrompt.saveAndContinue: 保存并继续
 stream.turnCancelled: 已停止当前回复。
 stream.turnInterruptedRestart: 后端服务已重启，本轮执行已中断。
 stream.turnFailed: 当前回合执行失败。

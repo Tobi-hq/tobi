@@ -312,6 +312,16 @@ export function useAppEffects({
         void refreshRecentThreads();
         void refreshBackgroundCount();
       }
+      if (msg.method === 'thread.reloaded') {
+        const p = msg.params && typeof msg.params === 'object' ? (msg.params as Record<string, unknown>) : {};
+        const oldId = typeof p.old_thread_id === 'string' ? p.old_thread_id : '';
+        const newId = typeof p.new_thread_id === 'string' ? p.new_thread_id : '';
+        void refreshRecentThreads();
+        void refreshExtensions();
+        if (newId && oldId && activeThreadIdRef.current === oldId) {
+          onOpenThreadRef.current?.(newId);
+        }
+      }
       if (
         msg.method === 'subagent.updated' ||
         msg.method === 'swarm.message' ||

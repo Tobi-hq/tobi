@@ -236,6 +236,10 @@ settings.toolsCard.readMaxLines: Max lines per read_file call
 settings.toolsCard.shellTimeout: Default shell timeout (s)
 settings.toolsCard.requireReadBeforeEdit: Require read_file before editing
 settings.toolsCard.requireReadBeforeEditHint: Block edits to existing files unless read in the current session first.
+settings.toolsCard.allowPluginManagement: Allow model to manage plugins
+settings.toolsCard.allowPluginManagementHint: Expose the plugin tool so the assistant can inspect, install, configure, request secrets via zero-knowledge forms, or schedule a thread reload (mutations follow the thread security tier).
+settings.toolsCard.allowContextManagement: Allow model to manage context
+settings.toolsCard.allowContextManagementHint: Expose the context tool so the assistant can inspect context budget, pin key segments, or trigger reversible compaction.
 settings.toolsCard.searchTitle: Code Search ([tools.search])
 settings.toolsCard.extraSkipDirs: Extra skipped directories
 settings.toolsCard.extraSkipDirsHint: Directory names excluded from grep and glob scans.

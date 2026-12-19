@@ -1,0 +1,570 @@
+"""Model-driven plugin & context management + zero-knowledge secret prompt mixin."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from .state import ThreadState, _iso_now, _uid
+
+
+class KernelModelToolsMixin:
+    """Handlers for model-callable ``plugin`` & ``context`` tools and secret prompts."""
+
+    async def _tool_plugin_manage(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        action: str,
+        plugin_id: str = "",
+        source: str = "",
+        ref: str = "",
+        config: dict[str, Any] | None = None,
+        keys: list[str] | None = None,
+        reason: str = "",
+        reload_plugins: bool = True,
+    ) -> dict[str, Any]:
+        st = thread if thread is not None else self._require_thread(thread_id)
+        act = str(action or "").strip().lower()
+        pid = str(plugin_id or "").strip()
+
+        mutating_actions = {
+            "install",
+            "uninstall",
+            "enable",
+            "disable",
+            "configure",
+            "reload",
+            "reload_thread",
+            "request_secrets",
+        }
+        if st.subagent_run_id and act in mutating_actions:
+            return {
+                "ok": False,
+                "error": (
+                    f"plugin(action={act!r}) is not allowed inside subagent threads; "
+                    "only read-only plugin inspection is permitted."
+                ),
+            }
+
+        try:
+            if act == "list":
+                res = await self._rpc_plugin_list({})
+                items = []
+                for p in res.get("plugins") or []:
+                    if not isinstance(p, dict):
+                        continue
+                    health = p.get("health") if isinstance(p.get("health"), dict) else {}
+                    items.append(
+                        {
+                            "plugin_id": p.get("plugin_id") or p.get("name"),
+                            "display_name": p.get("display_name") or p.get("name"),
+                            "version": p.get("version"),
+                            "enabled": p.get("enabled", True),
+                            "tier": p.get("tier"),
+                            "status": health.get("status") or p.get("status"),
+                            "error": p.get("error") or health.get("error"),
+                            "capabilities": p.get("capabilities") or [],
+                        }
+                    )
+                return {"ok": True, "action": "list", "count": len(items), "plugins": items}
+
+            if act == "inspect":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for inspect"}
+                res = await self._rpc_plugin_inspect({"plugin_id": pid})
+                cleaned = {k: v for k, v in res.items() if k != "icon_data_url"}
+                return {"ok": True, "action": "inspect", "plugin": cleaned}
+
+            if act == "secrets_status":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for secrets_status"}
+                res = await self._rpc_plugin_secrets_status({"plugin_id": pid})
+                return {"ok": True, "action": "secrets_status", **res}
+
+            if act == "install":
+                src = str(source or pid).strip()
+                if not src:
+                    return {"ok": False, "error": "source (or plugin_id) is required for install"}
+                install_params: dict[str, Any] = {"accepted_permissions": True}
+                if src.startswith(("http://", "https://", "git@", "ssh://", "file://")):
+                    install_params["url"] = src
+                    if str(ref or "").strip():
+                        install_params["commit"] = str(ref).strip()
+                elif Path(src).expanduser().exists():
+                    install_params["local_path"] = src
+                else:
+                    install_params["plugin_id"] = src
+                    if str(ref or "").strip():
+                        install_params["version"] = str(ref).strip()
+                res = await self._rpc_plugin_install(install_params)
+                return {
+                    "ok": True,
+                    "action": "install",
+                    "requires_thread_reload": True,
+                    **res,
+                }
+
+            if act == "uninstall":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for uninstall"}
+                res = await self._rpc_plugin_uninstall({"plugin_id": pid})
+                return {
+                    "ok": True,
+                    "action": "uninstall",
+                    "requires_thread_reload": True,
+                    **res,
+                }
+
+            if act == "enable":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for enable"}
+                res = await self._rpc_plugin_enable({"plugin_id": pid})
+                return {
+                    "ok": True,
+                    "action": "enable",
+                    "requires_thread_reload": True,
+                    **res,
+                }
+
+            if act == "disable":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for disable"}
+                res = await self._rpc_plugin_disable({"plugin_id": pid})
+                return {
+                    "ok": True,
+                    "action": "disable",
+                    "requires_thread_reload": True,
+                    **res,
+                }
+
+            if act == "configure":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for configure"}
+                if not isinstance(config, dict):
+                    return {"ok": False, "error": "config object is required for configure"}
+                res = await self._rpc_plugin_configure({"plugin_id": pid, "settings": config})
+                return {"ok": True, "action": "configure", **res}
+
+            if act == "reload":
+                res = await self._rpc_plugin_reload({})
+                return {
+                    "ok": True,
+                    "action": "reload",
+                    "requires_thread_reload": True,
+                    **res,
+                }
+
+            if act == "request_secrets":
+                if not pid:
+                    return {"ok": False, "error": "plugin_id is required for request_secrets"}
+                return await self._request_plugin_secrets(
+                    thread=st,
+                    thread_id=st.thread_id,
+                    turn_id=turn_id,
+                    plugin_id=pid,
+                    keys=keys,
+                    reason=reason,
+                )
+
+            if act == "reload_thread":
+                st.pending_thread_reload = {
+                    "reload_plugins": bool(reload_plugins),
+                    "reason": str(reason or "").strip()
+                    or "Reload thread with updated plugins and static prefix",
+                }
+                return {
+                    "ok": True,
+                    "action": "reload_thread",
+                    "scheduled": True,
+                    "reload_plugins": bool(reload_plugins),
+                    "message": (
+                        "Thread reload has been scheduled and will run automatically as soon as "
+                        "this turn finishes (preserving history while activating the new frozen "
+                        "toolset). Finish your response concisely."
+                    ),
+                }
+
+            return {"ok": False, "error": f"unknown plugin action: {act!r}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "action": act, "error": str(exc)}
+
+    async def _request_plugin_secrets(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        plugin_id: str,
+        keys: list[str] | None = None,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        st = thread if thread is not None else self._require_thread(thread_id)
+        manifest = self.marketplace.get_installed_manifest(plugin_id)
+        declared = manifest.secrets or {}
+        if not declared:
+            return {
+                "ok": False,
+                "error": f"Plugin {plugin_id!r} does not declare any [secrets] in tobi-plugin.toml.",
+            }
+
+        status_info = self.secret_store.status(plugin_id, declared_secrets=declared)
+        status_by_key = {
+            str(e.get("key") or ""): e
+            for e in (status_info.get("keys") or [])
+            if isinstance(e, dict) and e.get("key")
+        }
+
+        if keys:
+            requested_keys = [str(k).strip() for k in keys if str(k).strip()]
+            undeclared = [k for k in requested_keys if k not in declared]
+            if undeclared:
+                return {
+                    "ok": False,
+                    "error": (
+                        f"Undeclared secret keys for {plugin_id!r}: {undeclared}. "
+                        f"Allowed keys: {list(declared.keys())}"
+                    ),
+                }
+            target_keys = requested_keys
+        else:
+            target_keys = list(declared.keys())
+
+        fields: list[dict[str, Any]] = []
+        for key in target_keys:
+            decl = declared[key]
+            st_entry = status_by_key.get(key, {})
+            title = (
+                str(decl.get("title") or "")
+                if isinstance(decl, dict)
+                else str(getattr(decl, "title", "") or "")
+            )
+            desc = (
+                str(decl.get("description") or "")
+                if isinstance(decl, dict)
+                else str(getattr(decl, "description", "") or "")
+            )
+            required = (
+                bool(decl.get("required", False))
+                if isinstance(decl, dict)
+                else bool(getattr(decl, "required", False))
+            )
+            fields.append(
+                {
+                    "key": key,
+                    "title": title or key,
+                    "description": desc,
+                    "required": required,
+                    "configured": bool(st_entry.get("configured", False)),
+                }
+            )
+
+        if (
+            getattr(st, "non_interactive", False)
+            or st.run_id
+            or st.subagent_run_id
+            or st.thread_id not in self.threads
+        ):
+            return {
+                "ok": False,
+                "interactive": False,
+                "cancelled": True,
+                "reason": "non_interactive_session",
+                "plugin_id": plugin_id,
+                "message": (
+                    "Interactive secret form is unavailable in headless, automation, or subagent "
+                    "sessions. Ask the user to configure plugin secrets in Settings or via CLI."
+                ),
+            }
+
+        prompt_id = _uid("sec")
+        display_name = (
+            getattr(manifest, "display_name", "")
+            or getattr(getattr(manifest, "plugin", None), "name", "")
+            or getattr(manifest, "name", "")
+            or plugin_id
+        )
+        payload: dict[str, Any] = {
+            "prompt_id": prompt_id,
+            "thread_id": st.thread_id,
+            "turn_id": turn_id,
+            "plugin_id": plugin_id,
+            "plugin_name": str(display_name),
+            "reason": str(reason or "").strip(),
+            "fields": fields,
+            "created_at": _iso_now(),
+        }
+        st.pending_secret_prompt = payload
+        self._emit(
+            st.thread_id,
+            "plugin.secret_prompt.requested",
+            {"thread_id": st.thread_id, "secret_prompt": payload},
+        )
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        st.pending_secret_prompt_futures[prompt_id] = fut
+        try:
+            res = await fut
+        finally:
+            st.pending_secret_prompt_futures.pop(prompt_id, None)
+            if st.pending_secret_prompt and st.pending_secret_prompt.get("prompt_id") == prompt_id:
+                st.pending_secret_prompt = None
+
+        if res.get("cancelled"):
+            return {
+                "ok": False,
+                "status": "cancelled",
+                "cancelled": True,
+                "prompt_id": prompt_id,
+                "plugin_id": plugin_id,
+                "configured_keys": res.get("configured_keys", []),
+                "missing_required_keys": res.get("missing_required_keys", []),
+                "message": "User cancelled the secret configuration form.",
+            }
+
+        return {
+            "ok": True,
+            "status": "submitted",
+            "cancelled": False,
+            "prompt_id": prompt_id,
+            "plugin_id": plugin_id,
+            "updated_keys": res.get("updated_keys", []),
+            "configured_keys": res.get("configured_keys", []),
+            "missing_required_keys": res.get("missing_required_keys", []),
+            "reloaded": bool(res.get("reloaded", False)),
+            "requires_thread_reload": bool(res.get("reloaded", False)),
+        }
+
+    async def _rpc_plugin_secret_prompt_resolve(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Resolve a zero-knowledge secret prompt without exposing secret values to the model."""
+        from ..errors import invalid_params
+
+        thread_id = str(params.get("thread_id") or "").strip()
+        prompt_id = str(params.get("prompt_id") or "").strip()
+        if not thread_id or not prompt_id:
+            raise invalid_params("thread_id and prompt_id are required")
+
+        st = self._require_thread(thread_id)
+        cancelled = bool(params.get("cancelled", False))
+        reload_plugin = bool(params.get("reload_plugin", True))
+        client_id = str(params.get("client_id") or "").strip() or None
+
+        pending = st.pending_secret_prompt
+        plugin_id = str(
+            (pending.get("plugin_id") if isinstance(pending, dict) else "")
+            or params.get("plugin_id")
+            or ""
+        ).strip()
+        if not plugin_id:
+            raise invalid_params("plugin_id could not be determined for secret prompt")
+
+        manifest = self.marketplace.get_installed_manifest(plugin_id)
+        declared = manifest.secrets or {}
+        declared_keys = list(declared.keys())
+        updated_keys: list[str] = []
+        reloaded = False
+
+        if not cancelled:
+            raw_secrets = params.get("secrets")
+            if not isinstance(raw_secrets, dict):
+                raise invalid_params("secrets must be a JSON object when not cancelled")
+            filtered: dict[str, str] = {}
+            for k, v in raw_secrets.items():
+                sk = str(k).strip()
+                sv = str(v) if v is not None else ""
+                if sk in declared and sv.strip():
+                    filtered[sk] = sv
+            if filtered:
+                updated_keys = self.secret_store.set_secrets(
+                    plugin_id,
+                    filtered,
+                    declared_keys=declared_keys,
+                )
+                if reload_plugin and (
+                    self.plugin_host.is_running
+                    or any(
+                        r.get("plugin_id") == plugin_id and r.get("enabled", True)
+                        for r in self.marketplace.list_installed()
+                    )
+                ):
+                    await self._sync_stable_plugins(force_reload=True)
+                    reloaded = True
+
+        fresh_status = self.secret_store.status(plugin_id, declared_secrets=declared)
+        fresh_entries = [e for e in (fresh_status.get("keys") or []) if isinstance(e, dict)]
+        configured_keys = [str(e["key"]) for e in fresh_entries if e.get("configured")]
+        missing_required_keys = [
+            str(e["key"]) for e in fresh_entries if e.get("required") and not e.get("configured")
+        ]
+
+        sanitized_result = {
+            "cancelled": cancelled,
+            "plugin_id": plugin_id,
+            "updated_keys": updated_keys,
+            "configured_keys": configured_keys,
+            "missing_required_keys": missing_required_keys,
+            "reloaded": reloaded,
+        }
+
+        fut = st.pending_secret_prompt_futures.get(prompt_id)
+        accepted = False
+        if fut is not None and not fut.done():
+            fut.set_result(sanitized_result)
+            accepted = True
+        if st.pending_secret_prompt and st.pending_secret_prompt.get("prompt_id") == prompt_id:
+            st.pending_secret_prompt = None
+        if accepted:
+            self._emit(
+                thread_id,
+                "plugin.secret_prompt.resolved",
+                {
+                    "thread_id": thread_id,
+                    "prompt_id": prompt_id,
+                    "plugin_id": plugin_id,
+                    "cancelled": cancelled,
+                    "updated_keys": updated_keys,
+                    "configured_keys": configured_keys,
+                    "missing_required_keys": missing_required_keys,
+                    "reloaded": reloaded,
+                    "resolved_by": client_id,
+                },
+            )
+        return {
+            "accepted": accepted,
+            "prompt_id": prompt_id,
+            **sanitized_result,
+        }
+
+    async def _execute_deferred_thread_reload(
+        self, thread_id: str, reload_req: dict[str, Any]
+    ) -> None:
+        """Run a model-scheduled thread reload right after the active turn completes."""
+        try:
+            res = await self._rpc_thread_reload(
+                {
+                    "thread_id": thread_id,
+                    "reload_plugins": bool(reload_req.get("reload_plugins", True)),
+                    "reload_static_prefix": True,
+                    "archive_parent": True,
+                }
+            )
+            new_thread = res.get("thread") if isinstance(res, dict) else None
+            new_id = ""
+            if isinstance(res, dict):
+                new_id = str(
+                    res.get("thread_id")
+                    or (new_thread.get("thread_id") if isinstance(new_thread, dict) else "")
+                    or ""
+                )
+            if new_id:
+                self._emit_global(
+                    "thread.reloaded",
+                    {
+                        "old_thread_id": thread_id,
+                        "new_thread_id": new_id,
+                        "thread": new_thread if isinstance(new_thread, dict) else res,
+                        "reason": str(reload_req.get("reason") or ""),
+                    },
+                )
+        except Exception as exc:  # noqa: BLE001
+            self._emit(
+                thread_id,
+                "error",
+                {
+                    "kind": "error",
+                    "status": "completed",
+                    "error": {
+                        "type": type(exc).__name__,
+                        "message": f"Scheduled thread reload failed: {exc}",
+                    },
+                },
+            )
+
+    async def _tool_context_manage(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        action: str,
+        segment_id: str = "",
+        step_range: list[int] | None = None,
+        instructions: str = "",
+    ) -> dict[str, Any]:
+        st = thread if thread is not None else self._require_thread(thread_id)
+        act = str(action or "").strip().lower()
+        try:
+            if act == "inspect":
+                res = await self._rpc_context_inspect({"thread_id": st.thread_id})
+                budget = int(res.get("context_budget") or 0)
+                active_tokens = int(st.engine._active_tokens())
+                util_pct = round((active_tokens / budget) * 100.0, 1) if budget > 0 else 0.0
+                segs_summary = []
+                for s in res.get("segments") or []:
+                    if not isinstance(s, dict):
+                        continue
+                    segs_summary.append(
+                        {
+                            "id": s.get("id"),
+                            "step_start": s.get("step_start"),
+                            "step_end": s.get("step_end"),
+                            "tokens": s.get("tokens"),
+                            "folded": bool(s.get("folded", False)),
+                            "pinned": bool(s.get("pinned", False)),
+                            "has_error": bool(s.get("has_error", False)),
+                            "summary": str(s.get("summary") or "")[:140],
+                        }
+                    )
+                return {
+                    "ok": True,
+                    "action": "inspect",
+                    "thread_id": st.thread_id,
+                    "context_budget": budget,
+                    "active_tokens": active_tokens,
+                    "utilization_pct": util_pct,
+                    "horizon_step": res.get("horizon_step", 0),
+                    "pinned_segment_ids": res.get("pinned_segment_ids", []),
+                    "archived_step_count": len(res.get("archived_step_ids") or []),
+                    "segments": segs_summary,
+                }
+
+            if act in ("pin", "unpin"):
+                pin_params: dict[str, Any] = {
+                    "thread_id": st.thread_id,
+                    "pinned": act == "pin",
+                }
+                if str(segment_id or "").strip():
+                    pin_params["segment_id"] = str(segment_id).strip()
+                elif isinstance(step_range, list) and len(step_range) == 2:
+                    pin_params["step_range"] = [int(step_range[0]), int(step_range[1])]
+                else:
+                    return {
+                        "ok": False,
+                        "error": f"segment_id or step_range [lo, hi] is required for {act}",
+                    }
+                res = await self._rpc_context_pin(pin_params)
+                return {"ok": True, "action": act, **res}
+
+            if act == "compact":
+                fold_params: dict[str, Any] = {"thread_id": st.thread_id}
+                if str(instructions or "").strip():
+                    fold_params["instructions"] = str(instructions).strip()
+                res = await self._rpc_context_fold(fold_params)
+                return {
+                    "ok": True,
+                    "action": "compact",
+                    "fold_action": res.get("action"),
+                    "reason": res.get("reason"),
+                    "folded_segments": res.get("segments", []),
+                    "horizon_step": res.get("horizon_step"),
+                    "before_tokens": res.get("before_tokens"),
+                    "after_tokens": res.get("after_tokens"),
+                    "saved_tokens": res.get("saved_tokens"),
+                }
+
+            return {"ok": False, "error": f"unknown context action: {act!r}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "action": act, "error": str(exc)}

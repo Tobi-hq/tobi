@@ -236,6 +236,10 @@ settings.toolsCard.readMaxLines: read_file 单次最大读取行数
 settings.toolsCard.shellTimeout: 默认命令超时 (秒)
 settings.toolsCard.requireReadBeforeEdit: 编辑前要求先读取文件
 settings.toolsCard.requireReadBeforeEditHint: 在当前会话未读取过目标文件前拦截写入或补丁修改。
+settings.toolsCard.allowPluginManagement: 允许模型管理插件
+settings.toolsCard.allowPluginManagementHint: 向模型开放 plugin 工具，用于查看、安装、配置、热重载插件、弹出零知识密钥表单以及预约会话重载（变更操作跟随当前对话安全档位）。
+settings.toolsCard.allowContextManagement: 允许模型管理上下文
+settings.toolsCard.allowContextManagementHint: 向模型开放 context 工具，用于查看上下文占用、固定关键段落以及触发可逆压缩。
 settings.toolsCard.searchTitle: 代码搜索 ([tools.search])
 settings.toolsCard.extraSkipDirs: 额外跳过的目录
 settings.toolsCard.extraSkipDirsHint: 在 grep 与 glob 搜索中自动忽略的目录名。

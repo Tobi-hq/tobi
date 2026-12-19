@@ -14,6 +14,7 @@ import type {
   PendingApproval,
   PendingPlanApproval,
   PendingQuestion,
+  PendingSecretPrompt,
   PlanStepItem,
   PluginUiItem,
   TelemetryItem,
@@ -66,6 +67,7 @@ export interface StreamState {
   planSteps: PlanStepItem[];
   pendingPlanApproval: PendingPlanApproval | null;
   pendingQuestion: PendingQuestion | null;
+  pendingSecretPrompt: PendingSecretPrompt | null;
   activeTurn: { turn_id: string; status: TurnStatus } | null;
   turns: Turn[];
   headSeq: number;
@@ -77,6 +79,7 @@ export interface StreamShellState {
   planSteps: PlanStepItem[];
   pendingPlanApproval: PendingPlanApproval | null;
   pendingQuestion: PendingQuestion | null;
+  pendingSecretPrompt: PendingSecretPrompt | null;
   activeTurn: { turn_id: string; status: TurnStatus } | null;
   turns: Turn[];
   activeToolKind: ActivityToolKind | null;
@@ -98,6 +101,7 @@ export function initialState(): StreamState {
     planSteps: [],
     pendingPlanApproval: null,
     pendingQuestion: null,
+    pendingSecretPrompt: null,
     activeTurn: null,
     turns: [],
     headSeq: 0,

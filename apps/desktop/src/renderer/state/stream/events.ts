@@ -133,6 +133,12 @@ function settleInFlightItems(
     ) {
       state.pendingQuestion = null;
     }
+    if (
+      state.pendingSecretPrompt &&
+      (!turnId || !state.pendingSecretPrompt.turn_id || state.pendingSecretPrompt.turn_id === turnId)
+    ) {
+      state.pendingSecretPrompt = null;
+    }
   }
 }
 
@@ -359,6 +365,7 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
       ctx.approvalsCloned = true;
       state.pendingPlanApproval = null;
       state.pendingQuestion = null;
+      state.pendingSecretPrompt = null;
       state.planSteps = [];
       state.planGoal = '';
       break;
@@ -402,6 +409,20 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
       const qid = typeof p.question_id === 'string' ? p.question_id : '';
       if (!qid || state.pendingQuestion?.question_id === qid) {
         state.pendingQuestion = null;
+      }
+      break;
+    }
+    case 'plugin.secret_prompt.requested': {
+      const sp = p.secret_prompt;
+      if (sp && typeof sp === 'object') {
+        state.pendingSecretPrompt = sp as StreamState['pendingSecretPrompt'];
+      }
+      break;
+    }
+    case 'plugin.secret_prompt.resolved': {
+      const pid = typeof p.prompt_id === 'string' ? p.prompt_id : '';
+      if (!pid || state.pendingSecretPrompt?.prompt_id === pid) {
+        state.pendingSecretPrompt = null;
       }
       break;
     }

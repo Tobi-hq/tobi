@@ -317,6 +317,7 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
       planSteps={sp.shell.planSteps}
       pendingPlanApproval={sp.shell.pendingPlanApproval}
       pendingQuestion={sp.shell.pendingQuestion}
+      pendingSecretPrompt={sp.shell.pendingSecretPrompt}
       onViewPlanInSidebar={() => {
         onFocus();
         openInspectorTab('plan');

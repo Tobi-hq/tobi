@@ -484,6 +484,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     planSteps={shell.planSteps}
                     pendingPlanApproval={shell.pendingPlanApproval}
                     pendingQuestion={shell.pendingQuestion}
+                    pendingSecretPrompt={shell.pendingSecretPrompt}
                     onViewPlanInSidebar={handleViewPlanInSidebar}
                     onOpenPlanDoc={onOpenPlanDoc}
                     onOpenFile={handleOpenFile}

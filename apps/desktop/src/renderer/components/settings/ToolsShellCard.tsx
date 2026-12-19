@@ -54,6 +54,8 @@ export function ToolsShellCard({ client, scope, onNotice }: ToolsShellCardProps)
   const [readMaxLines, setReadMaxLines] = useState<number | undefined>(undefined);
   const [shellTimeoutS, setShellTimeoutS] = useState<number | undefined>(undefined);
   const [requireReadBeforeEdit, setRequireReadBeforeEdit] = useState(false);
+  const [allowPluginManagement, setAllowPluginManagement] = useState(true);
+  const [allowContextManagement, setAllowContextManagement] = useState(true);
   const [extraSkipDirs, setExtraSkipDirs] = useState<string[]>([]);
   const [maxMatches, setMaxMatches] = useState<number | undefined>(undefined);
 
@@ -72,6 +74,16 @@ export function ToolsShellCard({ client, scope, onNotice }: ToolsShellCardProps)
       setReadMaxLines(asFiniteNumber(toolsCfg.read_max_lines));
       setShellTimeoutS(asFiniteNumber(toolsCfg.shell_timeout_s));
       setRequireReadBeforeEdit(Boolean(toolsCfg.require_read_before_edit));
+      setAllowPluginManagement(
+        typeof toolsCfg.allow_plugin_management === 'boolean'
+          ? toolsCfg.allow_plugin_management
+          : true,
+      );
+      setAllowContextManagement(
+        typeof toolsCfg.allow_context_management === 'boolean'
+          ? toolsCfg.allow_context_management
+          : true,
+      );
 
       const searchTbl = isPlainRecord(toolsCfg.search) ? toolsCfg.search : {};
       setExtraSkipDirs(asStringList(searchTbl.extra_skip_dirs));
@@ -183,6 +195,44 @@ export function ToolsShellCard({ client, scope, onNotice }: ToolsShellCardProps)
             onChange={(next) => {
               setRequireReadBeforeEdit(next);
               void saveSection('tools', { require_read_before_edit: next });
+            }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-rel-group py-inset-sm">
+          <div className="flex min-w-0 flex-col gap-rel-tight">
+            <span className="font-body text-body-md text-on-surface">
+              {t('settings.toolsCard.allowPluginManagement' as MsgKey)}
+            </span>
+            <span className="font-body text-body-sm text-on-surface-variant">
+              {t('settings.toolsCard.allowPluginManagementHint' as MsgKey)}
+            </span>
+          </div>
+          <Switch
+            checked={allowPluginManagement}
+            label={t('settings.toolsCard.allowPluginManagement' as MsgKey)}
+            onChange={(next) => {
+              setAllowPluginManagement(next);
+              void saveSection('tools', { allow_plugin_management: next });
+            }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-rel-group py-inset-sm">
+          <div className="flex min-w-0 flex-col gap-rel-tight">
+            <span className="font-body text-body-md text-on-surface">
+              {t('settings.toolsCard.allowContextManagement' as MsgKey)}
+            </span>
+            <span className="font-body text-body-sm text-on-surface-variant">
+              {t('settings.toolsCard.allowContextManagementHint' as MsgKey)}
+            </span>
+          </div>
+          <Switch
+            checked={allowContextManagement}
+            label={t('settings.toolsCard.allowContextManagement' as MsgKey)}
+            onChange={(next) => {
+              setAllowContextManagement(next);
+              void saveSection('tools', { allow_context_management: next });
             }}
           />
         </div>
