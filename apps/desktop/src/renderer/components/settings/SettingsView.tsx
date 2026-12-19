@@ -264,6 +264,7 @@ export const SettingsView = memo(function SettingsView({
                   modelPickerRefreshToken={state.modelPickerRefreshToken}
                   providerRefreshToken={state.providerRefreshToken}
                   pluginThemes={state.pluginThemes}
+                  onRefreshThemes={state.refreshPluginThemes}
                   selectedThemeId={state.selectedThemeId}
                   installedPlugins={state.installedPlugins}
                   slotEntries={state.slotEntries}

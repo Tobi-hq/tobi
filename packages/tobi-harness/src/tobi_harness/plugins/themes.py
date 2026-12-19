@@ -149,6 +149,10 @@ def validate_palette(palette: Mapping[str, Any] | None, *, kind: str = "palette"
     return out
 
 
+DEFAULT_USER_THEMES_DIR = Path.home() / ".tobi" / "themes"
+_USER_THEME_SLUG_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+
+
 class ThemeDefinition(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -158,6 +162,9 @@ class ThemeDefinition(BaseModel):
     name: str
     appearance: Literal["light", "dark"] = "dark"
     description: str = ""
+    source: Literal["plugin", "user"] = "plugin"
+    removable: bool = False
+    file_path: str = Field(default="", exclude=True)
     tokens: dict[str, str] = Field(default_factory=dict)
     ansi: dict[str, str] = Field(default_factory=dict)
     syntax: dict[str, str] = Field(default_factory=dict)
@@ -170,6 +177,8 @@ class ThemeDefinition(BaseModel):
             "name": self.name,
             "appearance": self.appearance,
             "description": self.description,
+            "source": self.source,
+            "removable": self.removable,
             "token_count": len(self.tokens),
         }
 
@@ -225,6 +234,51 @@ def load_theme_contribution(
         name=str(contrib.name or raw.get("name") or contrib.id),
         appearance=appearance,
         description=str(contrib.description or raw.get("description") or ""),
+        source="plugin",
+        removable=False,
+        tokens=tokens,
+        ansi=ansi,
+        syntax=syntax,
+    )
+
+
+def load_user_theme_file(path: Path) -> ThemeDefinition:
+    """Load and strictly validate a user pure-data theme JSON file under ``~/.tobi/themes/``."""
+    resolved = path.resolve()
+    if not resolved.is_file():
+        raise RpcError(INVALID_PARAMS, f"User theme file not found: {path.name!r}")
+    try:
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RpcError(
+            INVALID_PARAMS,
+            f"Failed to parse user theme file {path.name!r}: {exc}",
+        ) from None
+    if not isinstance(raw, dict):
+        raise RpcError(INVALID_PARAMS, f"User theme file {path.name!r} must contain a JSON object")
+
+    tokens = validate_theme_tokens(raw.get("tokens") or {})
+    ansi = validate_palette(raw.get("ansi"), kind="ansi")
+    syntax = validate_palette(raw.get("syntax"), kind="syntax")
+    appearance = raw.get("appearance") or "dark"
+    if appearance not in ("light", "dark"):
+        raise RpcError(INVALID_PARAMS, f"Invalid user theme appearance {appearance!r}")
+
+    raw_slug = str(raw.get("id") or path.stem).strip()
+    if raw_slug.startswith("user:"):
+        raw_slug = raw_slug[len("user:") :]
+    slug = _USER_THEME_SLUG_RE.sub("-", raw_slug).strip("-") or path.stem
+    full_id = f"user:{slug}"
+    return ThemeDefinition(
+        id=full_id,
+        theme_id=slug,
+        plugin_id="user",
+        name=str(raw.get("name") or slug),
+        appearance=appearance,
+        description=str(raw.get("description") or ""),
+        source="user",
+        removable=True,
+        file_path=str(resolved),
         tokens=tokens,
         ansi=ansi,
         syntax=syntax,
@@ -232,12 +286,15 @@ def load_theme_contribution(
 
 
 class ThemeRegistry:
-    """Registry of pure-data themes from enabled plugins plus validated live overrides."""
+    """Registry of pure-data themes from enabled plugins and ``~/.tobi/themes/`` plus live overrides."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, user_themes_dir: str | Path | None = None) -> None:
         self._themes: dict[str, ThemeDefinition] = {}
         self._by_short_id: dict[str, str] = {}
         self._overrides: dict[str, str] = {}
+        self._user_themes_dir: Path = (
+            Path(user_themes_dir) if user_themes_dir is not None else DEFAULT_USER_THEMES_DIR
+        )
 
     def clear(self) -> None:
         self._themes.clear()
@@ -267,11 +324,33 @@ class ThemeRegistry:
             short: full for short, full in self._by_short_id.items() if full in self._themes
         }
 
+    def register_user_themes(
+        self, user_themes_dir: str | Path | None = None
+    ) -> list[ThemeDefinition]:
+        """Scan and register validated pure-data JSON themes from ``~/.tobi/themes/*.json``."""
+        root = Path(user_themes_dir) if user_themes_dir is not None else self._user_themes_dir
+        if not root.is_dir():
+            return []
+        loaded: list[ThemeDefinition] = []
+        for candidate in sorted(root.glob("*.json")):
+            if not candidate.is_file():
+                continue
+            try:
+                theme = load_user_theme_file(candidate)
+            except Exception:  # noqa: BLE001
+                continue
+            self._themes[theme.id] = theme
+            self._by_short_id.setdefault(theme.theme_id, theme.id)
+            loaded.append(theme)
+        return loaded
+
     def sync_from_installed(
         self,
         entries: Iterable[tuple[PluginManifest, str | Path] | Mapping[str, Any]],
+        *,
+        user_themes_dir: str | Path | None = None,
     ) -> list[dict[str, Any]]:
-        """Rebuild registry from enabled installed plugins."""
+        """Rebuild registry from enabled installed plugins and user themes directory."""
         self.clear()
         for entry in entries:
             if isinstance(entry, tuple):
@@ -284,7 +363,59 @@ class ThemeRegistry:
                 pdir = entry.get("plugin_dir") or entry.get("install_dir") or entry.get("path")
                 if isinstance(manifest_obj, PluginManifest) and pdir:
                     self.register_plugin_themes(manifest_obj, pdir)
+        self.register_user_themes(user_themes_dir)
         return self.list_themes()
+
+    def delete_user_theme(
+        self,
+        theme_id: str,
+        *,
+        user_themes_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Delete a removable user theme JSON file strictly inside ``~/.tobi/themes/``."""
+        theme = self._themes.get(theme_id)
+        if theme is None and theme_id in self._by_short_id:
+            theme = self._themes.get(self._by_short_id[theme_id])
+        if theme is None:
+            raise RpcError(
+                PLUGIN_NOT_FOUND,
+                f"Unknown theme_id: {theme_id!r}",
+                {"theme_id": theme_id},
+            )
+        if theme.source != "user" or not theme.removable or not theme.file_path:
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                f"Theme {theme.id!r} cannot be deleted (only user themes under ~/.tobi/themes/ are removable)",
+                {"theme_id": theme.id, "source": theme.source},
+            )
+        root = (
+            Path(user_themes_dir) if user_themes_dir is not None else self._user_themes_dir
+        ).resolve()
+        target = Path(theme.file_path).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                f"Theme file for {theme.id!r} is outside the user themes directory",
+                {"theme_id": theme.id},
+            ) from None
+        if target.suffix.lower() != ".json":
+            raise RpcError(
+                PLUGIN_PERMISSION_DENIED,
+                f"Refusing to delete non-JSON theme file for {theme.id!r}",
+                {"theme_id": theme.id},
+            )
+        target.unlink(missing_ok=True)
+        self._themes.pop(theme.id, None)
+        self._by_short_id = {
+            short: full for short, full in self._by_short_id.items() if full in self._themes
+        }
+        return {
+            "deleted": True,
+            "theme_id": theme.id,
+            "appearance": theme.appearance,
+        }
 
     def list_themes(self) -> list[dict[str, Any]]:
         return [self._themes[k].summary() for k in sorted(self._themes.keys())]
@@ -342,9 +473,11 @@ class ThemeRegistry:
 
 __all__ = [
     "ALLOWED_THEME_TOKENS",
+    "DEFAULT_USER_THEMES_DIR",
     "ThemeDefinition",
     "ThemeRegistry",
     "validate_theme_tokens",
     "validate_palette",
     "load_theme_contribution",
+    "load_user_theme_file",
 ]

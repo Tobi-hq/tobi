@@ -1,0 +1,151 @@
+"""Tests for user pure-data themes (~/.tobi/themes/*.json) and theme.delete RPC."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+from pathlib import Path
+from unittest import TestCase
+
+from tobi_harness.errors import PLUGIN_PERMISSION_DENIED, RpcError
+from tobi_harness.kernel import ServerKernel
+from tobi_harness.plugins.manifest import PluginManifest
+from tobi_harness.plugins.themes import ThemeRegistry
+from tobi_harness.stores.archive_store import ArchiveStore
+from tobi_harness.stores.session_store import SessionStore
+
+
+class TestUserThemesAndDeleteRpc(TestCase):
+    def test_registry_scans_user_themes_validates_css_and_blocks_plugin_delete(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_str:
+            tmp = Path(tmp_str)
+            user_dir = tmp / "user_themes"
+            user_dir.mkdir()
+            (user_dir / "ocean.json").write_text(
+                json.dumps(
+                    {
+                        "id": "ocean",
+                        "name": "Ocean Breeze",
+                        "appearance": "dark",
+                        "tokens": {"--primary": "#38bdf8", "--surface": "#0b1220"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # Unsafe CSS value must be skipped rather than crashing sync
+            (user_dir / "bad_css.json").write_text(
+                json.dumps(
+                    {
+                        "id": "evil",
+                        "name": "Evil",
+                        "appearance": "dark",
+                        "tokens": {"--primary": "url(https://evil.example/x.png)"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            plugin_dir = tmp / "plug"
+            plugin_dir.mkdir()
+            (plugin_dir / "dark.json").write_text(
+                json.dumps(
+                    {
+                        "name": "Official Dark",
+                        "appearance": "dark",
+                        "tokens": {"--primary": "#a78bfa"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            manifest = PluginManifest.model_validate(
+                {
+                    "plugin": {
+                        "id": "tobi-official/themes",
+                        "name": "Official Themes",
+                        "version": "0.1.0",
+                        "tier": "stable",
+                        "plugin_api": "1",
+                    },
+                    "capabilities": {
+                        "themes": [
+                            {
+                                "id": "official-dark",
+                                "name": "Official Dark",
+                                "appearance": "dark",
+                                "file": "dark.json",
+                            }
+                        ]
+                    },
+                    "permissions": {},
+                }
+            )
+
+            reg = ThemeRegistry(user_themes_dir=user_dir)
+            listed = reg.sync_from_installed([(manifest, plugin_dir)], user_themes_dir=user_dir)
+            by_id = {t["id"]: t for t in listed}
+
+            assert "user:ocean" in by_id
+            assert by_id["user:ocean"]["source"] == "user"
+            assert by_id["user:ocean"]["removable"] is True
+            assert "user:evil" not in by_id
+
+            assert "tobi-official/themes:official-dark" in by_id
+            assert by_id["tobi-official/themes:official-dark"]["source"] == "plugin"
+            assert by_id["tobi-official/themes:official-dark"]["removable"] is False
+
+            # Deleting plugin theme must be rejected
+            with self.assertRaises(RpcError) as ctx:
+                reg.delete_user_theme(
+                    "tobi-official/themes:official-dark", user_themes_dir=user_dir
+                )
+            assert ctx.exception.code == PLUGIN_PERMISSION_DENIED
+
+            # Deleting user theme succeeds and removes JSON file
+            res = reg.delete_user_theme("user:ocean", user_themes_dir=user_dir)
+            assert res["deleted"] is True
+            assert res["theme_id"] == "user:ocean"
+            assert not (user_dir / "ocean.json").exists()
+            assert "user:ocean" not in {t["id"] for t in reg.list_themes()}
+
+    def test_kernel_theme_list_and_delete_rpc(self) -> None:
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_str:
+                tmp = Path(tmp_str)
+                user_dir = tmp / "themes"
+                user_dir.mkdir()
+                (user_dir / "sunset.json").write_text(
+                    json.dumps(
+                        {
+                            "name": "Sunset",
+                            "appearance": "light",
+                            "tokens": {"--primary": "#f97316"},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                store = SessionStore(tmp / "sessions.sqlite")
+                kernel = ServerKernel(
+                    store=store,
+                    archive=ArchiveStore(tmp / "archive"),
+                    workspace_root=str(tmp),
+                )
+                kernel.user_themes_dir = user_dir  # type: ignore[attr-defined]
+                try:
+                    listed = await kernel.handle_rpc("theme.list", {})
+                    ids = [t["id"] for t in listed["themes"]]
+                    assert "user:sunset" in ids
+
+                    detail = await kernel.handle_rpc("theme.get", {"theme_id": "user:sunset"})
+                    assert detail["theme"]["source"] == "user"
+                    assert detail["theme"]["removable"] is True
+
+                    deleted = await kernel.handle_rpc("theme.delete", {"theme_id": "user:sunset"})
+                    assert deleted["deleted"] is True
+                    assert deleted["theme_id"] == "user:sunset"
+                    assert not (user_dir / "sunset.json").exists()
+                finally:
+                    await kernel.aclose()
+                    store.close()
+
+        asyncio.run(_run())

@@ -391,7 +391,10 @@ class KernelPrefixPluginsMixin:
             if manifest.capabilities.themes:
                 entries.append((manifest, spec.plugin_dir))
                 seen.add(pid)
-        return self.theme_registry.sync_from_installed(entries)
+        return self.theme_registry.sync_from_installed(
+            entries,
+            user_themes_dir=getattr(self, "user_themes_dir", None),
+        )
 
     def _build_stable_specs(
         self,

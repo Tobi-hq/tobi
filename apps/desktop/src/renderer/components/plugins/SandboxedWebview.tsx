@@ -24,6 +24,7 @@ import {
   MAX_COMPOSER_INSERT_LENGTH,
   WEBVIEW_COMPOSER_INSERT_EVENT,
   WEBVIEW_NAVIGATE_THREAD_EVENT,
+  WEBVIEW_THEME_OVERRIDDEN_EVENT,
   bindWebviewRpcParams,
   buildPluginBridgeScopePrefix,
   collectThemeTokens,
@@ -495,7 +496,7 @@ export function SandboxedWebview({
         return;
       }
 
-      const bound = bindWebviewRpcParams(method, params, threadId);
+      const bound = bindWebviewRpcParams(method, params, threadId, pluginId);
       if (!bound.ok) {
         postToIframe({
           type: 'tobi:rpc:response',
@@ -539,6 +540,13 @@ export function SandboxedWebview({
           rpcTimersRef.current.delete(timerId);
           if (settled || !isResponseValid()) return;
           settled = true;
+          if (method === 'theme.override' || method === 'theme.clear_override') {
+            window.dispatchEvent(
+              new CustomEvent(WEBVIEW_THEME_OVERRIDDEN_EVENT, {
+                detail: { pluginId, method },
+              }),
+            );
+          }
           postToIframe({
             type: 'tobi:rpc:response',
             id: reqId,

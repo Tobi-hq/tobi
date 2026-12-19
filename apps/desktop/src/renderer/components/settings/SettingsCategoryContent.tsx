@@ -56,6 +56,7 @@ export interface SettingsCategoryContentProps {
   modelPickerRefreshToken: number;
   providerRefreshToken: number;
   pluginThemes: PluginThemeDefinition[];
+  onRefreshThemes?: () => Promise<void>;
   selectedThemeId: string;
   installedPlugins: InstalledPluginInfo[];
   slotEntries: PluginUiViewDescriptor[];
@@ -103,6 +104,7 @@ export function SettingsCategoryContent({
   modelPickerRefreshToken,
   providerRefreshToken,
   pluginThemes,
+  onRefreshThemes,
   selectedThemeId,
   installedPlugins,
   slotEntries,
@@ -224,6 +226,26 @@ export function SettingsCategoryContent({
                     }),
                   );
                 });
+            }}
+            onDeleteTheme={async (theme) => {
+              try {
+                const res = await client.call('theme.delete', { theme_id: theme.id });
+                await onRefreshThemes?.();
+                if (selectedThemeId === theme.id || res.was_active) {
+                  const fallbackMode = res.fallback_appearance === 'light' ? 'light' : 'dark';
+                  onSelectThemeId('');
+                  await applyPluginThemeById(client, fallbackMode, onThemeChange);
+                  onThemeApplied?.();
+                  await pushSetting(client, 'ui.theme_id', '', scope);
+                }
+                toast(t('settings.themeDeleted', { name: theme.name }), { tone: 'success' });
+              } catch (e) {
+                onNotice(
+                  t('settings.themeDeleteFailed', {
+                    error: e instanceof Error ? e.message : String(e),
+                  }),
+                );
+              }
             }}
           />
           {appearancePlugins.length > 0 && (

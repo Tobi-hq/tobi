@@ -337,6 +337,8 @@ export interface PluginThemeDefinition {
   name: string;
   appearance: ThemeAppearance;
   description?: string;
+  source?: 'plugin' | 'user';
+  removable?: boolean;
   tokens: Record<string, string>;
   ansi?: Record<string, string>;
   syntax?: Record<string, string>;

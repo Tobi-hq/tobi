@@ -51,6 +51,11 @@ settings.builtinThemeOption: 内置主题（跟随系统 / 浅色 / 深色）
 settings.themeApplied: 已应用插件主题「{id}」。
 settings.themeRestored: 已恢复内置默认主题。
 settings.themeFailed: 应用主题失败：{error}
+settings.userThemesList: 用户与导入主题（~/.tobi/themes）
+settings.userThemeSource: 用户主题
+settings.deleteTheme: 删除主题
+settings.themeDeleted: 已删除主题「{name}」。
+settings.themeDeleteFailed: 删除主题失败：{error}
 settings.extAppearanceSandbox: 扩展外观与沙箱控制
 settings.extPanelsTitle: 插件自定义设置面板
 settings.extControlsTitle: 插件控制项

@@ -490,7 +490,7 @@ Tobi 的前端可扩展性支持严格通过 `tobi-app-server` 路由的**两个
 
 1. **清单声明**：声明 `[[capabilities.themes]]` 条目（`id`、`name`、`appearance`：`"light" | "dark"`、`file`、可选 `description`）。
 2. **令牌与 CSS 安全校验**：`ThemeRegistry` 会对照与 Tobi CSS 自定义属性匹配的 48 个 `ALLOWED_THEME_TOKENS`（`--primary`、`--surface*`、`--on-surface*`、`--diff-*`、`--ui-font-*`、`--radius-*` 等）以及可选的 `ansi` 与 `syntax` 调色板校验每个令牌名称，拒绝未知令牌及不安全的 CSS 载荷（`url(`、`expression(`、`javascript:`、`vbscript:`、`data:`、`@import`、`;`、`{`、`}`、`/*`）。
-3. **同步首屏绘制引导与实时覆盖**：桌面端客户端会缓存用户选择的白名单 CSS 令牌，以便在 `index.html` 中于 React 挂载前同步恢复（零 FOUC 闪烁），随后再对照 `theme.list` / `theme.get` 进行水合。交互式外观工作室插件（例如位于 `workbench.side_panel` 或 `settings.section` 内）仅在获得 `[permissions].theme_override = true` 授权时，才可通过 `theme.override` / `theme.clear_override` 调整活跃令牌。
+3. **同步首屏绘制引导、用户主题目录与实时覆盖**：桌面端客户端会缓存用户选择的白名单 CSS 令牌，以便在 `index.html` 中于 React 挂载前同步恢复（零 FOUC 闪烁），随后再对照 `theme.list` / `theme.get` 进行水合。`ThemeRegistry` 还会同时扫描 `~/.tobi/themes/*.json` 下的用户/导入纯数据主题（标注 `source: "user"`、`removable: true`），支持通过 `theme.delete` 删除（禁止删内置或插件自带主题；删除当前激活主题时自动回退默认 `light`/`dark` 并清理持久化选中态）。交互式外观工作室插件（例如位于 `workbench.side_panel` 或 `settings.section` 内）仅在获得 `[permissions].theme_override = true` 授权时，才可通过 WebView `tobi:rpc` 调用 `theme.override` / `theme.clear_override`，返回后立即刷新宿主 CSS 变量。
 
 ### 6.5 可插拔 TUI 前端（`[[capabilities.frontend.tui_frontends]]`）
 

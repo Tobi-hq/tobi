@@ -8,7 +8,9 @@ import type { ActivityEvent, PluginPermissions } from '../../../rpc/protocol';
 // Constants
 // ---------------------------------------------------------------------------
 
-const CORE_RPC_REQUIRED_PERMISSION: Readonly<Record<string, 'fs_read' | 'rpc_read_thread'>> = {
+const CORE_RPC_REQUIRED_PERMISSION: Readonly<
+  Record<string, 'fs_read' | 'rpc_read_thread' | 'theme_override'>
+> = {
   'fs.list': 'fs_read',
   'fs.read': 'fs_read',
   'git.status': 'fs_read',
@@ -17,6 +19,8 @@ const CORE_RPC_REQUIRED_PERMISSION: Readonly<Record<string, 'fs_read' | 'rpc_rea
   'sandbox.session.status': 'rpc_read_thread',
   'thread.list': 'rpc_read_thread',
   'thread.get': 'rpc_read_thread',
+  'theme.override': 'theme_override',
+  'theme.clear_override': 'theme_override',
 };
 
 const THEME_TOKEN_NAMES = [
@@ -88,9 +92,25 @@ export function bindWebviewRpcParams(
   method: string,
   params: Record<string, unknown>,
   threadId: string | null | undefined,
+  pluginId?: string | null,
 ): { ok: true; params: Record<string, unknown> } | { ok: false; message: string } {
   if (!Object.prototype.hasOwnProperty.call(CORE_RPC_REQUIRED_PERMISSION, method)) {
     return { ok: true, params };
+  }
+  if (method === 'theme.override') {
+    const clean: Record<string, unknown> = {
+      tokens: params.tokens,
+      replace: Boolean(params.replace),
+    };
+    if (pluginId && pluginId.trim()) clean.plugin_id = pluginId.trim();
+    if (threadId && threadId.trim()) clean.thread_id = threadId.trim();
+    return { ok: true, params: clean };
+  }
+  if (method === 'theme.clear_override') {
+    const clean: Record<string, unknown> = {};
+    if (pluginId && pluginId.trim()) clean.plugin_id = pluginId.trim();
+    if (threadId && threadId.trim()) clean.thread_id = threadId.trim();
+    return { ok: true, params: clean };
   }
   if (method === 'thread.list') {
     const clean: Record<string, unknown> = {};
@@ -240,6 +260,7 @@ export function resolveScopedPluginUrl(
 
 export const WEBVIEW_NAVIGATE_THREAD_EVENT = 'tobi:webview-navigate-thread';
 export const WEBVIEW_COMPOSER_INSERT_EVENT = 'tobi:webview-composer-insert';
+export const WEBVIEW_THEME_OVERRIDDEN_EVENT = 'tobi:webview-theme-overridden';
 export const MAX_COMPOSER_INSERT_LENGTH = 32_000;
 
 export interface WebviewNavigateThreadDetail {

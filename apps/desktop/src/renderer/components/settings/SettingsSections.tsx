@@ -3,7 +3,7 @@
  * selector, extensions/plugins config panels, server runtime restart card)
  * and SearchResults re-export.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   isLocalRestartableTransport,
   type TobiRpcClient,
@@ -18,7 +18,7 @@ import type {
 import { useI18n } from '../../i18n';
 import { ExternalImportCard } from '../ExternalImportCard';
 import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
-import { Button, Select, Tag } from '../ui';
+import { Button, IconButton, Select, Tag } from '../ui';
 import { PluginSettingsCard } from './PluginSettingsCard';
 
 // ---------------------------------------------------------------------------
@@ -31,18 +31,22 @@ export { SearchResults, type SearchPluginHit, type SearchResultsProps, type Sear
 // Sections
 // ---------------------------------------------------------------------------
 
-/** Color theme preset dropdown populated from installed plugin themes. */
+/** Color theme preset dropdown populated from installed plugin & user themes. */
 export function PluginThemeSelectorSection({
   themes,
   selectedThemeId,
   onSelectTheme,
+  onDeleteTheme,
 }: {
   themes: PluginThemeDefinition[];
   selectedThemeId: string;
   onSelectTheme: (themeId: string) => void;
+  onDeleteTheme?: (theme: PluginThemeDefinition) => Promise<void> | void;
 }) {
   const { t } = useI18n();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   if (themes.length === 0) return null;
+  const removableThemes = themes.filter((th) => Boolean(th.removable));
   return (
     <section className="flex flex-col gap-gutter-xs">
       <h2 className="font-label text-label-md text-on-surface-variant">
@@ -68,11 +72,59 @@ export function PluginThemeSelectorSection({
               { value: '', label: t('settings.builtinThemeOption') },
               ...themes.map((th) => ({
                 value: th.id,
-                label: `${th.name} (${th.appearance}) — ${th.plugin_id ?? 'plugin'}`,
+                label: `${th.name} (${th.appearance}) — ${
+                  th.source === 'user' ? t('settings.userThemeSource') : (th.plugin_id ?? 'plugin')
+                }`,
               })),
             ]}
           />
         </div>
+        {removableThemes.length > 0 && onDeleteTheme && (
+          <div className="flex flex-col gap-2 py-gutter-sm">
+            <span className="font-label text-label-sm text-on-surface-variant">
+              {t('settings.userThemesList')}
+            </span>
+            <div className="flex flex-col gap-1">
+              {removableThemes.map((th) => {
+                const isActive = selectedThemeId === th.id;
+                const busy = deletingId === th.id;
+                return (
+                  <div
+                    key={th.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-container-low px-3 py-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectTheme(th.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <span className="truncate font-body text-body-sm text-on-surface">
+                        {th.name}
+                      </span>
+                      <Tag tone={isActive ? 'running' : 'neutral'}>{th.appearance}</Tag>
+                      <span className="truncate font-code text-code-sm text-on-surface-variant">
+                        {th.id}
+                      </span>
+                    </button>
+                    <IconButton
+                      icon="delete"
+                      label={t('settings.deleteTheme')}
+                      size={15}
+                      disabled={busy}
+                      onClick={() => {
+                        setDeletingId(th.id);
+                        void Promise.resolve(onDeleteTheme(th)).finally(() =>
+                          setDeletingId((cur) => (cur === th.id ? null : cur)),
+                        );
+                      }}
+                      className="h-8 w-8 shrink-0 text-on-surface-variant hover:text-error"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

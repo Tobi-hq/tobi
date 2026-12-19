@@ -29,10 +29,12 @@ import { useAppQueue } from './useAppQueue';
 import {
   WEBVIEW_COMPOSER_INSERT_EVENT,
   WEBVIEW_NAVIGATE_THREAD_EVENT,
+  WEBVIEW_THEME_OVERRIDDEN_EVENT,
   mergeComposerInsertText,
   type WebviewComposerInsertDetail,
   type WebviewNavigateThreadDetail,
 } from '../plugins/sandboxedWebviewHelpers';
+import { applyPluginThemeById, loadThemeSnapshot } from '../../state/theme';
 import { useAppShellState } from './useAppShellState';
 import { useAppWorkspace } from './useAppWorkspace';
 import { useSplitPanes } from './useSplitPanes';
@@ -483,13 +485,19 @@ export function useAppController() {
       s.promptStore.set(nextText);
       queue.applyComposerDraft(nextText);
     };
+    const onThemeOverridden = () => {
+      const currentThemeId = loadThemeSnapshot()?.themeId ?? null;
+      void applyPluginThemeById(s.client, currentThemeId, s.setTheme).catch(() => undefined);
+    };
     window.addEventListener(WEBVIEW_NAVIGATE_THREAD_EVENT, onNavigateThread);
     window.addEventListener(WEBVIEW_COMPOSER_INSERT_EVENT, onComposerInsert);
+    window.addEventListener(WEBVIEW_THEME_OVERRIDDEN_EVENT, onThemeOverridden);
     return () => {
       window.removeEventListener(WEBVIEW_NAVIGATE_THREAD_EVENT, onNavigateThread);
       window.removeEventListener(WEBVIEW_COMPOSER_INSERT_EVENT, onComposerInsert);
+      window.removeEventListener(WEBVIEW_THEME_OVERRIDDEN_EVENT, onThemeOverridden);
     };
-  }, [queue.applyComposerDraft, s.openThreadRef, s.promptStore, s.setView]);
+  }, [queue.applyComposerDraft, s.client, s.openThreadRef, s.promptStore, s.setTheme, s.setView]);
 
   const agents = useAppAgents({
     client: s.client,

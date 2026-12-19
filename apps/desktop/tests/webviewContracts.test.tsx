@@ -54,6 +54,17 @@ describe('WebView RPC permissions & param binding (P0-1)', () => {
     expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.get', { rpc_read_thread: true })).toBe(
       true,
     );
+    // theme.override / theme.clear_override require theme_override permission
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'theme.override', { rpc_read_thread: true })).toBe(
+      false,
+    );
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'theme.clear_override', {})).toBe(false);
+    expect(isAllowedWebviewRpcMethod('acme/demo', 'theme.override', { theme_override: true })).toBe(
+      true,
+    );
+    expect(
+      isAllowedWebviewRpcMethod('acme/demo', 'theme.clear_override', { theme_override: true }),
+    ).toBe(true);
     // Write methods remain strictly denied even with rpc_read_thread
     expect(isAllowedWebviewRpcMethod('acme/demo', 'thread.delete', { rpc_read_thread: true })).toBe(
       false,
@@ -101,6 +112,25 @@ describe('WebView RPC permissions & param binding (P0-1)', () => {
       params: { thread_id: 'host-thread-1' },
     });
     expect(bindWebviewRpcParams('thread.get', {}, null).ok).toBe(false);
+
+    // theme.override / theme.clear_override bind host plugin_id and work without active threadId
+    expect(
+      bindWebviewRpcParams(
+        'theme.override',
+        { tokens: { '--primary': '#38bdf8' }, plugin_id: 'forged/other', replace: true },
+        null,
+        'acme/studio',
+      ),
+    ).toEqual({
+      ok: true,
+      params: { tokens: { '--primary': '#38bdf8' }, replace: true, plugin_id: 'acme/studio' },
+    });
+    expect(
+      bindWebviewRpcParams('theme.clear_override', { plugin_id: 'forged/other' }, null, 'acme/studio'),
+    ).toEqual({
+      ok: true,
+      params: { plugin_id: 'acme/studio' },
+    });
 
     // Plugin-scoped RPC params pass through untouched
     const ext = bindWebviewRpcParams('ext.acme.demo.ping', { foo: 'bar' }, null);

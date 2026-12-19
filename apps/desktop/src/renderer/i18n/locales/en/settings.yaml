@@ -51,6 +51,11 @@ settings.builtinThemeOption: Built-in (System / Light / Dark)
 settings.themeApplied: Applied plugin theme "{id}".
 settings.themeRestored: Restored built-in theme.
 settings.themeFailed: "Failed to apply theme: {error}"
+settings.userThemesList: User & Imported Themes (~/.tobi/themes)
+settings.userThemeSource: User
+settings.deleteTheme: Delete theme
+settings.themeDeleted: Deleted theme "{name}".
+settings.themeDeleteFailed: "Failed to delete theme: {error}"
 settings.extAppearanceSandbox: Extension Appearance & Sandbox Controls
 settings.extPanelsTitle: Plugin Settings Panels
 settings.extControlsTitle: Plugin Controls

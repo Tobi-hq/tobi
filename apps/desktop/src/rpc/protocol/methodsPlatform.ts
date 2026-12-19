@@ -307,12 +307,21 @@ export interface PlatformRpcMethodMap {
     result: { theme: PluginThemeDefinition; overrides?: Record<string, string> };
   };
   'theme.override': {
-    params: { tokens: Record<string, string>; plugin_id?: string; replace?: boolean };
-    result: { overrides: Record<string, string> };
+    params: { tokens: Record<string, string>; plugin_id?: string; replace?: boolean; thread_id?: string };
+    result: { overrides: Record<string, string>; plugin_id?: string | null };
   };
   'theme.clear_override': {
-    params: Record<string, never>;
-    result: { overrides: Record<string, string> };
+    params: { plugin_id?: string; thread_id?: string };
+    result: { cleared?: boolean; overrides: Record<string, string> };
+  };
+  'theme.delete': {
+    params: { theme_id: string };
+    result: {
+      deleted: boolean;
+      theme_id: string;
+      was_active?: boolean;
+      fallback_appearance?: 'light' | 'dark';
+    };
   };
   'sandbox.backend.list': {
     params: { workspace_root?: string };

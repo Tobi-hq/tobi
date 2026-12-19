@@ -177,6 +177,15 @@ export function useSettingsState({
     }
   }, [client]);
 
+  const refreshPluginThemes = useCallback(async () => {
+    try {
+      const themesRes = await client.call('theme.list', {});
+      setPluginThemes(Array.isArray(themesRes.themes) ? themesRes.themes : []);
+    } catch {
+      /* ignore transient refresh failure */
+    }
+  }, [client]);
+
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -363,6 +372,7 @@ export function useSettingsState({
     noticeNeedsRestart,
     setNoticeNeedsRestart,
     pluginThemes,
+    refreshPluginThemes,
     selectedThemeId,
     setSelectedThemeId,
     installedPlugins,
