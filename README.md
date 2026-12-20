@@ -8,8 +8,8 @@
   <h1>Tobi (鳶)</h1>
 
   <p>
-    <strong>Open-source, model-agnostic coding agent harness &amp; workbench</strong><br />
-    Powered by a Python <code>asyncio</code> microkernel, bidirectional JSON-RPC 2.0 app server (<code>tobi-app-server</code>), reversible context compaction, and a pure-RPC desktop client.
+    <strong>Open-source, model-agnostic coding agent workbench</strong><br />
+    Familiar desktop UX, interactive visual answers, seamless cloud sandboxes, a rock-solid plugin ecosystem, and deep appearance customization — backed by a Python <code>asyncio</code> microkernel and reversible context compaction.
   </p>
 
   <p>
@@ -17,45 +17,64 @@
   </p>
 
   <p>
+    <a href="#highlights">Highlights</a> ·
     <a href="#quick-start">Quick Start</a> ·
     <a href="https://github.com/Tobi-hq/tobi/releases">Releases</a> ·
     <a href="docs/guide/index.md">User Guide</a> ·
     <a href="ARCHITECTURE.md">Architecture</a> ·
     <a href="docs/PROTOCOL.md">Protocol</a> ·
-    <a href="docs/COMMANDS.md">CLI &amp; Commands</a> ·
     <a href="docs/PLUGINS.md">Plugins</a> ·
-    <a href="docs/AUTOMATIONS.md">Automations</a> ·
-    <a href="docs/BROWSER.md">Browser</a> ·
     <a href="LICENSE">Apache-2.0</a>
   </p>
 </div>
 
-<!--
-  TODO: Add a Tobi Desktop screenshot or 15-20s demo GIF here (recommended: workspace + folded archive card / telemetry HUD + diff review drawer).
-  Drop the file at `assets/screenshots/desktop-overview.png` (or `.gif`) and uncomment below:
-
 <p align="center">
-  <img src="assets/screenshots/desktop-overview.png" alt="Tobi Desktop Workbench" width="900" />
+  <img src="assets/screenshots/desktop-home.jpg" alt="Tobi Desktop Workbench — Familiar Coding Agent UI" width="900" />
 </p>
--->
 
 > *Named after the black-eared kite (黑耳鸢 / 鳶 / tobi, **Milvus migrans lineatus**): keen-eyed over sprawling codebases, light on the wing, and built for long-horizon engineering tasks without losing critical context.*
 
-- **Repository:** [`github.com/tobi-hq/tobi`](https://github.com/tobi-hq/tobi)
-- **CLI Binary:** `tobi` (`packages/tobi-cli`)
-- **Desktop Client:** `Tobi Desktop` (`apps/desktop`, `@tobi-hq/desktop`)
-- **Plugin SDK:** `tobi-plugin-sdk` (`packages/tobi-plugin-sdk`)
+- **Install & Go:** Pre-built installers for **Windows, macOS (Apple Silicon), and Linux** — no Python or Node.js required.
+- **Model-Agnostic:** Native transports for OpenAI Responses, Anthropic Messages, OpenAI Chat Completions, Google Gemini, OpenRouter, local vLLM/SGLang, and plugin-provided subscriptions.
 - **License:** [Apache-2.0](LICENSE) ([NOTICE](NOTICE) · [CREDITS](CREDITS.md))
 
 ---
 
-## Why Tobi?
+## Highlights
 
-Most coding agents bundle UI, tool execution, provider quirks, and prompt truncation inside a single monolith. **Tobi** cleanly separates a **local-first Python microkernel (`tobi-harness` / `tobi-app-server`)** from **stateless RPC clients** (`Tobi Desktop`, `tobi` CLI/TUI, Remote-Control clients, and external ADEs over `tobi acp`), while treating KV-cache prefix stability, reversible context compaction, and OS-enforced sandboxing as first-class invariants:
+### 1. Familiar Workbench, Zero Learning Curve
+If you have used modern coding agent harnesses, you will feel right at home in **Tobi Desktop** within seconds. Organize multi-root projects and threads on the left, switch models, reasoning effort, and execution environments right from the composer, inspect **per-turn modified-file summary cards** after every edit, and jump straight into the built-in **Diff Review workbench** (`Uncommitted` / `Branch` / `Agent Edits` / `For Turn`, side-by-side split view, file outline, and inline Git commit).
 
-- **Pure-RPC Desktop:** [`apps/desktop`](apps/desktop) (Electron + React + Vite + Tailwind) never reads workspace files, runs `git`, or touches step archives via Node `fs` or `child_process`. Local Desktop and Remote-Control sessions use the exact same JSON-RPC 2.0 API.
-- **Zero Node/Electron Requirement for Backend Contributors:** `tobi-core`, `tobi-harness`, `tobi-cli`, `tobi-plugin-sdk`, and Python plugins run and pass all tests on **Python >= 3.11** alone.
-- **KV-Cache & Prefix Stability by Construction:** Tool schemas and static context prefixes (`AGENTS.md`, `.tobi/rules/`) freeze per `Thread`; `/reload --apply` (`thread.reload`) cleanly forks a continuation thread instead of mutating live tool definitions mid-conversation.
+### 2. Interactive UI — Understand Complex Answers Visually
+Instead of burying explanations in walls of plain text, Tobi renders sandboxed **Interactive UI** widgets — architecture diagrams, clickable simulators, calculators, and live visual walkthroughs — right inside the conversation stream so you can explore and understand how systems work hands-on.
+
+<p align="center">
+  <img src="assets/screenshots/intelligent-ui.jpg" alt="Tobi Intelligent UI — Interactive Kubernetes Architecture Diagram" width="880" />
+</p>
+
+### 3. Cloud Compute, Local Feel
+Break past your laptop's CPU, RAM, or OS limits without giving up local ergonomics. Attach any thread to a **pluggable sandbox backend** (Local OS, Docker, or cloud sandboxes such as **InstaBox**) and keep the exact same workbench experience: live file sync, one-click **port forwarding** (e.g., cloud `:8000` mapped straight to `http://127.0.0.1:8000`), remote file browsing, and an embedded cloud terminal.
+
+<p align="center">
+  <img src="assets/screenshots/cloud-sandbox.jpg" alt="Tobi Cloud Sandbox — InstaBox Session with Live Sync and Port Forwarding" width="880" />
+</p>
+
+### 4. Stable & Secure Plugin Architecture
+Tobi is built so **your plugins keep working no matter how fast Tobi evolves**:
+- **Isolated Runtime & Pinned API:** Community plugins target the additive-only `tobi-plugin-sdk` (`plugin_api = "1"`) inside an isolated `tobi-plugin-host` subprocess with host-env scrubbing, sandboxed `<iframe sandbox="allow-scripts">` UI views, and zero-knowledge secret prompts.
+- **Federated Git Marketplace & Open Standards:** Install official or third-party plugins (model providers, sandbox backends, web search, compatibility bridges) with SHA-256 trust pinning, plus full support for **MCP** and **Agent Plugins (`agent-plugins.org`)**.
+- **KV-Cache-Safe Reloads:** Updating or enabling plugins never breaks an in-flight thread's frozen toolset or prompt cache prefix; apply changes cleanly to new threads or fork a continuation thread in one click.
+
+<p align="center">
+  <img src="assets/screenshots/plugin-marketplace.jpg" alt="Tobi Plugin Marketplace — Sandboxed Plugins & KV-Safe Reload" width="880" />
+</p>
+
+### 5. Customizable Appearance & Theme Studio
+Make your coding workspace truly yours. Tobi includes a dedicated **Appearance gallery** and **split-pane live Theme Editor** where you can tune semantic colors, UI/code fonts, **static or muted video wallpapers (PNG/JPG/WEBP/AVIF/MP4/WEBM)**, wallpaper rotation, and frosted-glass surfaces with instant live preview — and export or share pure-data theme bundles with **zero third-party JavaScript**.
+
+<p align="center">
+  <img src="assets/screenshots/theme-editor.jpg" alt="Tobi Appearance & Split-Pane Live Theme Editor" width="880" />
+</p>
 
 ---
 
@@ -68,10 +87,10 @@ Download the pre-built desktop package for your OS from [**GitHub Releases**](ht
 | Platform | Architecture | Package(s) | Notes |
 |---|---|---|---|
 | **Windows** | `x64` | `*-win-x64-setup.exe`, `*-win-x64-portable.zip` | Run the NSIS installer or extract the portable archive |
-| **macOS** | `arm64` (Apple Silicon) | `*-mac-arm64.dmg` | Drag **Tobi Desktop** into **Applications**. For unsigned Nightly builds, run `xattr -cr "/Applications/Tobi Desktop.app"` if Gatekeeper warns on first launch |
+| **macOS** | `arm64` (Apple Silicon) | `*-mac-arm64.dmg` | Drag **Tobi Desktop** into **Applications**. For unsigned builds, run `xattr -cr "/Applications/Tobi Desktop.app"` if Gatekeeper warns on first launch |
 | **Linux** | `x64` | `*-linux-x86_64.AppImage`, `*-linux-amd64.deb`, `*-linux-x64.tar.gz` | Run the AppImage (`chmod +x`), install the `.deb`, or extract the tarball |
 
-On first launch, follow the onboarding wizard to connect a model provider. To also use the `tobi` command in your terminal, check **Add `tobi` CLI to PATH** during Windows Setup, or open **Settings → Shell → Install `tobi` to PATH** on macOS and Linux.
+On first launch, follow the onboarding wizard to connect any model provider. To also use the `tobi` command in your terminal, check **Add `tobi` CLI to PATH** during Windows Setup, or open **Settings → Shell → Install `tobi` to PATH** on macOS and Linux.
 
 ### Run from Source (Development)
 
@@ -123,44 +142,29 @@ npm run build      # Production Electron/Vite bundle
 
 ---
 
+## Under the Hood: Core Architecture
+
+Most coding agents bundle UI, tool execution, provider quirks, and prompt truncation inside a single monolith. **Tobi** separates a **local-first Python microkernel (`tobi-harness` / `tobi-app-server`)** from **stateless RPC clients** (`Tobi Desktop`, `tobi` CLI/TUI, Remote-Control clients, and external ADEs over `tobi acp`), enforcing strict engineering invariants:
+
+1. **Pure-RPC Desktop & Multi-Client `tobi-app-server`:** [`apps/desktop`](apps/desktop) never reads workspace files, runs `git`, or touches step archives via Node `fs` or `child_process`. Every event persists with a monotonic `seq_id` in SQLite for lossless `since_seq` replay, concurrent `thread.attach`, and live approval mirroring across Desktop, CLI/TUI, and Remote-Control.
+2. **Reversible Context Compaction & KV-Cache Stability:** Built-in `CompactContextEngine` maintains an append-only ledger and monotonic `horizon_step`, persisting displaced turns reversibly to `ArchiveStore` (`~/.tobi/sessions/<id>/steps/step_<N>.txt`) so you and the agent can inspect raw history anytime (`/archive`, `/pin`, `/unpin`, `/compact`). Frozen tool schemas and static prefixes keep upstream prompt caches warm.
+3. **Native Provider Transports & Honest Telemetry:** Dedicated OpenAI Responses, Anthropic Messages, OpenAI Chat, and Gemini transports preserve `cache_control`, `thinking`/`thoughtSignature`, `reasoning_content`, and `prompt_tokens_details` verbatim. `CostModel` reports `pricing_source` honestly and emits `null` (`n/a`) instead of fabricating USD amounts when pricing is unknown.
+4. **3-Tier Security, Worktrees, Automations & Browser Control:** Combines `SandboxPolicy` × `ApprovalPolicy` into **Read-Only / Ask**, **Sandbox Auto**, and **Full Access**, paired with Git Turn Checkpoints (`turn.rollback`), isolated Git worktree background automations (`tobi daemon`), dual-backend CDP `BrowserSession`, pure-Python core tools, and Windows-safe process-tree cleanup.
+5. **Zero Node/Electron Requirement for Backend Contributors:** `tobi-core`, `tobi-harness`, `tobi-cli`, `tobi-plugin-sdk`, and Python plugins build and pass all tests on **Python >= 3.11** alone.
+
+---
+
 ## Repository Layout
 
 | Path | Role |
 |---|---|
-| [`packages/tobi-core`](packages/tobi-core) | Pure-Python core: `Protocol` service seams, built-in `CompactContextEngine`, `TurnMeta`, `ContextSegment`, `CloudApiCostModel` (`PricingResolver`), and `ModelCapabilityProfile`. |
-| [`packages/tobi-harness`](packages/tobi-harness) | Python microkernel: `tobi-app-server` (JSON-RPC 2.0 over `stdio` / `HTTP+WS`), SQLite `SessionStore`, reversible `ArchiveStore`, `PluginScope` (`AsyncExitStack`), `tobi-plugin-host`, `Automations`, `BrowserSession`, OS sandboxes, and pure-Python tools. |
+| [`packages/tobi-core`](packages/tobi-core) | Pure-Python core: `Protocol` service seams, built-in `CompactContextEngine`, `TurnMeta`, `ContextSegment`, `CloudApiCostModel`, and `ModelCapabilityProfile`. |
+| [`packages/tobi-harness`](packages/tobi-harness) | Python microkernel: `tobi-app-server` (JSON-RPC 2.0 over `stdio` / `HTTP+WS`), SQLite `SessionStore`, reversible `ArchiveStore`, `PluginScope`, `tobi-plugin-host`, `Automations`, `BrowserSession`, OS sandboxes, and pure-Python tools. |
 | [`packages/tobi-cli`](packages/tobi-cli) | Interactive & headless `tobi` CLI/TUI, `tobi acp` adapter, `tobi doctor`, `tobi connect`, `tobi plugin`, `tobi marketplace`, `tobi automation`, and `tobi daemon`. |
 | [`packages/tobi-plugin-sdk`](packages/tobi-plugin-sdk) | Versioned pure-Python SDK (`plugin_api = "1"`) for out-of-process Stable Tier plugins running inside `tobi-plugin-host`. |
-| [`apps/desktop`](apps/desktop) | **Tobi Desktop** (`@tobi-hq/desktop`, Electron + React + Vite + Tailwind) — pure JSON-RPC client with workspace explorer, diff review drawer, inspector tabs, telemetry HUD, plugins manager, and automations UI. |
-| [`plugins/`](plugins) | Built-in & reference plugins: `plan-mode`, `subagent`, `golden-v1` conformance fixtures, and `tui-native-cpp` zero-dependency C++20 native TUI frontend (`WebSocket` + `stdio`). |
-| [`assets/brand/`](assets/brand) | Canonical black-eared kite SVG logomark (`tobi-mark.svg`) and theme-adaptive app icons (`tobi-icon-dark.svg`, `tobi-icon-light.svg`). |
-
----
-
-## Core Architecture
-
-### 1. `tobi-app-server` & ACP Adapter (`tobi acp`)
-- **Dual Transports:** `127.0.0.1` HTTP + WebSocket (auto-discovered via `~/.tobi/run/server.json` with pairing-token auth and on-demand shared server startup) is the default transport for interactive **`tobi` TUI** (Python & native C++), **Tobi Desktop**, and **Remote-Control** over SSH/Tailscale/tunnels—enabling live cross-client chat and approval mirroring. `stdio` JSONL (`--stdio-rpc` / `--isolated` / `--stdio`) serves headless CLI, CI, benchmarks, and isolated fallback sessions.
-- **Monotonic `seq_id` Replay & Multi-Client Attach:** Every thread lifecycle event (`item.started` → `item.delta` → `item.completed`) persists with a strictly monotonic `seq_id` in SQLite (`SessionStore`) for lossless `since_seq` replay and concurrent `thread.attach`.
-- **First-Writer-Wins Approvals:** `PendingApproval` prompts broadcast to all attached clients and resolve idempotently via `approval.resolve`.
-- **Thin ACP Adapter (`tobi acp`):** Bridges external ADEs (Zed, JetBrains, Neovim) to the identical `tobi-harness` kernel, delegating host `fs/*` and `terminal/*` capabilities when advertised while keeping native `tobi-app-server` RPCs primary for full replay and UI features.
-
-### 2. Microkernel Seams & Two-Tier Plugin Ecosystem
-- **Typed `Protocol` Seams:** Clean interfaces for `ContextEngine`, `GoalSignalProvider`, `CostModel`, `ModelCapabilityProfile`, `ProviderTransport`, `ToolRegistry`, `SandboxBackend`/`SandboxSession`, `ArchiveStore`, and `SessionStore`.
-- **Stable Tier vs. Kernel Tier:** ~95% of plugins target `tobi-plugin-sdk` (`PluginApp`, `@app.tool`, `@app.command`, `@app.view`, `@app.mention_provider`, `@app.trigger`, `@app.sink`, `@app.sandbox_backend`) inside an isolated `tobi-plugin-host` subprocess with host env scrubbing and `<iframe sandbox="allow-scripts">` UI cards. Kernel Tier plugins (`PluginScope` / `AsyncExitStack`) cleanly extend core engine seams and synchronous `llm/*` / `tools/*` hooks.
-- **Federated Git Marketplaces:** `tobi marketplace` supports pinned Git repository taps (`index.json` pinned by commit SHA and SHA-256 checksums) alongside MCP servers via the official Python SDK.
-
-### 3. Reversible Context Compaction, Native Providers & Honest Telemetry
-- **Built-in `CompactContextEngine`:** Maintains an append-only canonical ledger, monotonic `horizon_step`, role-safe in-place summary projection, and structural `TurnMeta` (recorded directly from tool execution rather than bash regexes).
-- **Reversible `ArchiveStore`:** Raw step observations are persisted to `~/.tobi/sessions/<id>/steps/step_<N>.txt` and inspectable anytime via `archive.get` or `/archive`, while `/compact [instructions]` and `/pin` / `/unpin` let users guide and protect critical context.
-- **Native Provider Wire Protocols:** Dedicated `OpenAIResponsesTransport`, `AnthropicMessagesTransport`, `OpenAIChatTransport`, and `GeminiTransport` preserve `cache_control`, `thinking`/`thoughtSignature`, `reasoning_content`, and `prompt_tokens_details` verbatim.
-- **Honest 5-Tier `CostModel`:** `PricingResolver` checks `user_override` → `gateway_live` → `remote_cache` → `bundled` → `estimated_ratio`. When falling back to `estimated_ratio`, `TelemetryItem` emits `null` for USD fields (`n/a` in UI) rather than fabricating dollar amounts.
-
-### 4. Security, Worktrees, Automations & Browser Control
-- **Codex-Style 3-Tier Security:** Combines `SandboxPolicy` × `ApprovalPolicy` into **Read-Only / Ask**, **Sandbox Auto**, and **Full Access**, paired with lightweight Git Turn Checkpoints (`turn.rollback`).
-- **Automations & Daemon (`tobi daemon`):** Schedule, file-watch, git-event, webhook, and plugin triggers execute as real `Thread`s—mutating runs isolate into Git worktrees landing in the Review Inbox, with repo `.tobi/automations/*.toml` files SHA-256 trust-pinned before execution.
-- **Dual-Backend `BrowserSession`:** Supports Electron `WebContentsView` + CDP in Desktop and pure-Python headless Edge/Chrome CDP in CLI/CI, isolated inside `persist:tobi-browser` with origin-scoped approvals and clean user handoff for logins or bot checks.
-- **Pure-Python Tools & Windows Safety:** Built-in `read_file`, `apply_patch`, `grep`, `glob`, and `archive` avoid POSIX shell hacks. On Windows, shell resolution strictly follows `user preference > Git Bash > pwsh >= 7.3 > WSL2`, explicitly blacklisting `powershell.exe` (5.1) and `cmd.exe`, with `CREATE_NO_WINDOW` subprocess spawning and full Job Object / `psutil` process-tree cleanup.
+| [`apps/desktop`](apps/desktop) | **Tobi Desktop** (`@tobi-hq/desktop`, Electron + React + Vite + Tailwind) — pure JSON-RPC client with per-turn file cards, split Diff Review workbench, Interactive UI, Appearance Studio, plugins manager, and automations UI. |
+| [`plugins/`](plugins) | Built-in & reference plugins: `plan-mode`, `subagent`, `golden-v1` conformance fixtures, and `tui-native-cpp` zero-dependency C++20 native TUI frontend. |
+| [`assets/`](assets) | Brand SVG marks (`assets/brand/`) and Desktop showcase screenshots (`assets/screenshots/`). |
 
 ---
 
