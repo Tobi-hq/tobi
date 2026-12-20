@@ -357,3 +357,14 @@ settings.memory.confirmDeleteDesc: Permanently delete {name} ({scope}) from disk
 settings.memory.savedToast: Saved {name} (applies to new threads or /reload --apply)
 settings.memory.deletedToast: Deleted {name}
 settings.memory.meta: '{lines} lines · {size}'
+settings.advanced.doctorTitle: Doctor Check
+settings.advanced.doctorDesc: System Health & Environment Check
+settings.advanced.runDoctor: Run Doctor Check
+settings.advanced.maintenanceTitle: Maintenance & About
+settings.advanced.diagnosticsTitle: Diagnostics bundle
+settings.advanced.diagnosticsDesc: Exports sanitized settings and doctor report as JSON
+settings.advanced.exportDiagnostics: Export diagnostics (.json)
+settings.advanced.resetTitle: Reset configuration
+settings.advanced.resetDesc: Restore local desktop settings to factory defaults
+settings.advanced.resetBtn: Reset settings
+settings.advanced.versionLine: "Tobi Desktop v{version} · Protocol v1"

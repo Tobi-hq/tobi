@@ -250,9 +250,31 @@ export const Inspector = memo(function Inspector({
               files={state.files}
               current={state.current}
               diff={state.diff}
+              gitStatus={state.gitStatus}
               diffError={state.diffError}
               loading={state.loading}
+              selectedDiffFile={state.selectedDiffFile}
               setSelectedDiffFile={state.setSelectedDiffFile}
+              reviewScope={state.reviewScope}
+              onChangeScope={(scope) => {
+                state.setReviewScope(scope);
+                state.setReviewTurnFilter(null);
+                void state.loadDiff({ scope, turnFilter: null });
+              }}
+              turnFilter={state.reviewTurnFilter}
+              onClearTurnFilter={() => {
+                state.setReviewScope('uncommitted');
+                state.setReviewTurnFilter(null);
+                void state.loadDiff({ scope: 'uncommitted', turnFilter: null });
+              }}
+              ignoreWhitespace={state.ignoreWhitespace}
+              onToggleIgnoreWhitespace={() => {
+                const next = !state.ignoreWhitespace;
+                state.setIgnoreWhitespace(next);
+                void state.loadDiff({ ignoreWhitespace: next });
+              }}
+              focusDiffFile={state.focusDiffFile}
+              onRefreshDiff={() => void state.loadDiff()}
               client={client}
               threadId={threadId}
               onOpenFile={state.openFileInExplorer}

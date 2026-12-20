@@ -18,6 +18,7 @@ import { useI18n } from '../../i18n';
 import type { StreamRow, StreamStore } from '../../state/stream';
 import type { PlanDocument } from '../inspector/FilesPanes';
 import { PlanReviewCard } from '../stream/PlanReviewCard';
+import type { TurnReviewRequest } from '../stream/TurnFilesModifiedCard';
 import { StreamView } from '../StreamView';
 import {
   Icon,
@@ -62,6 +63,7 @@ export interface ThreadStreamPaneProps {
   onQuoteText?: (quotedText: string) => void;
   onSideQuestion?: (quotedText: string) => void;
   onViewChanges?: () => void;
+  onReviewTurn?: (req: TurnReviewRequest) => void;
   onDismissCommandOutput?: (id: string) => void;
   onRunCommand?: (rawCmd: string) => void;
   onRequestUndo?: (turnId: string) => void;
@@ -93,6 +95,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
   onQuoteText,
   onSideQuestion,
   onViewChanges,
+  onReviewTurn,
   onDismissCommandOutput,
   onRunCommand,
   onRequestUndo,
@@ -108,6 +111,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
   const scroller = useRef<HTMLDivElement>(null);
   const streamContentRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const [highlightedBlockId, setHighlightedBlockId] = useState<string | null>(null);
   const [activeLandmarkId, setActiveLandmarkId] = useState<string | null>(null);
@@ -213,6 +217,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     setIsScrolledUp(false);
     if (el) {
       el.scrollTop = el.scrollHeight;
+      lastScrollTopRef.current = el.scrollTop;
     }
   }, [rows]);
 
@@ -227,6 +232,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     }
     if (!nearBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
+    lastScrollTopRef.current = el.scrollTop;
   }, [rows, streamTick, running, threadId, pendingPlanApproval?.approval_id]);
 
   useEffect(() => {
@@ -236,10 +242,26 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
     const ro = new ResizeObserver(() => {
       if (nearBottomRef.current) {
         el.scrollTop = el.scrollHeight;
+        lastScrollTopRef.current = el.scrollTop;
       }
     });
     ro.observe(content);
     return () => ro.disconnect();
+  }, [threadId]);
+
+  // Immediately disengage bottom-pinning on any upward wheel/trackpad gesture so
+  // fast token streaming (100+ tok/s) or ResizeObserver never yanks the user back down.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return undefined;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY < 0 && el.scrollHeight > el.clientHeight + 8) {
+        nearBottomRef.current = false;
+        setIsScrolledUp((prev) => (prev ? prev : true));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: true });
+    return () => el.removeEventListener('wheel', onWheel);
   }, [threadId]);
 
   const landmarksRef = useRef(landmarks);
@@ -258,12 +280,26 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
   }, []);
 
   const handleScroll = useCallback(() => {
+    const elNow = scroller.current;
+    if (elNow) {
+      const topNow = elNow.scrollTop;
+      const distNow = elNow.scrollHeight - topNow - elNow.clientHeight;
+      if (topNow < lastScrollTopRef.current - 2) {
+        // User scrolled upward (scrollbar drag / touch / wheel) — disengage synchronously
+        // before RAF so ResizeObserver & token deltas cannot snap back to bottom.
+        nearBottomRef.current = false;
+      } else if (distNow < 24) {
+        nearBottomRef.current = true;
+      }
+      lastScrollTopRef.current = topNow;
+    }
     if (scrollRafRef.current !== null) return;
     scrollRafRef.current = window.requestAnimationFrame(() => {
       scrollRafRef.current = null;
       const el = scroller.current;
       if (!el) return;
-      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const nearBottom = nearBottomRef.current && dist < 24;
       nearBottomRef.current = nearBottom;
       const nextScrolledUp = !nearBottom && el.scrollHeight > el.clientHeight + 48;
       setIsScrolledUp((prev) => (prev === nextScrolledUp ? prev : nextScrolledUp));
@@ -366,6 +402,7 @@ export const ThreadStreamPane = memo(function ThreadStreamPane({
             onQuoteText={onQuoteText}
             onSideQuestion={onSideQuestion}
             onViewChanges={onViewChanges}
+            onReviewTurn={onReviewTurn}
             onDismissCommandOutput={onDismissCommandOutput}
             onRunCommand={onRunCommand}
             onRequestUndo={onRequestUndo}

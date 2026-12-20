@@ -15,6 +15,7 @@ import type { PlanDocument } from '../inspector/FilesPanes';
 import { AssistantMessage, StreamRowView } from './MarkdownView';
 import { PromptBubble } from './PromptBubble';
 import { ToolGroup } from './ToolCards';
+import { TurnFilesModifiedCard, type TurnReviewRequest } from './TurnFilesModifiedCard';
 import { WorkLogGroup } from './WorkLogGroup';
 import type { DisplayBlock } from './shareImage';
 
@@ -44,6 +45,7 @@ export const StreamBlockItem = memo(function StreamBlockItem({
   onOpenFile,
   onOpenWidget,
   onSendWidgetPrompt,
+  onReviewTurn,
   onOpenMenu,
 }: {
   block: DisplayBlock;
@@ -70,6 +72,7 @@ export const StreamBlockItem = memo(function StreamBlockItem({
   onOpenFile?: (relPath: string) => void;
   onOpenWidget?: (widget: WidgetPayload) => void;
   onSendWidgetPrompt?: (text: string) => void;
+  onReviewTurn?: (req: TurnReviewRequest) => void;
   onOpenMenu: (e: React.MouseEvent, fullText: string, promptText: string) => void;
 }) {
   const handlePromptMenu = useCallback(
@@ -191,6 +194,16 @@ export const StreamBlockItem = memo(function StreamBlockItem({
           onRunCommand={onRunCommand}
           onOpenWidget={onOpenWidget}
           onSendWidgetPrompt={onSendWidgetPrompt}
+        />
+      );
+      break;
+    case 'turn_files_summary':
+      content = (
+        <TurnFilesModifiedCard
+          turnId={block.turnId}
+          turnPrompt={block.turnPrompt}
+          files={block.files}
+          onReviewTurn={onReviewTurn}
         />
       );
       break;

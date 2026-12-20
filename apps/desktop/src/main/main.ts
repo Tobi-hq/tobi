@@ -44,7 +44,7 @@ const WIDGET_HOST_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none';";
 
 const WIDGET_SANDBOX_BOOTSTRAP_HTML = `<!doctype html>
-<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${WIDGET_HOST_CSP}"></head>
+<html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="${WIDGET_HOST_CSP}"></head>
 <body style="margin:0;background:transparent">
 <script>
 (() => {

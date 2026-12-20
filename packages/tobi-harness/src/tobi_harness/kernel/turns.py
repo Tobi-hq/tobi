@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from tobi_core.types import TokenUsage, TurnMeta
@@ -211,16 +212,30 @@ class KernelTurnsMixin:
                 f"{st.pending_runtime_identity_note}\n</system_reminder>"
             )
             st.pending_runtime_identity_note = None
-        if not st.title and visible_prompt.strip() and source != "subagent_wakeup":
+        if visible_prompt.strip() and source != "subagent_wakeup":
             clean_title = " ".join(visible_prompt.strip().split())
-            auto_title = clean_title[:57] + "…" if len(clean_title) > 60 else clean_title
-            st.title = auto_title
-            self.store.update_thread(st.thread_id, title=auto_title)
-            self._emit(
-                st.thread_id, "thread.renamed", {"thread_id": st.thread_id, "title": auto_title}
-            )
-            self._emit_global("thread.updated", {"thread_id": st.thread_id, "title": auto_title})
-            self._schedule_auto_title(st, auto_title, visible_prompt)
+            if not st.title:
+                auto_title = clean_title[:57] + "…" if len(clean_title) > 60 else clean_title
+                st.title = auto_title
+                self.store.update_thread(st.thread_id, title=auto_title)
+                self._emit(
+                    st.thread_id, "thread.renamed", {"thread_id": st.thread_id, "title": auto_title}
+                )
+                self._emit_global(
+                    "thread.updated", {"thread_id": st.thread_id, "title": auto_title}
+                )
+                st._auto_title_scheduled = True  # type: ignore[attr-defined]
+                self._schedule_auto_title(st, auto_title, visible_prompt)
+            elif not getattr(st, "_auto_title_scheduled", False) and not st.engine.turns:
+                # Older clients may pre-populate thread.create(title=...) with a truncated
+                # snippet of the first prompt or the workspace folder name; still upgrade it.
+                cur_base = st.title.rstrip("…. ").strip()
+                ws_name = Path(st.workspace_root).name if st.workspace_root else ""
+                if (cur_base and clean_title.startswith(cur_base)) or (
+                    ws_name and st.title == ws_name
+                ):
+                    st._auto_title_scheduled = True  # type: ignore[attr-defined]
+                    self._schedule_auto_title(st, st.title, visible_prompt)
         turn_id = _uid("turn")
         if (
             st.sandbox_session is not None

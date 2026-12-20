@@ -97,7 +97,7 @@ async def generate_thread_title(
     st: Any,
     first_prompt: str,
     *,
-    timeout_s: float = 15.0,
+    timeout_s: float = 25.0,
 ) -> str | None:
     """Generate a concise title for ``st`` using ``models.title`` or the thread's model.
 
@@ -175,14 +175,15 @@ async def generate_thread_title(
                 system_prompt=system_prompt,
                 tools=[],
                 disable_tools=True,
-                max_tokens=256,
+                effort="low",
+                max_tokens=1024,
                 temperature=0.2,
                 timeout_s=timeout_s,
             )
             resp = await asyncio.wait_for(transport.complete(req), timeout=timeout_s)
             raw_response = getattr(resp, "text", None) or getattr(resp, "content", None) or ""
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Background auto-title generation skipped: %s", exc)
+        logger.warning("Background auto-title generation skipped: %s", exc)
         return None
 
     title = sanitize_generated_title(raw_response or "")

@@ -5,6 +5,7 @@
  */
 import type { ToolCallItem, TurnAttachment } from '../../../rpc/protocol';
 import type { StreamRow } from '../../state/stream';
+import type { TurnEditedFile } from './TurnFilesModifiedCard';
 
 export { groupDisplayBlocks } from './displayGrouping';
 export { downloadBlob, downloadShareImage } from './shareCanvas';
@@ -62,6 +63,13 @@ export type DisplayBlock =
       turnId: string;
       steps: WorkStep[];
       running: boolean;
+    }
+  | {
+      kind: 'turn_files_summary';
+      id: string;
+      turnId: string;
+      turnPrompt: string;
+      files: TurnEditedFile[];
     };
 
 // ---------------------------------------------------------------------------

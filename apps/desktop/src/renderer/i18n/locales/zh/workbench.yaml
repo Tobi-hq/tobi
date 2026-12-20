@@ -91,6 +91,35 @@ diff.expandAll: 展开全部未修改行
 diff.collapseContext: 折叠未修改行（仅看变更）
 diff.hiddenLines: "已折叠 {count} 行未修改内容"
 diff.openInFiles: 在文件浏览器中打开
+review.turnFilesModified: "{count} 个文件已修改"
+review.forTurn: For Turn
+review.turnUntitled: 当前回合
+review.scopeUncommitted: Uncommitted
+review.scopeUncommittedDesc: 暂存区索引更改与工作区更改
+review.scopeBranch: "Branch {branch}"
+review.scopeBranchDesc: "自 {base} 以来的全部更改"
+review.scopeAgentEdits: Agent Edits
+review.scopeAgentEditsDesc: 智能体在此会话中修改的文件
+review.commit: 提交
+review.commitTitle: 提交更改
+review.commitPlaceholder: 输入提交说明…（Ctrl+Enter 提交）
+review.commitStageAll: 自动暂存所有更改
+review.committing: 提交中…
+review.commitSuccess: 提交成功
+review.commitSuccessSha: "已提交 {sha}"
+review.commitFailed: 提交失败
+review.viewOptions: 对比视图选项
+review.splitView: 分屏对比
+review.hideWhitespace: 隐藏空白字符更改
+review.collapseAllFiles: 全部折叠
+review.expandAllFiles: 全部展开
+review.toggleOutline: 展开/收起文件大纲
+review.stagedChanges: 暂存的更改
+review.workingChanges: 更改
+review.agentCodeEdits: 智能体代码编辑
+review.changedFiles: 已更改文件
+review.noFileChanges: 无文件更改
+review.diffTruncated: 差异内容已截断至 500 KB。
 
 # ---- terminal (9) ----
 terminal.starting: 正在启动交互式终端…

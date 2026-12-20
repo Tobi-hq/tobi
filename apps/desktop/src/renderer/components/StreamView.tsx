@@ -23,6 +23,7 @@ import { useI18n } from '../i18n';
 import type { StreamRow } from '../state/stream';
 import type { PlanDocument } from './inspector/FilesPanes';
 import { StreamBlockItem } from './stream/StreamBlockItem';
+import type { TurnReviewRequest } from './stream/TurnFilesModifiedCard';
 import {
   MessageContextMenu,
   SelectionFloatingBar,
@@ -61,6 +62,7 @@ interface Props {
   onQuoteText?: (quotedText: string) => void;
   onSideQuestion?: (quotedText: string) => void;
   onViewChanges?: () => void;
+  onReviewTurn?: (req: TurnReviewRequest) => void;
   onDismissCommandOutput?: (id: string) => void;
   onRunCommand?: (rawCmd: string) => void;
   onRequestUndo?: (turnId: string) => void;
@@ -96,6 +98,7 @@ export const StreamView = memo(function StreamView({
   onQuoteText,
   onSideQuestion,
   onViewChanges,
+  onReviewTurn,
   onDismissCommandOutput,
   onRunCommand,
   onRequestUndo,
@@ -368,6 +371,7 @@ export const StreamView = memo(function StreamView({
             onOpenFile={onOpenFile}
             onOpenWidget={onOpenWidget}
             onSendWidgetPrompt={onSendWidgetPrompt}
+            onReviewTurn={onReviewTurn}
             onOpenMenu={openMessageMenu}
           />
         );

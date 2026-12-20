@@ -296,6 +296,11 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
   const handleOpenBrowser = useCallback(() => openInspectorTab('browser'), [openInspectorTab]);
   const handleOpenPlugins = useCallback(() => setView('plugins'), [setView]);
   const handleViewChanges = useCallback(() => openInspectorTab('review'), [openInspectorTab]);
+  const handleReviewTurn = useCallback(
+    (req: { turnId: string; turnPrompt: string; files: string[]; focusFile?: string }) =>
+      openInspectorTab('review', undefined, undefined, undefined, req),
+    [openInspectorTab],
+  );
   const handleRunCommand = useCallback((cmd: string) => void runSlashCommand(cmd), [runSlashCommand]);
   const handleDismissBanner = useCallback(() => setBanner(null), [setBanner]);
   const handleRunSlashCommand = useCallback((raw: string) => void runSlashCommand(raw), [runSlashCommand]);
@@ -509,6 +514,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onQuoteText={quoteIntoPrompt}
                     onSideQuestion={askSideQuestion}
                     onViewChanges={handleViewChanges}
+                    onReviewTurn={handleReviewTurn}
                     onDismissCommandOutput={dismissCommandOutput}
                     onRunCommand={handleRunCommand}
                     composerFocusTrigger={threadComposerFocusSeq}

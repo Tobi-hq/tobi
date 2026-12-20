@@ -173,6 +173,7 @@ export const ThreadView = memo(function ThreadView({
   onQuoteText,
   onSideQuestion,
   onViewChanges,
+  onReviewTurn,
   onDismissCommandOutput,
   onRunCommand,
   composerFocusTrigger = 0,
@@ -338,6 +339,7 @@ export const ThreadView = memo(function ThreadView({
         onQuoteText={onQuoteText}
         onSideQuestion={onSideQuestion}
         onViewChanges={onViewChanges}
+        onReviewTurn={onReviewTurn}
         onDismissCommandOutput={onDismissCommandOutput}
         onRunCommand={onRunCommand}
         onRequestUndo={onRequestUndo}

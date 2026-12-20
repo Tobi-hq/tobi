@@ -91,6 +91,35 @@ diff.expandAll: Expand all context
 diff.collapseContext: Focus on changes
 diff.hiddenLines: "{count} unchanged lines"
 diff.openInFiles: Open in file viewer
+review.turnFilesModified: "{count} files modified"
+review.forTurn: For Turn
+review.turnUntitled: Current turn
+review.scopeUncommitted: Uncommitted
+review.scopeUncommittedDesc: Staged index and working tree changes
+review.scopeBranch: "Branch {branch}"
+review.scopeBranchDesc: "All changes since {base}"
+review.scopeAgentEdits: Agent Edits
+review.scopeAgentEditsDesc: Files edited by the agent in this thread
+review.commit: Commit
+review.commitTitle: Commit changes
+review.commitPlaceholder: Commit message… (Ctrl+Enter to commit)
+review.commitStageAll: Stage all changes
+review.committing: Committing…
+review.commitSuccess: Changes committed
+review.commitSuccessSha: "Committed {sha}"
+review.commitFailed: Commit failed
+review.viewOptions: Diff view options
+review.splitView: Side-by-side diff
+review.hideWhitespace: Hide whitespace changes
+review.collapseAllFiles: Collapse all
+review.expandAllFiles: Expand all
+review.toggleOutline: Toggle file outline
+review.stagedChanges: Staged Changes
+review.workingChanges: Changes
+review.agentCodeEdits: Agent Edits
+review.changedFiles: Changed Files
+review.noFileChanges: No file changes
+review.diffTruncated: Diff output was truncated to 500 KB.
 
 # ---- terminal (9) ----
 terminal.starting: Starting interactive shell…

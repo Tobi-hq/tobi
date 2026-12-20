@@ -48,6 +48,8 @@ function estimateBlockHeight(b: DisplayBlock): number {
     }
     case 'row':
       return 68;
+    case 'turn_files_summary':
+      return 48 + b.files.length * 36;
   }
 }
 

@@ -7,6 +7,8 @@ import type {
   BackgroundTaskRecord,
   FsEntry,
   GitDiffResult,
+  GitDiffScope,
+  GitStatusResult,
   InstalledPluginInfo,
   PluginUiViewDescriptor,
   SandboxFileSyncStatus,
@@ -16,7 +18,7 @@ import type {
 } from '../../../rpc/protocol';
 import type { TobiRpcClient } from '../../../rpc/client';
 import { resolveSlotEntries } from '../plugins/PluginSlotHost';
-import type { InspectorCachedFile, WorkbenchTab } from './inspectorTypes';
+import type { InspectorCachedFile, InspectorReviewTurnRequest, WorkbenchTab } from './inspectorTypes';
 
 /** Manage Inspector RPC state, per-thread file/diff caches, and active-tab auto-loading. */
 export function useInspectorLoaders({
@@ -33,9 +35,14 @@ export function useInspectorLoaders({
   refreshToken?: number;
 }) {
   const [diff, setDiff] = useState<GitDiffResult | null>(null);
+  const [gitStatus, setGitStatus] = useState<GitStatusResult | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedDiffFile, setSelectedDiffFile] = useState<string | null>(null);
+  const [reviewScope, setReviewScope] = useState<GitDiffScope>('uncommitted');
+  const [reviewTurnFilter, setReviewTurnFilter] = useState<InspectorReviewTurnRequest | null>(null);
+  const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
+  const [focusDiffFile, setFocusDiffFile] = useState<{ path: string; nonce: number } | null>(null);
 
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [filesLoading, setFilesLoading] = useState(false);
@@ -57,19 +64,40 @@ export function useInspectorLoaders({
   const [launcherTasks, setLauncherTasks] = useState<BackgroundTaskRecord[]>([]);
   const [launcherRuns, setLauncherRuns] = useState<SubagentRunRecord[]>([]);
 
-  const loadDiff = useCallback(async () => {
-    setLoading(true);
-    setDiffError(null);
-    try {
-      const res = await client.call('git.diff', { thread_id: threadId });
-      setDiff(res);
-    } catch (e) {
-      setDiffError(e instanceof Error ? e.message : String(e));
-      setDiff(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [client, threadId]);
+  const loadDiff = useCallback(
+    async (overrides?: {
+      scope?: GitDiffScope;
+      turnFilter?: InspectorReviewTurnRequest | null;
+      ignoreWhitespace?: boolean;
+    }) => {
+      const scope = overrides?.scope ?? reviewScope;
+      const turnFilter = overrides?.turnFilter !== undefined ? overrides.turnFilter : reviewTurnFilter;
+      const ignoreWs = overrides?.ignoreWhitespace ?? ignoreWhitespace;
+
+      setLoading(true);
+      setDiffError(null);
+      try {
+        const [diffRes, statusRes] = await Promise.all([
+          client.call('git.diff', {
+            thread_id: threadId,
+            scope,
+            turn_id: scope === 'turn' ? turnFilter?.turnId : undefined,
+            paths: scope === 'turn' && turnFilter?.files?.length ? turnFilter.files : undefined,
+            ignore_whitespace: ignoreWs || undefined,
+          }),
+          client.call('git.status', { thread_id: threadId }).catch(() => null),
+        ]);
+        setDiff(diffRes);
+        setGitStatus(statusRes);
+      } catch (e) {
+        setDiffError(e instanceof Error ? e.message : String(e));
+        setDiff(null);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [client, ignoreWhitespace, reviewScope, reviewTurnFilter, threadId],
+  );
 
   const loadFiles = useCallback(async () => {
     setFilesLoading(true);
@@ -198,8 +226,12 @@ export function useInspectorLoaders({
     setFileErrors({});
     setSelectedExplorerFile(null);
     setDiff(null);
+    setGitStatus(null);
     setDiffError(null);
     setSelectedDiffFile(null);
+    setReviewScope('uncommitted');
+    setReviewTurnFilter(null);
+    setFocusDiffFile(null);
     void loadInspectorPluginViews();
   }, [loadInspectorPluginViews, threadId]);
 
@@ -244,10 +276,19 @@ export function useInspectorLoaders({
 
   return {
     diff,
+    gitStatus,
     diffError,
     loading,
     selectedDiffFile,
     setSelectedDiffFile,
+    reviewScope,
+    setReviewScope,
+    reviewTurnFilter,
+    setReviewTurnFilter,
+    ignoreWhitespace,
+    setIgnoreWhitespace,
+    focusDiffFile,
+    setFocusDiffFile,
     entries,
     filesLoading,
     filesError,

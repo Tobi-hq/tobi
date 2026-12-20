@@ -470,6 +470,7 @@ export function AdvancedSection({
   onExportDiagnostics: () => void;
   onResetSettings: () => void;
 }) {
+  const { t } = useI18n();
   const checks = useMemo(() => {
     if (!doctor) return [];
     const raw = (doctor.checks ?? doctor.results) as unknown;
@@ -484,14 +485,16 @@ export function AdvancedSection({
   return (
     <>
       <section className="flex flex-col gap-gutter-xs">
-        <h2 className="font-label text-label-md text-on-surface-variant">Doctor Check</h2>
+        <h2 className="font-label text-label-md text-on-surface-variant">
+          {t('settings.advanced.doctorTitle')}
+        </h2>
         <div className="flex flex-col gap-gutter-sm rounded-xl border border-hairline bg-surface-container-lowest p-gutter-md">
           <div className="flex items-center justify-between gap-gutter-md">
             <span className="font-body text-body-md text-on-surface">
-              System Health &amp; Environment Check
+              {t('settings.advanced.doctorDesc')}
             </span>
             <Button variant="secondary" onClick={onRunDoctor} loading={busy}>
-              Run Doctor Check
+              {t('settings.advanced.runDoctor')}
             </Button>
           </div>
           {doctor && checks.length === 0 && (
@@ -531,34 +534,38 @@ export function AdvancedSection({
 
       <section className="flex flex-col gap-gutter-xs">
         <h2 className="font-label text-label-md text-on-surface-variant">
-          Maintenance &amp; About
+          {t('settings.advanced.maintenanceTitle')}
         </h2>
         <div className="divide-y divide-hairline border-t border-hairline">
           <div className="flex items-center justify-between gap-gutter-md py-gutter-sm">
             <div className="flex flex-col gap-gutter-2xs">
-              <span className="font-body text-body-md text-on-surface">Diagnostics bundle</span>
+              <span className="font-body text-body-md text-on-surface">
+                {t('settings.advanced.diagnosticsTitle')}
+              </span>
               <span className="font-body text-body-sm text-on-surface-variant">
-                Exports sanitized settings and doctor report as JSON
+                {t('settings.advanced.diagnosticsDesc')}
               </span>
             </div>
             <Button variant="secondary" onClick={onExportDiagnostics}>
-              Export diagnostics (.json)
+              {t('settings.advanced.exportDiagnostics')}
             </Button>
           </div>
           <div className="flex items-center justify-between gap-gutter-md py-gutter-sm">
             <div className="flex flex-col gap-gutter-2xs">
-              <span className="font-body text-body-md text-on-surface">Reset configuration</span>
+              <span className="font-body text-body-md text-on-surface">
+                {t('settings.advanced.resetTitle')}
+              </span>
               <span className="font-body text-body-sm text-on-surface-variant">
-                Restore local desktop settings to factory defaults
+                {t('settings.advanced.resetDesc')}
               </span>
             </div>
             <Button variant="danger" onClick={onResetSettings}>
-              Reset settings
+              {t('settings.advanced.resetBtn')}
             </Button>
           </div>
         </div>
         <span className="font-code text-code-sm text-on-surface-variant">
-          Tobi Desktop v{APP_VERSION} · Protocol v1
+          {t('settings.advanced.versionLine', { version: APP_VERSION })}
         </span>
       </section>
     </>

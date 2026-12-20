@@ -26,6 +26,7 @@ import type { StreamRow, StreamStore } from '../../state/stream';
 import type { AgentMode, ExecEnv, SecurityTier } from '../Composer';
 import type { QueuedMessage } from '../composer/QueuedMessagesBar';
 import type { PlanDocument } from '../inspector/FilesPanes';
+import type { TurnReviewRequest } from '../stream/TurnFilesModifiedCard';
 import type { RunningAgentThread } from '../RunningAgentsPopover';
 import type { PromptStore } from './promptStore';
 
@@ -98,6 +99,7 @@ export interface ThreadViewProps {
   onQuoteText?: (quotedText: string) => void;
   onSideQuestion?: (quotedText: string) => void;
   onViewChanges?: () => void;
+  onReviewTurn?: (req: TurnReviewRequest) => void;
   onDismissCommandOutput?: (id: string) => void;
   onRunCommand?: (rawCmd: string) => void;
   composerFocusTrigger?: number;

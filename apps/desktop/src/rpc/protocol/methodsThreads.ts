@@ -22,6 +22,8 @@ import type {
   FsListResult,
   FsReadParams,
   FsReadResult,
+  GitCommitParams,
+  GitCommitResult,
   GitDiffParams,
   GitDiffResult,
   GitStatusParams,
@@ -225,6 +227,7 @@ export interface ThreadRpcMethodMap {
   'fs.read': { params: FsReadParams; result: FsReadResult };
   'git.status': { params: GitStatusParams; result: GitStatusResult };
   'git.diff': { params: GitDiffParams; result: GitDiffResult };
+  'git.commit': { params: GitCommitParams; result: GitCommitResult };
   'archive.get': { params: ArchiveGetParams; result: ArchiveGetResult };
   'mention.search': { params: MentionSearchParams; result: MentionSearchResult };
   'mention.resolve': { params: MentionResolveParams; result: MentionResolveResult };

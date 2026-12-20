@@ -208,7 +208,20 @@ export function useInspectorState({
       return;
     }
     openOrFocusTool(tabRequest.kind, { allowMultiple: false });
-    if (tabRequest.kind === 'review') void loaders.loadDiff();
+    if (tabRequest.kind === 'review') {
+      if (tabRequest.reviewTurn) {
+        const rt = tabRequest.reviewTurn;
+        loaders.setReviewScope('turn');
+        loaders.setReviewTurnFilter(rt);
+        if (rt.focusFile) {
+          loaders.setSelectedDiffFile(rt.focusFile);
+          loaders.setFocusDiffFile({ path: rt.focusFile, nonce: tabRequest.nonce });
+        }
+        void loaders.loadDiff({ scope: 'turn', turnFilter: rt });
+      } else {
+        void loaders.loadDiff();
+      }
+    }
     if (tabRequest.kind === 'btw') {
       setBtwRequest({
         prefill: tabRequest.prefill,

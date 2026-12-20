@@ -5,16 +5,17 @@
 import { useEffect, useState } from 'react';
 import { Icon, cx } from '../ui';
 
-export type PluginLogoSize = 'sm' | 'md' | 'lg';
+export type PluginLogoSize = 'xs' | 'sm' | 'md' | 'lg';
 
 const MATERIAL_ICON_RE = /^[a-z][a-z0-9_]*$/i;
 const IMAGE_URL_RE =
   /^(?:https:\/\/\S+|data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml|x-icon);base64,[A-Za-z0-9+/=\s]+)$/i;
 
-const SIZE_MAP: Record<PluginLogoSize, { box: string; iconPx: number }> = {
-  sm: { box: 'h-8 w-8 rounded', iconPx: 16 },
-  md: { box: 'h-9 w-9 rounded', iconPx: 18 },
-  lg: { box: 'h-12 w-12 rounded-md', iconPx: 24 },
+const SIZE_MAP: Record<PluginLogoSize, { box: string; iconPx: number; imgPad: string }> = {
+  xs: { box: 'h-5 w-5 rounded', iconPx: 14, imgPad: '' },
+  sm: { box: 'h-8 w-8 rounded', iconPx: 16, imgPad: 'p-1' },
+  md: { box: 'h-9 w-9 rounded', iconPx: 18, imgPad: 'p-1' },
+  lg: { box: 'h-12 w-12 rounded-md', iconPx: 24, imgPad: 'p-1' },
 };
 
 /** Return true if `icon` resolves to a renderable image URL or safe raster/SVG data URI. */
@@ -42,14 +43,15 @@ export function PluginLogo({
   }, [icon]);
 
   const trimmed = icon?.trim() ?? '';
-  const { box, iconPx } = SIZE_MAP[size];
+  const { box, iconPx, imgPad } = SIZE_MAP[size];
   const isImage = isPluginImageIcon(trimmed) && !imgFailed;
   const isMaterial = !isImage && trimmed.length > 0 && MATERIAL_ICON_RE.test(trimmed);
 
   return (
     <div
       className={cx(
-        'flex shrink-0 items-center justify-center overflow-hidden border border-hairline bg-surface-container',
+        'flex shrink-0 items-center justify-center overflow-hidden',
+        size !== 'xs' && 'border border-hairline bg-surface-container',
         box,
         className,
       )}
@@ -61,7 +63,7 @@ export function PluginLogo({
           loading="lazy"
           decoding="async"
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-contain p-1"
+          className={cx('h-full w-full object-contain', imgPad)}
         />
       ) : (
         <Icon name={isMaterial ? trimmed : 'extension'} size={iconPx} className="text-on-surface" />

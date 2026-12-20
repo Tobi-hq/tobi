@@ -309,6 +309,89 @@ class WorkspaceMethodsMixin:
             "checkpoints": self._list_checkpoints(root),
         }
 
+    def _detect_base_branch(self, root: str, current_branch: str) -> str | None:
+        """Return the best upstream/default comparison ref for branch-scoped diffs."""
+        upstream = self._git(
+            root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]
+        ).strip()
+        candidates: list[str] = []
+        if upstream:
+            candidates.append(upstream)
+        for ref in ("origin/main", "origin/master", "main", "master"):
+            if ref not in candidates and ref != current_branch:
+                candidates.append(ref)
+        for ref in candidates:
+            if self._git(root, ["rev-parse", "--verify", "--quiet", ref]).strip():
+                return ref
+        return None
+
+    def _collect_edited_paths(
+        self, thread_id: str, root: str, *, turn_id: str | None = None
+    ) -> list[str]:
+        """Collect workspace-relative paths modified by edit tools in a thread or single turn."""
+        edit_tools = {"apply_patch", "write_file", "edit_file", "create_file", "edit", "write"}
+        events = self.store.events_since(thread_id, 0)
+        root_path = Path(root).resolve()
+        paths: list[str] = []
+        seen: set[str] = set()
+
+        def _add_path(raw: Any) -> None:
+            if not isinstance(raw, str) or not raw.strip():
+                return
+            cleaned = raw.strip().replace("\\", "/")
+            try:
+                resolved = Path(cleaned)
+                if resolved.is_absolute():
+                    cleaned = resolved.resolve().relative_to(root_path).as_posix()
+                else:
+                    cleaned = cleaned.lstrip("./")
+            except ValueError:
+                return
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                paths.append(cleaned)
+
+        for ev in events:
+            if ev.get("event") != "item.completed":
+                continue
+            payload = ev.get("payload")
+            if not isinstance(payload, dict) or payload.get("kind") != "tool_call":
+                continue
+            if turn_id and str(payload.get("turn_id") or "") != turn_id:
+                continue
+            tname = str(payload.get("tool_name") or "").lower()
+            res = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            args = payload.get("args") or payload.get("arguments") or {}
+            is_edit = bool(res.get("is_edit")) or tname in edit_tools
+            if not is_edit:
+                continue
+            for fp in res.get("file_paths") or ():
+                _add_path(fp)
+            if isinstance(args, dict):
+                for key in ("path", "file_path", "filepath", "file", "target"):
+                    _add_path(args.get(key))
+        return paths
+
+    def _find_turn_checkpoint_range(
+        self, thread_id: str, turn_id: str
+    ) -> tuple[str | None, str | None]:
+        """Return ``(start_checkpoint_ref, next_turn_checkpoint_ref)`` for ``turn_id``."""
+        turns = self.store.list_turns(thread_id) if hasattr(self.store, "list_turns") else []
+        for idx, t in enumerate(turns):
+            if str(t.get("turn_id") or "") == turn_id:
+                start_ref = str(t.get("checkpoint_ref") or "").strip() or None
+                end_ref: str | None = None
+                for nxt in turns[idx + 1 :]:
+                    cand = str(nxt.get("checkpoint_ref") or "").strip()
+                    if cand:
+                        end_ref = cand
+                        break
+                return start_ref, end_ref
+        turn = self.store.get_turn(turn_id) if hasattr(self.store, "get_turn") else None
+        if turn and turn.get("thread_id") == thread_id:
+            return str(turn.get("checkpoint_ref") or "").strip() or None, None
+        return None, None
+
     async def _rpc_git_diff(self, params: dict[str, Any]) -> dict[str, Any]:
         st = self._require_thread(params["thread_id"])
         if (
@@ -328,21 +411,159 @@ class WorkspaceMethodsMixin:
             )
         root = st.workspace_root
         if not (Path(root) / ".git").exists():
-            return {"diff": "", "stats": {}, "git": False}
-        args = ["diff", "--no-color"]
-        if params.get("staged"):
-            args.append("--staged")
-        if params.get("base_ref") and params.get("target_ref"):
-            args = ["diff", "--no-color", f"{params['base_ref']}..{params['target_ref']}"]
+            return {"diff": "", "stats": {}, "truncated": False, "git": False}
+
+        scope = str(params.get("scope") or "uncommitted").strip().lower()
+        ignore_ws = bool(params.get("ignore_whitespace", False))
+        branch = self._git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).strip() or None
+        has_head = bool(self._git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]).strip())
+        base_branch = self._detect_base_branch(root, branch or "")
+
+        path_filters: list[str] = []
         if params.get("path"):
-            resolve_within(root, params["path"])  # traversal guard
-            args += ["--", params["path"]]
+            resolve_within(root, params["path"])
+            path_filters.append(str(params["path"]))
+        if isinstance(params.get("paths"), list):
+            for raw_p in params["paths"]:
+                if isinstance(raw_p, str) and raw_p.strip():
+                    resolve_within(root, raw_p.strip())
+                    if raw_p.strip() not in path_filters:
+                        path_filters.append(raw_p.strip())
+
+        args = ["diff", "--no-color"]
+        if ignore_ws:
+            args.append("-w")
+
+        if params.get("base_ref") and params.get("target_ref"):
+            args.append(f"{params['base_ref']}..{params['target_ref']}")
+        elif params.get("staged"):
+            args.append("--staged")
+        elif scope == "branch":
+            if base_branch:
+                mb = (
+                    self._git(root, ["merge-base", base_branch, "HEAD"]).strip() if has_head else ""
+                )
+                args.append(mb or base_branch)
+            elif has_head:
+                args.append("HEAD")
+        elif scope == "agent_edits":
+            agent_paths = path_filters or self._collect_edited_paths(st.thread_id, root)
+            if not agent_paths:
+                return {
+                    "diff": "",
+                    "stats": {"summary": ""},
+                    "truncated": False,
+                    "git": True,
+                    "scope": scope,
+                    "branch": branch,
+                    "base_branch": base_branch,
+                }
+            if has_head:
+                args.append("HEAD")
+            path_filters = agent_paths
+        elif scope == "turn":
+            turn_id = str(params.get("turn_id") or "").strip()
+            turn_paths = path_filters or (
+                self._collect_edited_paths(st.thread_id, root, turn_id=turn_id) if turn_id else []
+            )
+            start_ref, end_ref = (
+                self._find_turn_checkpoint_range(st.thread_id, turn_id) if turn_id else (None, None)
+            )
+            if (
+                start_ref
+                and self._git(root, ["rev-parse", "--verify", "--quiet", start_ref]).strip()
+            ):
+                if (
+                    end_ref
+                    and self._git(root, ["rev-parse", "--verify", "--quiet", end_ref]).strip()
+                ):
+                    args.extend([start_ref, end_ref])
+                else:
+                    args.append(start_ref)
+            elif has_head:
+                args.append("HEAD")
+            if turn_paths:
+                path_filters = turn_paths
+            elif not start_ref:
+                return {
+                    "diff": "",
+                    "stats": {"summary": ""},
+                    "truncated": False,
+                    "git": True,
+                    "scope": scope,
+                    "branch": branch,
+                    "base_branch": base_branch,
+                }
+        else:
+            # Default "uncommitted": staged index + working tree changes vs HEAD.
+            if has_head:
+                args.append("HEAD")
+
+        if path_filters:
+            args.append("--")
+            args.extend(path_filters)
+
         diff = self._git(root, args)
         truncated = len(diff) > 500_000
         if truncated:
             diff = diff[:500_000]
         stat = self._git(root, ["diff", "--stat"])
-        return {"diff": diff, "stats": {"summary": stat}, "truncated": truncated, "git": True}
+        return {
+            "diff": diff,
+            "stats": {"summary": stat},
+            "truncated": truncated,
+            "git": True,
+            "scope": scope,
+            "branch": branch,
+            "base_branch": base_branch,
+        }
+
+    async def _rpc_git_commit(self, params: dict[str, Any]) -> dict[str, Any]:
+        from ...sandbox.subproc import run_sync
+
+        st = self._require_thread(params["thread_id"])
+        message = str(params.get("message") or "").strip()
+        if not message:
+            raise invalid_params("commit message is required")
+        root = st.workspace_root
+        if not (Path(root) / ".git").exists():
+            return {"ok": False, "error": "Not a git repository"}
+
+        raw_paths = params.get("paths")
+        stage_all = bool(params.get("stage_all", True))
+
+        def _do_commit() -> dict[str, Any]:
+            try:
+                if isinstance(raw_paths, list) and raw_paths:
+                    safe_paths: list[str] = []
+                    for rp in raw_paths:
+                        if isinstance(rp, str) and rp.strip():
+                            resolve_within(root, rp.strip())
+                            safe_paths.append(rp.strip())
+                    if safe_paths:
+                        run_sync(
+                            ["git", "-C", root, "add", "--", *safe_paths], cwd=root, timeout=30
+                        )
+                elif stage_all:
+                    run_sync(["git", "-C", root, "add", "-A"], cwd=root, timeout=30)
+                proc = run_sync(
+                    ["git", "-C", root, "commit", "-m", message],
+                    cwd=root,
+                    timeout=30,
+                )
+                if proc.returncode != 0:
+                    err = (proc.stderr or proc.stdout or "git commit failed").strip()
+                    return {"ok": False, "error": err}
+                sha = self._git(root, ["rev-parse", "--short", "HEAD"]).strip()
+                return {
+                    "ok": True,
+                    "commit_sha": sha,
+                    "summary": (proc.stdout or "").strip(),
+                }
+            except (OSError, subprocess.SubprocessError) as exc:
+                return {"ok": False, "error": str(exc)}
+
+        return await asyncio.to_thread(_do_commit)
 
     # ------------------------------------------------------------------
     # §6 archive.get

@@ -283,6 +283,13 @@ html[data-tobi-wallpaper='1'] .bg-surface-container {
   background-color: color-mix(in srgb, var(--surface-container) 86%, transparent);
 }
 
+html[data-tobi-wallpaper='1'] .tobi-widget-surface {
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  background-color: color-mix(in srgb, var(--surface-container-low) 84%, transparent);
+  padding: 12px 16px;
+}
+
 /* On Windows/Linux, hide inline header caption buttons when the portal
  * WindowControls is pinned to the window's top-right corner above the 40px
  * side rail; the drawer itself slides out below the 48px titlebar so the

@@ -215,12 +215,18 @@ export interface GitStatusResult {
   checkpoints: string[];
 }
 
+export type GitDiffScope = 'uncommitted' | 'branch' | 'agent_edits' | 'turn';
+
 export interface GitDiffParams {
   thread_id: string;
   path?: string;
+  paths?: string[];
   staged?: boolean;
   base_ref?: string;
   target_ref?: string;
+  scope?: GitDiffScope;
+  turn_id?: string;
+  ignore_whitespace?: boolean;
 }
 
 export interface GitDiffResult {
@@ -228,6 +234,24 @@ export interface GitDiffResult {
   files?: { path: string; additions: number; deletions: number; binary?: boolean }[];
   stats?: { summary?: string };
   truncated: boolean;
+  git?: boolean;
+  scope?: GitDiffScope;
+  branch?: string | null;
+  base_branch?: string | null;
+}
+
+export interface GitCommitParams {
+  thread_id: string;
+  message: string;
+  stage_all?: boolean;
+  paths?: string[];
+}
+
+export interface GitCommitResult {
+  ok: boolean;
+  commit_sha?: string;
+  summary?: string;
+  error?: string;
 }
 
 export interface ArchiveGetParams {

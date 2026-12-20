@@ -33,6 +33,13 @@ export interface InspectorCachedFile {
   truncated: boolean;
 }
 
+export interface InspectorReviewTurnRequest {
+  turnId: string;
+  turnPrompt: string;
+  files: string[];
+  focusFile?: string;
+}
+
 export interface InspectorTabRequest {
   kind:
     | 'launcher'
@@ -51,6 +58,7 @@ export interface InspectorTabRequest {
   prefill?: string;
   filePath?: string;
   autoSubmit?: boolean;
+  reviewTurn?: InspectorReviewTurnRequest;
   nonce: number;
 }
 

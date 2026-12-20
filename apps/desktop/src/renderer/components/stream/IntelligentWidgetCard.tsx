@@ -279,6 +279,7 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
               }
               srcDoc={useElectronWidgetProtocol ? undefined : srcDoc}
               onLoad={handleIframeLoad}
+              style={{ colorScheme: 'inherit' }}
               className="block h-full min-h-[420px] w-full border-0 bg-transparent"
             />
           )}
@@ -309,7 +310,7 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
       </div>
 
       {!collapsed && (
-        <div className="w-full">
+        <div className="tobi-widget-surface w-full">
           {isNative && widget.spec ? (
             <NativeWidgetRenderer
               spec={widget.spec}
@@ -329,7 +330,7 @@ export const IntelligentWidgetCard = memo(function IntelligentWidgetCard({
               }
               srcDoc={useElectronWidgetProtocol ? undefined : srcDoc}
               onLoad={handleIframeLoad}
-              style={{ height: `${height}px` }}
+              style={{ height: `${height}px`, colorScheme: 'inherit' }}
               className="block w-full border-0 bg-transparent"
             />
           )}

@@ -150,13 +150,20 @@ export function useAppActions(params: UseAppActionsParams) {
   } = params;
 
   const openInspectorTab = useCallback(
-    (kind: InspectorTabRequest['kind'], prefill?: string, filePath?: string, autoSubmit?: boolean) => {
+    (
+      kind: InspectorTabRequest['kind'],
+      prefill?: string,
+      filePath?: string,
+      autoSubmit?: boolean,
+      reviewTurn?: InspectorTabRequest['reviewTurn'],
+    ) => {
       setInspectorOpen(true);
       setInspectorTabRequest((prev) => ({
         kind,
         prefill,
         filePath,
         autoSubmit,
+        reviewTurn,
         nonce: (prev?.nonce ?? 0) + 1,
       }));
     },

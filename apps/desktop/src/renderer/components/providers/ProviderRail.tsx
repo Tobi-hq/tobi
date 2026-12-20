@@ -105,7 +105,7 @@ export const ProviderRail = memo(function ProviderRail({
                     <PluginLogo
                       icon={p.pluginIcon}
                       name={resolveProviderDisplayName(p.name, p.label, providerProfiles)}
-                      size="sm"
+                      size="xs"
                     />
                   ) : (
                     <ProviderAvatar

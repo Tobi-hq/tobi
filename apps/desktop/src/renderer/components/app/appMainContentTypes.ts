@@ -92,7 +92,13 @@ export interface AppMainContentProps {
   widgetDoc: WidgetPayload | null;
   onOpenWidget: (widget: WidgetPayload) => void;
   onSendWidgetPrompt: (text: string) => void;
-  openInspectorTab: (kind: InspectorTabRequest['kind'], prefill?: string, filePath?: string, autoSubmit?: boolean) => void;
+  openInspectorTab: (
+    kind: InspectorTabRequest['kind'],
+    prefill?: string,
+    filePath?: string,
+    autoSubmit?: boolean,
+    reviewTurn?: InspectorTabRequest['reviewTurn'],
+  ) => void;
   promptStore: PromptStore;
   setPrompt: Dispatch<SetStateAction<string>>;
   queuedMessages: QueuedMessage[];

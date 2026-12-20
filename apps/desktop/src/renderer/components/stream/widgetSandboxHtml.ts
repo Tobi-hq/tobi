@@ -86,8 +86,10 @@ export function buildWidgetSrcDoc({
   const mappedVars = mapHostTokensToCssVars(theme, tokens);
   const safeId = JSON.stringify(widgetId);
   const headInjection = `<meta http-equiv="Content-Security-Policy" content="${WIDGET_CSP}">
+<meta name="color-scheme" content="${theme}">
 <style>
 ${renderCssVarBlock(mappedVars)}
+:root { color-scheme: ${theme}; }
 * { box-sizing: border-box; }
 html, body {
   margin: 0;
@@ -131,6 +133,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
       const root = document.documentElement;
       if (d.theme === 'dark' || d.theme === 'light') {
         root.setAttribute('data-theme', d.theme);
+        root.style.colorScheme = d.theme;
       }
       for (const [k, v] of Object.entries(d.tokens)) {
         if (typeof k === 'string' && typeof v === 'string') {

@@ -98,7 +98,13 @@ export interface SplitThreadPaneProps {
   sendShortcut: 'enter' | 'ctrl-enter';
   inspectorOpen: boolean;
   setInspectorOpen: (open: boolean) => void;
-  openInspectorTab: (kind: InspectorTabRequest['kind'], prefill?: string, filePath?: string, autoSubmit?: boolean) => void;
+  openInspectorTab: (
+    kind: InspectorTabRequest['kind'],
+    prefill?: string,
+    filePath?: string,
+    autoSubmit?: boolean,
+    reviewTurn?: InspectorTabRequest['reviewTurn'],
+  ) => void;
   openPalette: (scope?: PaletteScope) => void;
   setView: (v: NavView) => void;
   setRemoteModalOpen: (open: boolean) => void;
@@ -367,6 +373,10 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
         onFocus();
         openInspectorTab('review');
       }}
+      onReviewTurn={(req) => {
+        onFocus();
+        openInspectorTab('review', undefined, undefined, undefined, req);
+      }}
       onDismissCommandOutput={sp.dismissCommandOutput}
       onRunCommand={(cmd) => void sp.runSlashCommand(cmd)}
       composerFocusTrigger={sp.composerFocusSeq}
@@ -475,7 +485,7 @@ export const SplitThreadPane = memo(function SplitThreadPane(props: SplitThreadP
           workspace_root: target,
           project_id: matchedProj?.project_id,
           additional_roots: additionalRoots.length > 0 ? additionalRoots : undefined,
-          title: deriveThreadTitle(target, initialPrompt),
+          title: initialPrompt ? undefined : deriveThreadTitle(target),
           provider: selectedProvider,
           model: selectedModel,
           sandbox_backend: selectedSandboxBackend,

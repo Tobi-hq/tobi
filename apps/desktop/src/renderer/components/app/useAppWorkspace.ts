@@ -258,7 +258,9 @@ export function useAppWorkspace(params: UseAppWorkspaceParams) {
           workspace_root: target,
           project_id: matchedProj?.project_id,
           additional_roots: additionalRoots.length > 0 ? additionalRoots : undefined,
-          title: deriveThreadTitle(target, opts?.displayPrompt ?? initialPrompt),
+          // Leave title unset when an initial prompt will immediately trigger turn.start so the
+          // backend sets the placeholder and runs background LLM auto-title generation.
+          title: initialPrompt ? undefined : deriveThreadTitle(target, opts?.displayPrompt),
           provider: selectedProvider,
           model: selectedModel,
           sandbox_backend: selectedSandboxBackend,

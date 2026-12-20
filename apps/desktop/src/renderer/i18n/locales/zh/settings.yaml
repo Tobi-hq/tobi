@@ -357,3 +357,14 @@ settings.memory.confirmDeleteDesc: 将从磁盘永久删除 {name}（{scope}）�
 settings.memory.savedToast: 已保存 {name}（新会话或 /reload --apply 后生效）
 settings.memory.deletedToast: 已删除 {name}
 settings.memory.meta: '{lines} 行 · {size}'
+settings.advanced.doctorTitle: 环境体检
+settings.advanced.doctorDesc: 系统健康与运行环境检查
+settings.advanced.runDoctor: 运行环境体检
+settings.advanced.maintenanceTitle: 维护与关于
+settings.advanced.diagnosticsTitle: 诊断信息包
+settings.advanced.diagnosticsDesc: 将脱敏后的设置与环境体检报告导出为 JSON
+settings.advanced.exportDiagnostics: 导出诊断报告 (.json)
+settings.advanced.resetTitle: 重置配置
+settings.advanced.resetDesc: 将本地桌面端设置恢复为出厂默认值
+settings.advanced.resetBtn: 重置设置
+settings.advanced.versionLine: "Tobi Desktop v{version} · 协议 v1"

@@ -11,6 +11,7 @@
 - **[Cordis](https://github.com/cordiverse/cordis)** — Scoped plugin lifecycle (`apply(ctx)` and reversible resource disposal) that inspired Tobi's Kernel Tier `PluginScope` (`contextlib.AsyncExitStack`).
 - **[OpenAI Codex](https://github.com/openai/codex)** — Orthogonal 3-tier security model (`SandboxPolicy` × `ApprovalPolicy`), app-server architecture, and isolated worktree review workflows.
 - **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** — Ergonomic CLI flags and slash-command conventions (`/compact`, `/btw`, `/plan`, `/rewind`, `/memory`, `/mcp`, and more).
+- **[Google Antigravity](https://antigravity.google/)** — Interactive inline UI widgets, per-turn modified-files summary & diff review workbench, and split-pane appearance/theme gallery UX.
 - **[OpenCode](https://github.com/anomalyco/opencode) & [models.dev](https://models.dev/)** — Open-source coding agent ecosystem and community model pricing & capability metadata.
 
 ---
@@ -18,6 +19,7 @@
 ## Open Protocols & Standards
 
 - **[Model Context Protocol (MCP)](https://modelcontextprotocol.io/)** — Standardized integration for external tool and resource servers.
+- **[Agent Plugins](https://agent-plugins.org/)** — Open portable plugin bundle specification (`plugin.json`, `mcp.json`, `hooks.json`).
 - **[Agent Client Protocol (ACP)](https://agentclientprotocol.com/)** — Interoperability with external editors and ADEs via `tobi acp` (Zed, JetBrains, Neovim, and more).
 - **[JSON-RPC 2.0](https://www.jsonrpc.org/specification)** — Bidirectional wire protocol foundation for `tobi-app-server` and `tobi-plugin-host`.
 

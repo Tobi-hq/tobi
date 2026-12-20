@@ -4,6 +4,7 @@
  * by exact object reference.
  */
 import { getKnownBlockPrefixLen, type Block, type DisplayBlock, type WorkStep } from './shareImage';
+import { extractTurnEditedFiles } from './TurnFilesModifiedCard';
 
 // ---------------------------------------------------------------------------
 // Constants & Caches
@@ -44,6 +45,7 @@ function groupTurnSlice(
   end: number,
   isLastTurn: boolean,
   running: boolean,
+  turnPrompt: string,
   out: DisplayBlock[],
 ): void {
   let hasTools = false;
@@ -135,6 +137,19 @@ function groupTurnSlice(
     }
   }
   flushWorkLog(true);
+
+  if (!isLastTurn || !running) {
+    const editedFiles = extractTurnEditedFiles(blocks, start, end);
+    if (editedFiles.length > 0) {
+      out.push({
+        kind: 'turn_files_summary',
+        id: `turn-files-${turnId || blocks[start].id}`,
+        turnId,
+        turnPrompt,
+        files: editedFiles,
+      });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -234,8 +249,11 @@ export function groupDisplayBlocks(blocks: Block[], running: boolean): DisplayBl
       }
       checkpoints.push({ blockIdx: i, displayLen: out.length });
     }
-    if (blocks[i].kind === 'prompt') {
-      out.push(blocks[i]);
+    let turnPrompt = '';
+    const firstBlock = blocks[i];
+    if (firstBlock.kind === 'prompt') {
+      turnPrompt = firstBlock.text ?? '';
+      out.push(firstBlock);
       i += 1;
     }
     const turnStart = i;
@@ -243,7 +261,7 @@ export function groupDisplayBlocks(blocks: Block[], running: boolean): DisplayBl
       i += 1;
     }
     if (i > turnStart) {
-      groupTurnSlice(blocks, turnStart, i, i === blocks.length, running, out);
+      groupTurnSlice(blocks, turnStart, i, i === blocks.length, running, turnPrompt, out);
     }
   }
 
