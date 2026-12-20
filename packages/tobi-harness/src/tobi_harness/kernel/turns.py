@@ -226,7 +226,9 @@ class KernelTurnsMixin:
                 )
                 st._auto_title_scheduled = True  # type: ignore[attr-defined]
                 self._schedule_auto_title(st, auto_title, visible_prompt)
-            elif not getattr(st, "_auto_title_scheduled", False) and not st.engine.turns:
+            elif not getattr(st, "_auto_title_scheduled", False) and not self.store.list_turns(
+                st.thread_id
+            ):
                 # Older clients may pre-populate thread.create(title=...) with a truncated
                 # snippet of the first prompt or the workspace folder name; still upgrade it.
                 cur_base = st.title.rstrip("…. ").strip()
