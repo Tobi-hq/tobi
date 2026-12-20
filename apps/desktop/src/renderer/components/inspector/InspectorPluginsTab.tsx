@@ -67,6 +67,28 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
   const [portError, setPortError] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncConcurrency, setSyncConcurrency] = useState<number>(() => {
+    try {
+      const raw = Number.parseInt(
+        window.localStorage.getItem('tobi.desktop.sandboxSyncConcurrency.v1') ?? '',
+        10,
+      );
+      if (Number.isInteger(raw) && raw >= 1 && raw <= 32) return raw;
+    } catch {
+      /* ignore storage errors */
+    }
+    return sandboxSync?.concurrency ?? 8;
+  });
+
+  const handleChangeSyncConcurrency = (nextVal: number) => {
+    const clamped = Math.max(1, Math.min(32, nextVal));
+    setSyncConcurrency(clamped);
+    try {
+      window.localStorage.setItem('tobi.desktop.sandboxSyncConcurrency.v1', String(clamped));
+    } catch {
+      /* ignore storage errors */
+    }
+  };
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const showPortSection =
@@ -90,6 +112,7 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
           thread_id: threadId,
           direction: 'bidirectional',
           watch: true,
+          concurrency: syncConcurrency,
         });
         onSetSandboxSync?.(next);
       }
@@ -108,6 +131,7 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
       const next = await client.call('sandbox.sync.now', {
         thread_id: threadId,
         sync_id: sandboxSync?.sync_id || undefined,
+        concurrency: syncConcurrency,
       });
       onSetSandboxSync?.(next);
     } catch (err) {
@@ -302,6 +326,27 @@ export const InspectorPluginsTab = memo(function InspectorPluginsTab({
                   },
                 ]}
               />
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  {t('workbench.syncConcurrency')}
+                </span>
+                <div className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-container-low p-1">
+                  {[1, 4, 8, 16, 32].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => handleChangeSyncConcurrency(n)}
+                      className={
+                        syncConcurrency === n
+                          ? 'rounded bg-surface-container-lowest px-2 py-0 font-code text-code-sm font-medium text-on-surface shadow-sm'
+                          : 'rounded px-2 py-0 font-code text-code-sm text-on-surface-variant hover:text-on-surface'
+                      }
+                    >
+                      {n}x
+                    </button>
+                  ))}
+                </div>
+              </div>
               {syncError && (
                 <span className="font-body text-body-sm text-error">{syncError}</span>
               )}

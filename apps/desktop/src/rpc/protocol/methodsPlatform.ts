@@ -521,6 +521,7 @@ export interface PlatformRpcMethodMap {
       delete?: boolean;
       interval_ms?: number;
       conflict?: 'newer' | 'local' | 'remote';
+      concurrency?: number;
     };
     result: import('./plugins').SandboxFileSyncStatus;
   };
@@ -533,6 +534,7 @@ export interface PlatformRpcMethodMap {
       thread_id: string;
       sync_id?: string;
       direction?: 'bidirectional' | 'upload' | 'download';
+      concurrency?: number;
     };
     result: import('./plugins').SandboxFileSyncStatus;
   };

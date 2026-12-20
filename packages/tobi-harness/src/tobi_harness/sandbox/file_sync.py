@@ -43,7 +43,16 @@ DEFAULT_SYNC_IGNORES: tuple[str, ...] = (
 )
 
 MAX_SYNC_FILE_BYTES = 16 * 1024 * 1024
+DEFAULT_SYNC_CONCURRENCY = 8
+MIN_SYNC_CONCURRENCY = 1
+MAX_SYNC_CONCURRENCY = 32
 _MAX_RECENT_CHANGES = 20
+
+
+def _clamp_concurrency(value: int | None) -> int:
+    if value is None:
+        return DEFAULT_SYNC_CONCURRENCY
+    return max(MIN_SYNC_CONCURRENCY, min(MAX_SYNC_CONCURRENCY, int(value)))
 
 
 @dataclass(slots=True)
@@ -204,6 +213,7 @@ class WorkspaceFileSyncEngine:
         self.watch: bool = False
         self.delete: bool = False
         self.interval_ms: int = 1000
+        self.concurrency: int = DEFAULT_SYNC_CONCURRENCY
         self.local_root: Path = Path(getattr(session, "workspace_root", "") or ".").resolve()
         self.remote_root: str = "."
         self.ignore: list[str] = list(DEFAULT_SYNC_IGNORES)
@@ -231,6 +241,7 @@ class WorkspaceFileSyncEngine:
             watch=self.watch,
             delete=self.delete,
             interval_ms=self.interval_ms,
+            concurrency=self.concurrency,
             local_path=str(self.local_root),
             remote_path=self.remote_root,
             ignore=list(self.ignore),
@@ -283,18 +294,18 @@ class WorkspaceFileSyncEngine:
 
     async def _scan_remote_dir(self, patterns: list[str]) -> dict[str, _FileEntry]:
         entries: dict[str, _FileEntry] = {}
-        queue: list[tuple[str, str]] = [(self.remote_root, ".")]
+        frontier: list[tuple[str, str]] = [(self.remote_root, ".")]
         seen_dirs: set[str] = set()
-        while queue:
-            remote_dir, rel_dir = queue.pop(0)
-            if remote_dir in seen_dirs:
-                continue
-            seen_dirs.add(remote_dir)
-            try:
-                res = await self._session.fs_list(remote_dir, include_hidden=True, max_depth=0)
-            except TypeError:
-                res = await self._session.fs_list(remote_dir)
+        sem = asyncio.Semaphore(self.concurrency)
+
+        async def _list_one(remote_dir: str, rel_dir: str) -> list[tuple[str, str]]:
+            async with sem:
+                try:
+                    res = await self._session.fs_list(remote_dir, include_hidden=True, max_depth=0)
+                except TypeError:
+                    res = await self._session.fs_list(remote_dir)
             raw_items = res.get("entries", []) if isinstance(res, dict) else list(res or [])
+            next_dirs: list[tuple[str, str]] = []
             for item in raw_items:
                 d = (
                     item
@@ -318,7 +329,7 @@ class WorkspaceFileSyncEngine:
                 is_dir = kind == "dir" if kind else bool(d.get("is_dir", False))
                 remote_child = self._remote_join(rel)
                 if is_dir:
-                    queue.append((remote_child, rel))
+                    next_dirs.append((remote_child, rel))
                     continue
                 size_raw = d.get("size_bytes") if "size_bytes" in d else d.get("size", 0)
                 size = int(size_raw or 0)
@@ -327,6 +338,18 @@ class WorkspaceFileSyncEngine:
                 raw_mtime = d.get("mtime")
                 mtime = float(raw_mtime) if raw_mtime is not None and float(raw_mtime) > 0 else None
                 entries[rel] = _FileEntry(rel_path=rel, size=size, mtime=mtime)
+            return next_dirs
+
+        while frontier:
+            batch: list[tuple[str, str]] = []
+            for remote_dir, rel_dir in frontier:
+                if remote_dir not in seen_dirs:
+                    seen_dirs.add(remote_dir)
+                    batch.append((remote_dir, rel_dir))
+            if not batch:
+                break
+            results = await asyncio.gather(*(_list_one(r, rel) for r, rel in batch))
+            frontier = [child for sub in results for child in sub]
         return entries
 
     async def _read_local(self, entry: _FileEntry) -> tuple[bytes, str]:
@@ -434,25 +457,21 @@ class WorkspaceFileSyncEngine:
             remote_sha=sha,
         )
 
-    async def _sync_pass(self, *, direction_override: FileSyncDirection | None = None) -> int:
-        direction = direction_override or self.direction
-        self.local_root.mkdir(parents=True, exist_ok=True)
-        local_entries, remote_entries = await asyncio.gather(
-            asyncio.to_thread(_scan_local_dir_sync, self.local_root, self.ignore),
-            self._scan_remote_dir(self.ignore),
-        )
-        all_paths = sorted(set(local_entries) | set(remote_entries) | set(self._baselines))
-        mutated = 0
+    async def _sync_single_path(
+        self,
+        rel: str,
+        loc: _FileEntry | None,
+        rem: _FileEntry | None,
+        direction: FileSyncDirection,
+        sem: asyncio.Semaphore,
+    ) -> int:
+        base = self._baselines.get(rel)
 
-        for rel in all_paths:
-            loc = local_entries.get(rel)
-            rem = remote_entries.get(rel)
-            base = self._baselines.get(rel)
+        if loc is None and rem is None:
+            self._baselines.pop(rel, None)
+            return 0
 
-            if loc is None and rem is None:
-                self._baselines.pop(rel, None)
-                continue
-
+        async with sem:
             # Local-only file
             if loc is not None and rem is None:
                 if direction == "download":
@@ -465,9 +484,10 @@ class WorkspaceFileSyncEngine:
                             if removed:
                                 self.files_deleted += 1
                                 self._record_change(rel, "deleted_local", 0)
-                                mutated += 1
+                                self._baselines.pop(rel, None)
+                                return 1
                         self._baselines.pop(rel, None)
-                    continue
+                    return 0
 
                 if base is not None and base.remote_sha is not None:
                     if self.delete:
@@ -479,30 +499,26 @@ class WorkspaceFileSyncEngine:
                             if removed:
                                 self.files_deleted += 1
                                 self._record_change(rel, "deleted_local", 0)
-                                mutated += 1
+                                self._baselines.pop(rel, None)
+                                return 1
                         self._baselines.pop(rel, None)
-                    else:
-                        # Respect remote delete without infinite re-upload until local changes again.
-                        if base.local_size == loc.size and _mtime_matches(
-                            base.local_mtime, loc.mtime
-                        ):
-                            base.remote_size = None
-                            base.remote_mtime = None
-                            base.remote_sha = None
-                        else:
-                            _, l_sha = await self._read_local(loc)
-                            if l_sha != base.local_sha:
-                                self._baselines[rel] = await self._upload_file(rel, loc, sha=l_sha)
-                                mutated += 1
-                            else:
-                                base.remote_size = None
-                                base.remote_mtime = None
-                                base.remote_sha = None
-                    continue
+                        return 0
+                    if base.local_size == loc.size and _mtime_matches(base.local_mtime, loc.mtime):
+                        base.remote_size = None
+                        base.remote_mtime = None
+                        base.remote_sha = None
+                        return 0
+                    _, l_sha = await self._read_local(loc)
+                    if l_sha != base.local_sha:
+                        self._baselines[rel] = await self._upload_file(rel, loc, sha=l_sha)
+                        return 1
+                    base.remote_size = None
+                    base.remote_mtime = None
+                    base.remote_sha = None
+                    return 0
 
                 self._baselines[rel] = await self._upload_file(rel, loc)
-                mutated += 1
-                continue
+                return 1
 
             # Remote-only file
             if rem is not None and loc is None:
@@ -514,12 +530,12 @@ class WorkspaceFileSyncEngine:
                             if isinstance(del_res, dict)
                             else bool(del_res)
                         )
+                        self._baselines.pop(rel, None)
                         if deleted:
                             self.files_deleted += 1
                             self._record_change(rel, "deleted_remote", 0)
-                            mutated += 1
-                        self._baselines.pop(rel, None)
-                    continue
+                            return 1
+                    return 0
 
                 if base is not None and base.local_sha is not None:
                     if self.delete:
@@ -529,34 +545,30 @@ class WorkspaceFileSyncEngine:
                             if isinstance(del_res, dict)
                             else bool(del_res)
                         )
+                        self._baselines.pop(rel, None)
                         if deleted:
                             self.files_deleted += 1
                             self._record_change(rel, "deleted_remote", 0)
-                            mutated += 1
-                        self._baselines.pop(rel, None)
-                    else:
-                        if base.remote_size == rem.size and _mtime_matches(
-                            base.remote_mtime, rem.mtime
-                        ):
-                            base.local_size = None
-                            base.local_mtime = None
-                            base.local_sha = None
-                        else:
-                            _, r_sha = await self._read_remote(rem)
-                            if r_sha != base.remote_sha:
-                                self._baselines[rel] = await self._download_file(
-                                    rel, rem, sha=r_sha
-                                )
-                                mutated += 1
-                            else:
-                                base.local_size = None
-                                base.local_mtime = None
-                                base.local_sha = None
-                    continue
+                            return 1
+                        return 0
+                    if base.remote_size == rem.size and _mtime_matches(
+                        base.remote_mtime, rem.mtime
+                    ):
+                        base.local_size = None
+                        base.local_mtime = None
+                        base.local_sha = None
+                        return 0
+                    _, r_sha = await self._read_remote(rem)
+                    if r_sha != base.remote_sha:
+                        self._baselines[rel] = await self._download_file(rel, rem, sha=r_sha)
+                        return 1
+                    base.local_size = None
+                    base.local_mtime = None
+                    base.local_sha = None
+                    return 0
 
                 self._baselines[rel] = await self._download_file(rel, rem)
-                mutated += 1
-                continue
+                return 1
 
             # Both exist
             assert loc is not None and rem is not None
@@ -572,15 +584,13 @@ class WorkspaceFileSyncEngine:
                         remote_mtime=rem.mtime,
                         remote_sha=r_sha,
                     )
-                    continue
+                    return 0
                 if direction == "upload":
                     self._baselines[rel] = await self._upload_file(rel, loc, data=l_data, sha=l_sha)
-                    mutated += 1
                 elif direction == "download":
                     self._baselines[rel] = await self._download_file(
                         rel, rem, data=r_data, sha=r_sha
                     )
-                    mutated += 1
                 else:
                     choose_local = (
                         True
@@ -599,8 +609,7 @@ class WorkspaceFileSyncEngine:
                         self._baselines[rel] = await self._download_file(
                             rel, rem, data=r_data, sha=r_sha
                         )
-                    mutated += 1
-                continue
+                return 1
 
             loc_fast_same = (
                 base.local_sha is not None
@@ -613,7 +622,7 @@ class WorkspaceFileSyncEngine:
                 and _mtime_matches(base.remote_mtime, rem.mtime)
             )
             if loc_fast_same and rem_fast_same:
-                continue
+                return 0
 
             l_data: bytes | None = None
             l_sha = base.local_sha
@@ -631,7 +640,7 @@ class WorkspaceFileSyncEngine:
                 base.local_mtime = loc.mtime
                 base.remote_size = rem.size
                 base.remote_mtime = rem.mtime
-                continue
+                return 0
             if l_sha is not None and l_sha == r_sha:
                 self._baselines[rel] = _SyncBaseline(
                     local_size=loc.size,
@@ -641,47 +650,67 @@ class WorkspaceFileSyncEngine:
                     remote_mtime=rem.mtime,
                     remote_sha=r_sha,
                 )
-                continue
+                return 0
 
             if direction == "upload":
                 if loc_changed:
                     self._baselines[rel] = await self._upload_file(rel, loc, data=l_data, sha=l_sha)
-                    mutated += 1
-            elif direction == "download":
+                    return 1
+                return 0
+            if direction == "download":
                 if rem_changed:
                     self._baselines[rel] = await self._download_file(
                         rel, rem, data=r_data, sha=r_sha
                     )
-                    mutated += 1
+                    return 1
+                return 0
+            if loc_changed and not rem_changed:
+                self._baselines[rel] = await self._upload_file(rel, loc, data=l_data, sha=l_sha)
+                return 1
+            if rem_changed and not loc_changed:
+                self._baselines[rel] = await self._download_file(rel, rem, data=r_data, sha=r_sha)
+                return 1
+            choose_local = (
+                True
+                if self.conflict == "local"
+                else (
+                    False
+                    if self.conflict == "remote"
+                    else ((loc.mtime or 0.0) >= (rem.mtime or 0.0))
+                )
+            )
+            if choose_local:
+                self._baselines[rel] = await self._upload_file(rel, loc, data=l_data, sha=l_sha)
             else:
-                if loc_changed and not rem_changed:
-                    self._baselines[rel] = await self._upload_file(rel, loc, data=l_data, sha=l_sha)
-                    mutated += 1
-                elif rem_changed and not loc_changed:
-                    self._baselines[rel] = await self._download_file(
-                        rel, rem, data=r_data, sha=r_sha
-                    )
-                    mutated += 1
-                else:
-                    choose_local = (
-                        True
-                        if self.conflict == "local"
-                        else (
-                            False
-                            if self.conflict == "remote"
-                            else ((loc.mtime or 0.0) >= (rem.mtime or 0.0))
-                        )
-                    )
-                    if choose_local:
-                        self._baselines[rel] = await self._upload_file(
-                            rel, loc, data=l_data, sha=l_sha
-                        )
-                    else:
-                        self._baselines[rel] = await self._download_file(
-                            rel, rem, data=r_data, sha=r_sha
-                        )
-                    mutated += 1
+                self._baselines[rel] = await self._download_file(rel, rem, data=r_data, sha=r_sha)
+            return 1
 
+    async def _sync_pass(self, *, direction_override: FileSyncDirection | None = None) -> int:
+        direction = direction_override or self.direction
+        self.local_root.mkdir(parents=True, exist_ok=True)
+        local_entries, remote_entries = await asyncio.gather(
+            asyncio.to_thread(_scan_local_dir_sync, self.local_root, self.ignore),
+            self._scan_remote_dir(self.ignore),
+        )
+        all_paths = sorted(set(local_entries) | set(remote_entries) | set(self._baselines))
+        if not all_paths:
+            self.last_sync_at = time.time()
+            return 0
+
+        sem = asyncio.Semaphore(self.concurrency)
+        counts = await asyncio.gather(
+            *(
+                self._sync_single_path(
+                    rel,
+                    local_entries.get(rel),
+                    remote_entries.get(rel),
+                    direction,
+                    sem,
+                )
+                for rel in all_paths
+            )
+        )
+        mutated = sum(counts)
         self.last_sync_at = time.time()
         return mutated
 
@@ -752,6 +781,7 @@ class WorkspaceFileSyncEngine:
         delete: bool = False,
         interval_ms: int = 1000,
         conflict: FileSyncConflictPolicy = "newer",
+        concurrency: int | None = None,
     ) -> dict[str, Any]:
         if direction not in ("bidirectional", "upload", "download"):
             raise RpcError(INVALID_PARAMS, f"Unsupported sync direction: {direction!r}")
@@ -772,6 +802,8 @@ class WorkspaceFileSyncEngine:
             self.watch = bool(watch)
             self.delete = bool(delete)
             self.interval_ms = max(100, int(interval_ms))
+            if concurrency is not None:
+                self.concurrency = _clamp_concurrency(concurrency)
             self.ignore = list(ignore) if ignore is not None else list(DEFAULT_SYNC_IGNORES)
             self.sync_id = self.sync_id or _uid("sync")
             self.last_error = None
@@ -794,12 +826,15 @@ class WorkspaceFileSyncEngine:
         self,
         *,
         direction: FileSyncDirection | None = None,
+        concurrency: int | None = None,
     ) -> dict[str, Any]:
         if direction is not None and direction not in ("bidirectional", "upload", "download"):
             raise RpcError(INVALID_PARAMS, f"Unsupported sync direction: {direction!r}")
         async with self._lock:
             if not self.sync_id:
                 self.sync_id = _uid("sync")
+            if concurrency is not None:
+                self.concurrency = _clamp_concurrency(concurrency)
             prev_watch = self.watch
             self.state = "syncing"
             try:
@@ -830,7 +865,10 @@ class WorkspaceFileSyncEngine:
 
 
 __all__ = [
+    "DEFAULT_SYNC_CONCURRENCY",
     "DEFAULT_SYNC_IGNORES",
+    "MAX_SYNC_CONCURRENCY",
     "MAX_SYNC_FILE_BYTES",
+    "MIN_SYNC_CONCURRENCY",
     "WorkspaceFileSyncEngine",
 ]

@@ -15,6 +15,8 @@ from .mention_resolve import MentionResolveMethodsMixin
 from .mentions import MentionSearchMethodsMixin
 from .plugins import PluginMethodsMixin
 from .projects import ProjectWorktreeMethodsMixin
+from .sandbox import SandboxMethodsMixin
+from .themes import ThemeMethodsMixin
 from .workspace import WorkspaceMethodsMixin
 
 
@@ -25,6 +27,8 @@ class RpcMethodsMixin(
     ContextMethodsMixin,
     ConfigProviderMethodsMixin,
     PluginMethodsMixin,
+    ThemeMethodsMixin,
+    SandboxMethodsMixin,
     ProjectWorktreeMethodsMixin,
     AutomationMethodsMixin,
     MentionSearchMethodsMixin,

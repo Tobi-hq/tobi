@@ -1204,6 +1204,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         delete: bool = False,
         interval_ms: int = 1000,
         conflict: str = "newer",
+        concurrency: int | None = None,
     ) -> dict[str, Any]:
         self._ensure_alive()
         if self._supports_native_file_sync:
@@ -1244,6 +1245,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
             delete=delete,
             interval_ms=interval_ms,
             conflict=conflict,
+            concurrency=concurrency,
         )
 
     async def sync_stop(self, sync_id: str | None = None) -> bool:
@@ -1270,6 +1272,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
         sync_id: str | None = None,
         *,
         direction: str | None = None,
+        concurrency: int | None = None,
     ) -> dict[str, Any]:
         self._ensure_alive()
         if self._supports_native_file_sync and self._sync_engine is None:
@@ -1295,7 +1298,7 @@ class ProxiedSandboxSession(SandboxSessionProto):
                 {"backend_id": self.backend_id},
             )
         engine = self._get_or_create_sync_engine()
-        return await engine.sync_now(direction=direction)
+        return await engine.sync_now(direction=direction, concurrency=concurrency)
 
     async def sync_status(self) -> dict[str, Any]:
         if self._sync_engine is not None:

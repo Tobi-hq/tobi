@@ -213,6 +213,7 @@ class FileSyncStatus(BaseModel):
     watch: bool = False
     delete: bool = False
     interval_ms: int = 1000
+    concurrency: int = 8
     local_path: str = ""
     remote_path: str = "."
     ignore: list[str] = Field(default_factory=list)

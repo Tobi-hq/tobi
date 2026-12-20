@@ -1960,6 +1960,7 @@ export type MsgKey =
   | 'workbench.suspend'
   | 'workbench.swarm'
   | 'workbench.swarmDesc'
+  | 'workbench.syncConcurrency'
   | 'workbench.syncNow'
   | 'workbench.tasks'
   | 'workbench.tasksDesc'

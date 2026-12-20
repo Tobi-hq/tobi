@@ -536,6 +536,7 @@ export interface SandboxFileSyncStatus {
   watch: boolean;
   delete: boolean;
   interval_ms: number;
+  concurrency?: number;
   local_path: string;
   remote_path: string;
   ignore: string[];

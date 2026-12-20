@@ -60,6 +60,7 @@ workbench.fileSync: File Sync
 workbench.startSync: Start watch
 workbench.stopSync: Stop watch
 workbench.syncNow: Sync now
+workbench.syncConcurrency: Concurrency
 workbench.fileSyncFailed: "File sync failed: {error}"
 workbench.suspend: Suspend
 workbench.resume: Resume
