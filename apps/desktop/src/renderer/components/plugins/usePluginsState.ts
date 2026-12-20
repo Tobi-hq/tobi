@@ -58,6 +58,22 @@ export interface UsePluginsStateOptions {
 }
 
 // ---------------------------------------------------------------------------
+// Session Memory (persists across PluginsView unmount/remount within a session)
+// ---------------------------------------------------------------------------
+
+const rememberedPluginsUiState: {
+  view: View;
+  capabilityFilter: CapabilityFilter;
+  query: string;
+  lastConsumedFocusNonce: number;
+} = {
+  view: 'marketplace',
+  capabilityFilter: 'all',
+  query: '',
+  lastConsumedFocusNonce: 0,
+};
+
+// ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
 
@@ -72,17 +88,32 @@ export function usePluginsState({
   onSelectThread,
   onThreadsReloaded,
 }: UsePluginsStateOptions) {
+  const hasFreshInitialFocus = Boolean(
+    initialFocus && initialFocus.nonce !== rememberedPluginsUiState.lastConsumedFocusNonce,
+  );
   const [view, setView] = useState<View>(() =>
-    initialFocus?.section === 'mcp' ? 'installed' : initialFocus?.tab ?? 'marketplace',
+    hasFreshInitialFocus
+      ? initialFocus?.section === 'mcp'
+        ? 'installed'
+        : (initialFocus?.tab ?? rememberedPluginsUiState.view)
+      : rememberedPluginsUiState.view,
   );
-  const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>(
-    () => initialFocus?.capabilityFilter ?? 'all',
+  const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>(() =>
+    hasFreshInitialFocus
+      ? (initialFocus?.capabilityFilter ?? rememberedPluginsUiState.capabilityFilter)
+      : rememberedPluginsUiState.capabilityFilter,
   );
-  const [query, setQuery] = useState(() => initialFocus?.query ?? '');
+  const [query, setQuery] = useState(() =>
+    hasFreshInitialFocus
+      ? (initialFocus?.query ?? '')
+      : rememberedPluginsUiState.query,
+  );
   const mcpSectionRef = useRef<HTMLDivElement>(null);
-  const lastFocusNonceRef = useRef(0);
+  const lastFocusNonceRef = useRef(rememberedPluginsUiState.lastConsumedFocusNonce);
   const pendingAutoSelectQueryRef = useRef<string | null>(
-    initialFocus?.autoSelectQuery && initialFocus.query ? initialFocus.query : null,
+    hasFreshInitialFocus && initialFocus?.autoSelectQuery && initialFocus.query
+      ? initialFocus.query
+      : null,
   );
   const [installedLoaded, setInstalledLoaded] = useState(false);
 
@@ -196,8 +227,15 @@ export function usePluginsState({
   }, [refreshMarketplace, view]);
 
   useEffect(() => {
+    rememberedPluginsUiState.view = view;
+    rememberedPluginsUiState.capabilityFilter = capabilityFilter;
+    rememberedPluginsUiState.query = query;
+  }, [capabilityFilter, query, view]);
+
+  useEffect(() => {
     if (!initialFocus || initialFocus.nonce === lastFocusNonceRef.current) return;
     lastFocusNonceRef.current = initialFocus.nonce;
+    rememberedPluginsUiState.lastConsumedFocusNonce = initialFocus.nonce;
     setDetailPlugin(null);
     setDetailInstalled(null);
     if (initialFocus.section === 'mcp') {
