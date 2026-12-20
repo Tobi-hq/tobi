@@ -255,13 +255,20 @@ function sanitizeWallpaperEntries(raw: unknown): ThemeWallpaperEntry[] {
 /** Resolve a relative `/theme-wallpaper/...` URL against the active app-server HTTP origin. */
 export function resolveThemeWallpaperUrl(relUrl: string, endpoint?: string): string {
   if (!relUrl.startsWith('/theme-wallpaper/')) return '';
-  if (!endpoint) return relUrl;
+  if (!endpoint) {
+    // Under packaged Electron (`file://`), a bare `/theme-wallpaper/...` would resolve to
+    // `file:///theme-wallpaper/...` (ERR_FILE_NOT_FOUND). Wait until the app-server endpoint is ready.
+    if (typeof window !== 'undefined' && window.location?.protocol === 'file:') {
+      return '';
+    }
+    return relUrl;
+  }
   const httpBase = endpoint.replace(/^ws:/i, 'http:').replace(/^wss:/i, 'https:');
   try {
     const origin = new URL(httpBase).origin;
     return `${origin}${relUrl}`;
   } catch {
-    return relUrl;
+    return typeof window !== 'undefined' && window.location?.protocol === 'file:' ? '' : relUrl;
   }
 }
 

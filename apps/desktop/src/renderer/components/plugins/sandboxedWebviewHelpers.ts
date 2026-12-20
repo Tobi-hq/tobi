@@ -19,6 +19,7 @@ const CORE_RPC_REQUIRED_PERMISSION: Readonly<
   'sandbox.session.status': 'rpc_read_thread',
   'thread.list': 'rpc_read_thread',
   'thread.get': 'rpc_read_thread',
+  'theme.list': 'theme_override',
   'theme.override': 'theme_override',
   'theme.clear_override': 'theme_override',
 };
@@ -106,6 +107,13 @@ export function bindWebviewRpcParams(
         };
     if (pluginId && pluginId.trim()) clean.plugin_id = pluginId.trim();
     if (threadId && threadId.trim()) clean.thread_id = threadId.trim();
+    return { ok: true, params: clean };
+  }
+  if (method === 'theme.list') {
+    const clean: Record<string, unknown> = {};
+    if (params.appearance === 'light' || params.appearance === 'dark') {
+      clean.appearance = params.appearance;
+    }
     return { ok: true, params: clean };
   }
   if (method === 'theme.clear_override') {

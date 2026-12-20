@@ -12,10 +12,14 @@ import {
   type ThemeWallpaperPrefs,
 } from '../../state/theme';
 
-export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
+export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer({
+  endpoint: endpointProp,
+}: {
+  endpoint?: string;
+}) {
   const [snapshot, setSnapshot] = useState<ThemeSnapshot | null>(() => loadThemeSnapshot());
   const [prefs, setPrefs] = useState<ThemeWallpaperPrefs>(() => loadThemeWallpaperPrefs());
-  const [endpoint, setEndpoint] = useState<string | undefined>(undefined);
+  const [endpoint, setEndpoint] = useState<string | undefined>(endpointProp);
   const [rotatedIdx, setRotatedIdx] = useState<number>(
     () => loadThemeSnapshot()?.activeWallpaperIndex ?? 0,
   );
@@ -59,6 +63,10 @@ export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
   const activeKind = activeEntry?.kind ?? wallpaper?.kind ?? 'image';
 
   useEffect(() => {
+    if (endpointProp) {
+      setEndpoint(endpointProp);
+      return;
+    }
     let alive = true;
     void window.tobi
       ?.getStatus?.()
@@ -69,7 +77,7 @@ export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
     return () => {
       alive = false;
     };
-  }, [activeUrl]);
+  }, [endpointProp, activeUrl]);
 
   const active = Boolean((wallpaper || activeEntry) && prefs.enabled);
   const src = active && activeUrl ? resolveThemeWallpaperUrl(activeUrl, endpoint) : '';
@@ -118,6 +126,10 @@ export const ThemeWallpaperLayer = memo(function ThemeWallpaperLayer() {
           loop
           muted
           playsInline
+          preload="auto"
+          onLoadedData={(e) => {
+            void e.currentTarget.play().catch(() => undefined);
+          }}
           style={mediaStyle}
           className="h-full w-full object-cover"
         />

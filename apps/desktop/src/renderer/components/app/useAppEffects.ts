@@ -11,7 +11,7 @@ import type { CommandDescriptor, Effort, Telemetry, Thread, ThreadEventParams } 
 import { parseTelemetry } from '../../../rpc/parse.mjs';
 import { useI18n } from '../../i18n';
 import type { StreamStore } from '../../state/stream';
-import { applyPluginThemeById } from '../../state/theme';
+import { applyPluginThemeById, loadThemeSnapshot } from '../../state/theme';
 import { flagsToAgentMode, policiesToTier, type AgentMode, type SecurityTier } from '../Composer';
 import { pullSettings, type SettingValue } from '../settings/model';
 import { maybeSendSystemNotification, useFeedback } from '../ui';
@@ -320,6 +320,23 @@ export function useAppEffects({
         void refreshExtensions();
         if (newId && oldId && activeThreadIdRef.current === oldId) {
           onOpenThreadRef.current?.(newId);
+        }
+      }
+      if (msg.method === 'theme.saved' || msg.method === 'theme.updated') {
+        const p = msg.params && typeof msg.params === 'object' ? (msg.params as Record<string, unknown>) : {};
+        const activeThemeId = loadThemeSnapshot()?.themeId;
+        if (activeThemeId) {
+          const singleId = typeof p.theme_id === 'string' ? p.theme_id : '';
+          const changedIds = Array.isArray(p.changed_theme_ids)
+            ? p.changed_theme_ids.filter((x): x is string => typeof x === 'string')
+            : [];
+          const matchesActive =
+            (singleId && singleId === activeThemeId) ||
+            changedIds.includes(activeThemeId) ||
+            (!singleId && changedIds.length === 0);
+          if (matchesActive) {
+            void applyPluginThemeById(client, activeThemeId, setTheme).catch(() => undefined);
+          }
         }
       }
       if (

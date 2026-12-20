@@ -178,7 +178,7 @@ export function App() {
 
   return (
     <>
-      <ThemeWallpaperLayer />
+      <ThemeWallpaperLayer endpoint={s.transportStatus?.endpoint} />
       {hasWindowsSideRail &&
         !isSettingsView &&
         typeof document !== 'undefined' &&

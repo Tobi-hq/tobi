@@ -654,7 +654,16 @@ class PluginMethodsMixin:
     # §8.3b Theme Plugin RPCs (theme.*)
     # ------------------------------------------------------------------
     async def _rpc_theme_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        before = {tid: t.model_dump() for tid, t in self.theme_registry._themes.items()}
         self._sync_themes()
+        if before:
+            changed = [
+                tid
+                for tid, t in self.theme_registry._themes.items()
+                if before.get(tid) != t.model_dump()
+            ]
+            if changed:
+                self._emit_global("theme.updated", {"changed_theme_ids": changed})
         themes = self.theme_registry.list_themes()
         appearance = params.get("appearance")
         if appearance in ("light", "dark"):

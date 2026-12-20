@@ -5,7 +5,12 @@ description: Reference guide for Tobi Intelligent UI (`render_widget`), covering
 
 # Intelligent UI — Seamless Inline Visual & Interactive Responses
 
-Use `render_widget` **proactively** whenever a visual card, trend curve, comparison, image gallery, interactive control, or diagram makes an answer easier to grasp at a glance—including everyday questions like weather comparisons, product sizing, or science explainers. Skip it only when a brief plain-text reply is genuinely clearer.
+Use `render_widget` **proactively** whenever visual cards, trend curves, comparisons, image galleries, interactive controls, or diagrams make an answer easier to grasp at a glance—including everyday questions like weather comparisons, product sizing, or science explainers. Skip it only when a brief plain-text reply is genuinely clearer.
+
+### Composing Multi-Widget Responses
+- **Multiple widgets per response are encouraged**: Each `render_widget` call renders inline at the exact point you emit it (with zero tool-call clutter once rendered).
+- **Interleave prose and focused visuals**: For multi-part explanations, tutorials, or comparisons, emit **2–4 focused, single-purpose widgets** interleaved with short connecting prose (e.g., *intro prose → overview/KPIs widget → deeper explanation → interactive diagram or chart widget → takeaway → checklist/follow-up buttons*) rather than stopping after one widget or cramming everything into a single overcrowded box.
+- **Avoid bloat**: Keep each widget focused on one clear visual job; don't emit redundant widgets that just repeat surrounding prose.
 
 ---
 
