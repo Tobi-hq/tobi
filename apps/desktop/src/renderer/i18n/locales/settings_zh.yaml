@@ -22,6 +22,10 @@ settings:
     label: 智能交互界面
     hint: 允许模型在对话中按需渲染纯离线交互式图表、计算器与可视化小组件
     section: 外观
+  ui.inline_glossary:
+    label: 行内术语释义
+    hint: 允许模型对专业缩写或术语添加可点击的解释气泡（不打断阅读流）
+    section: 外观
   ui.auto_title:
     label: 自动生成对话标题
     hint: 发送首条消息后在后台调用模型自动总结简洁的会话标题
@@ -185,9 +189,6 @@ settings:
     label: 应用改动后自动清理工作树
     hint: 合并完成后自动删除临时 Git 工作树
     section: 通知与审查默认
-  advanced.telemetry:
-    label: 匿名用量遥测
-    section: 实验功能与隐私
   advanced.acp:
     label: ACP 协议适配器
     section: 实验功能与隐私

@@ -254,3 +254,6 @@ widget.collapse: Collapse widget
 widget.expand: Expand widget
 widget.generatingStatus: Generating interactive widget…
 widget.emptyTitle: No interactive widget selected
+
+# ---- glossary (1) ----
+stream.glossaryAria: "Explain term: {term}"

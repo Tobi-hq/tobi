@@ -1637,6 +1637,7 @@ export type MsgKey =
   | 'stream.forkCurrentDesc'
   | 'stream.forkWorktreeDesc'
   | 'stream.generateShareImage'
+  | 'stream.glossaryAria'
   | 'stream.goalBlocked'
   | 'stream.goalComplete'
   | 'stream.jumpToLatest'

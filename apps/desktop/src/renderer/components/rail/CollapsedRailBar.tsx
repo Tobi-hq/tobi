@@ -13,9 +13,10 @@ export interface RailControlsProps {
   onBack?: () => void;
   onForward?: () => void;
   onSearch?: () => void;
+  onNewConversation?: () => void;
 }
 
-/** Render compact sidebar expand, history, and search buttons for collapsed mode. */
+/** Render compact sidebar expand, history, search, and new-conversation buttons for collapsed mode. */
 export const CollapsedRailBar = memo(function CollapsedRailBar({
   onToggleCollapse,
   canGoBack,
@@ -23,6 +24,7 @@ export const CollapsedRailBar = memo(function CollapsedRailBar({
   onBack,
   onForward,
   onSearch,
+  onNewConversation,
 }: RailControlsProps) {
   const { t } = useI18n();
   return (
@@ -36,6 +38,9 @@ export const CollapsedRailBar = memo(function CollapsedRailBar({
       <IconButton icon="arrow_back" label={t('nav.back')} tooltipSide="bottom" onClick={onBack} disabled={!canGoBack} />
       <IconButton icon="arrow_forward" label={t('nav.forward')} tooltipSide="bottom" onClick={onForward} disabled={!canGoForward} />
       <IconButton icon="search" label={t('nav.commandsSearch')} tooltipSide="bottom" onClick={onSearch} />
+      {onNewConversation && (
+        <IconButton icon="chat_add_on" label={t('nav.newConversation')} tooltipSide="bottom" onClick={onNewConversation} />
+      )}
     </div>
   );
 });

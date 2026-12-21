@@ -48,6 +48,7 @@ class KernelPrefixPluginsMixin:
         deferred_tools_section: str | None = None,
         sandbox_session: Any = None,
         sandbox_backend: str | None = None,
+        inline_glossary: bool = True,
     ) -> str:
         if bare:
             return append or ""
@@ -85,6 +86,7 @@ class KernelPrefixPluginsMixin:
                 sandbox_kind=eff_sb_kind,
                 sandbox_fs_mode=eff_sb_fs_mode,
                 sandbox_workspace=str(eff_sb_workspace) if eff_sb_workspace else None,
+                inline_glossary=inline_glossary,
             )
         ]
         home_tobi = tobi_home()

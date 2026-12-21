@@ -356,6 +356,12 @@ class KernelThreadsMixin:
         intelligent_ui_mode = _normalize_intelligent_ui_mode(
             params.get("intelligent_ui_mode", toml_cfg.get("ui.intelligent_ui", "auto"))
         )
+        inline_glossary_raw = params.get("inline_glossary", toml_cfg.get("ui.inline_glossary", True))
+        inline_glossary = (
+            inline_glossary_raw
+            if isinstance(inline_glossary_raw, bool)
+            else str(inline_glossary_raw).strip().lower() not in ("false", "0", "off", "no")
+        )
         if params.get("llm_auto_approve") is not None:
             llm_auto_approve = bool(params.get("llm_auto_approve"))
         else:
@@ -424,6 +430,7 @@ class KernelThreadsMixin:
             deferred_tools_section=deferred_catalog,
             sandbox_session=sandbox_session,
             sandbox_backend=sandbox_backend,
+            inline_glossary=inline_glossary,
         )
         digest = registry.freeze()
 

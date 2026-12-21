@@ -24,6 +24,7 @@ export const DEFAULT_VALUES: Record<string, SettingValue> = {
   'ui.code_font': 'jetbrains-mono',
   'ui.density': 'Standard',
   'ui.intelligent_ui': 'Auto',
+  'ui.inline_glossary': true,
   'ui.auto_title': true,
   'ui.inspector_keep_alive_limit': 6,
   'app.startup': 'Restore last session',
@@ -73,7 +74,6 @@ export const DEFAULT_VALUES: Record<string, SettingValue> = {
   'automations.default_desktop_notification': 'Review or error',
   'automations.apply_mode': 'Merge',
   'automations.cleanup_worktree_on_apply': true,
-  'advanced.telemetry': false,
   'advanced.acp': false,
 };
 

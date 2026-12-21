@@ -254,3 +254,6 @@ widget.collapse: 收起组件
 widget.expand: 展开组件
 widget.generatingStatus: 正在生成交互视图…
 widget.emptyTitle: 暂未选择交互组件
+
+# ---- glossary (1) ----
+stream.glossaryAria: "查看术语解释：{term}"

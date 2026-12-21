@@ -14,6 +14,7 @@ import {
   splitIncrementalMarkdown,
   type InlineNode,
 } from './markdownCore';
+import { GlossaryTerm } from './GlossaryTerm';
 import { LINK_CLS, LocalOrStaticLink, MarkdownImage } from './markdownPrimitives';
 
 export { AssistantMessage } from './AssistantMessage';
@@ -138,6 +139,24 @@ function renderInlineNodes(
             {node.id}
           </sup>
         );
+      case 'glossary': {
+        const inner = renderInlineNodes(
+          node.children,
+          depth + 1,
+          baseOffset + node.offset + 1,
+          proseCtx,
+          inLink,
+        );
+        return (
+          <GlossaryTerm
+            key={`gl-${idx}`}
+            term={node.term}
+            explanation={node.explanation}
+          >
+            {inner}
+          </GlossaryTerm>
+        );
+      }
       case 'link': {
         const inner = renderInlineNodes(
           node.children,

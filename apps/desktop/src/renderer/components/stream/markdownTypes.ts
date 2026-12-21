@@ -40,6 +40,14 @@ export type InlineNode =
   | { type: 'strike'; children: InlineNode[]; rawInner: string; offset: number }
   | { type: 'italic'; children: InlineNode[]; rawInner: string; offset: number }
   | { type: 'footnote_ref'; id: string; offset: number }
+  | {
+      type: 'glossary';
+      term: string;
+      explanation: string;
+      children: InlineNode[];
+      rawLabel: string;
+      offset: number;
+    }
   | { type: 'link'; url: string; title?: string; children: InlineNode[]; rawLabel: string; offset: number }
   | { type: 'autolink'; url: string; offset: number }
   | { type: 'email'; email: string; offset: number }

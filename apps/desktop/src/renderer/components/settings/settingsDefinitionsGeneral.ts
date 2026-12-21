@@ -78,6 +78,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     keywords: ['intelligent ui', 'generative ui', 'widget', 'visual', 'interactive'],
   },
   {
+    key: 'ui.inline_glossary',
+    category: 'general',
+    section: 'Appearance',
+    label: 'Inline term explanations',
+    hint: 'Allow the model to annotate technical terms with clickable inline definition popovers.',
+    applies: 'newThread',
+    control: { type: 'switch' },
+    keywords: ['glossary', 'term', 'tooltip', 'popover', 'definition', 'explain'],
+  },
+  {
     key: 'ui.auto_title',
     category: 'general',
     section: 'Appearance',

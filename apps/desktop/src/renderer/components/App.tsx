@@ -158,6 +158,16 @@ export function App() {
     split.focusedPane === 'secondary' && split.secondaryPane?.threadId
       ? split.secondaryPane.threadId
       : primaryActiveThreadId;
+  const handleNewConversation = () => {
+    if (split.secondaryPane && split.focusedPane === 'secondary') {
+      split.setSecondaryThreadId(
+        null,
+        derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined,
+      );
+    } else {
+      workspace.goNewConversation();
+    }
+  };
   const railControls = s.railCollapsed ? (
     <CollapsedRailBar
       onToggleCollapse={() => s.setRailCollapsed(false)}
@@ -166,6 +176,7 @@ export function App() {
       onBack={workspace.goBack}
       onForward={workspace.goForward}
       onSearch={() => s.openPalette('threads')}
+      onNewConversation={handleNewConversation}
     />
   ) : undefined;
 
@@ -262,16 +273,7 @@ export function App() {
           }
           s.setView(v);
         }}
-        onNewConversation={() => {
-          if (split.secondaryPane && split.focusedPane === 'secondary') {
-            split.setSecondaryThreadId(
-              null,
-              derived.resolvedWorkspaceRoot || s.activeWorkspaceRoot || undefined,
-            );
-          } else {
-            workspace.goNewConversation();
-          }
-        }}
+        onNewConversation={handleNewConversation}
         threads={derived.visibleThreads}
         workspaces={derived.visibleWorkspaces}
         managedProjects={s.managedProjects}

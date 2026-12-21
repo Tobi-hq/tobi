@@ -42,9 +42,18 @@ def render_base_system_prompt(
     sandbox_kind: str = "local_os",
     sandbox_fs_mode: str = "host_shared",
     sandbox_workspace: str | None = None,
+    inline_glossary: bool = True,
 ) -> str:
     """Render the frozen base + environment system prompt for a Thread."""
     base = load_prompt("base")
+    if inline_glossary:
+        base = (
+            f"{base}\n\n"
+            "<inline_glossary>\n"
+            "- When mentioning technical acronyms, jargon, or domain-specific terms that a reader may want a quick definition for (e.g. `PPI`, `FRC`, `KV Cache`, `gRPC`), you may annotate up to 2–4 key terms per reply using `[Term](term:One-sentence plain-language explanation)`.\n"
+            "- Keep explanations concise (under 25 words) and never annotate inside code blocks, URLs, or headings.\n"
+            "</inline_glossary>"
+        )
     env_tpl = load_prompt("env")
     clean_model = str(model or "").strip()
     clean_provider = str(provider or "").strip()

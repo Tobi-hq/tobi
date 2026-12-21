@@ -118,6 +118,46 @@ export function tryParseLinkOrImage(text, start, depth, parseInlineFn) {
   let k = labelEnd + 2;
   while (k < text.length && (text[k] === ' ' || text[k] === '\t')) k += 1;
 
+  if (
+    !isImage &&
+    (text.startsWith('term:', k) || text.startsWith('glossary:', k))
+  ) {
+    const prefixLen = text.startsWith('term:', k) ? 5 : 9;
+    let m = k + prefixLen;
+    let parenDepth = 0;
+    while (m < text.length) {
+      const ch = text[m];
+      if (ch === '\n') return null;
+      if (ch === '\\' && m + 1 < text.length) {
+        m += 2;
+        continue;
+      }
+      if (ch === '(') parenDepth += 1;
+      else if (ch === ')') {
+        if (parenDepth === 0) break;
+        parenDepth -= 1;
+      }
+      m += 1;
+    }
+    if (parenDepth !== 0 || text[m] !== ')') return null;
+    const explanation = text
+      .slice(k + prefixLen, m)
+      .replace(/\\([\\()])/g, '$1')
+      .trim();
+    if (!explanation) return null;
+    return {
+      node: {
+        type: 'glossary',
+        term: rawLabel,
+        explanation,
+        children: parseInlineFn(rawLabel, depth + 1),
+        rawLabel,
+        offset: start,
+      },
+      end: m + 1,
+    };
+  }
+
   let rawUrl = '';
   if (text[k] === '<') {
     k += 1;

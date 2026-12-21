@@ -217,15 +217,6 @@ export const RUNTIME_AND_AUTOMATION_SETTINGS: SettingDef[] = [
 
   // ---- Advanced -------------------------------------------------------------
   {
-    key: 'advanced.telemetry',
-    category: 'advanced',
-    section: 'Experimental & Privacy',
-    label: 'Anonymous usage telemetry',
-    applies: 'immediate',
-    control: { type: 'switch' },
-    keywords: ['privacy', 'analytics'],
-  },
-  {
     key: 'advanced.acp',
     category: 'advanced',
     section: 'Experimental & Privacy',
