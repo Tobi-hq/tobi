@@ -116,8 +116,15 @@ class KernelPlanModeMixin:
             if raw.get("detail"):
                 item["detail"] = str(raw["detail"])
             norm_steps.append(item)
+        prev_all_terminal = bool(st.plan_steps) and all(
+            str(s.get("status") or "") in ("done", "abandoned")
+            for s in st.plan_steps
+            if isinstance(s, dict)
+        )
         if goal:
             st.plan_goal = goal
+        elif not norm_steps or prev_all_terminal:
+            st.plan_goal = ""
         st.plan_steps = norm_steps
         if st.thread_id in self.threads:
             self._emit(

@@ -47,8 +47,8 @@ export const PlanChecklistBar = memo(function PlanChecklistBar({
   running?: boolean;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [everOpened, setEverOpened] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [everOpened, setEverOpened] = useState(true);
   const [dismissedSig, setDismissedSig] = useState<string | null>(null);
 
   if (!steps || steps.length === 0) return null;

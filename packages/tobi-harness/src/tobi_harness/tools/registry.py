@@ -651,8 +651,11 @@ class ToolRegistry(ToolRegistryProto):
             ToolSpec(
                 name="update_plan",
                 description=(
-                    "Update the visible structured Plan Mode checklist/progress steps while planning "
-                    "or executing an approved plan."
+                    "Show and update a live, user-visible step checklist for any multi-step task "
+                    "(works in Normal, Goal, and Plan modes). Always pass the full ordered steps "
+                    "array—each call replaces the previous checklist so starting a new task "
+                    "cleanly replaces old steps. Mark the active step 'in_progress' and check off "
+                    "finished steps as 'done'. Skip for trivial 1–2 step requests."
                 ),
                 input_schema={
                     "type": "object",
@@ -679,6 +682,7 @@ class ToolRegistry(ToolRegistryProto):
                     "additionalProperties": False,
                 },
                 handler=self._h_update_plan,
+                concurrency_safe=True,
             )
         )
         self.register(

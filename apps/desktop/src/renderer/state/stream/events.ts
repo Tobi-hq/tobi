@@ -196,6 +196,14 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
     case 'turn.started': {
       const turnId = String(p.turn_id ?? '');
       state.activeTurn = { turn_id: turnId, status: 'running' };
+      if (
+        state.planSteps.length > 0 &&
+        !state.pendingPlanApproval &&
+        state.planSteps.every((s) => s.status === 'done' || s.status === 'abandoned')
+      ) {
+        state.planSteps = [];
+        state.planGoal = '';
+      }
       state.turns = upsertTurn(state.turns, {
         turn_id: turnId,
         thread_id: evt.thread_id,
