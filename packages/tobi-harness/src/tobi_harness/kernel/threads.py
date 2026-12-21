@@ -64,6 +64,18 @@ def _load_workspace_config(workspace_root: str | None) -> dict[str, Any]:
     return cfg if isinstance(cfg, dict) else {}
 
 
+def _cfg_get_dotted(toml_cfg: dict[str, Any], dotted_key: str, default: Any = None) -> Any:
+    """Read a setting from either flat dotted keys or nested TOML tables."""
+    if dotted_key in toml_cfg:
+        return toml_cfg[dotted_key]
+    cur: Any = toml_cfg
+    for part in dotted_key.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return default
+        cur = cur[part]
+    return cur
+
+
 def _resolve_shell_pref(toml_cfg: dict[str, Any]) -> str | None:
     shell_tbl = toml_cfg.get("shell")
     if not isinstance(shell_tbl, dict):
@@ -354,13 +366,29 @@ class KernelThreadsMixin:
         from ..tools.registry import _normalize_intelligent_ui_mode
 
         intelligent_ui_mode = _normalize_intelligent_ui_mode(
-            params.get("intelligent_ui_mode", toml_cfg.get("ui.intelligent_ui", "auto"))
+            params.get(
+                "intelligent_ui_mode", _cfg_get_dotted(toml_cfg, "ui.intelligent_ui", "auto")
+            )
         )
-        inline_glossary_raw = params.get("inline_glossary", toml_cfg.get("ui.inline_glossary", True))
+        inline_glossary_raw = (
+            params["inline_glossary"]
+            if params.get("inline_glossary") is not None
+            else _cfg_get_dotted(toml_cfg, "ui.inline_glossary", True)
+        )
         inline_glossary = (
             inline_glossary_raw
             if isinstance(inline_glossary_raw, bool)
             else str(inline_glossary_raw).strip().lower() not in ("false", "0", "off", "no")
+        )
+        ptc_raw = (
+            params["ptc_enabled"]
+            if params.get("ptc_enabled") is not None
+            else _cfg_get_dotted(toml_cfg, "tools.ptc_enabled", True)
+        )
+        ptc_enabled = (
+            ptc_raw
+            if isinstance(ptc_raw, bool)
+            else str(ptc_raw).strip().lower() not in ("false", "0", "off", "no")
         )
         if params.get("llm_auto_approve") is not None:
             llm_auto_approve = bool(params.get("llm_auto_approve"))
@@ -407,6 +435,7 @@ class KernelThreadsMixin:
             marketplace=self.marketplace,
             plan_handler=self,
             intelligent_ui_mode=intelligent_ui_mode,
+            ptc_enabled=ptc_enabled,
             **tools_kwargs,
         )
         deferred_catalog = self._populate_registry_with_lazy_tools(
@@ -431,6 +460,7 @@ class KernelThreadsMixin:
             sandbox_session=sandbox_session,
             sandbox_backend=sandbox_backend,
             inline_glossary=inline_glossary,
+            ptc_enabled=ptc_enabled,
         )
         digest = registry.freeze()
 
@@ -492,6 +522,7 @@ class KernelThreadsMixin:
             llm_auto_approve=llm_auto_approve,
             non_interactive=non_interactive,
             intelligent_ui_mode=intelligent_ui_mode,
+            ptc_enabled=ptc_enabled,
             compaction_overrides=(
                 params.get("compaction") if isinstance(params.get("compaction"), dict) else None
             ),
@@ -624,6 +655,7 @@ class KernelThreadsMixin:
         llm_auto_approve: bool = False,
         non_interactive: bool = False,
         intelligent_ui_mode: str | None = None,
+        ptc_enabled: bool | None = None,
         compaction_overrides: dict[str, Any] | None = None,
     ) -> ThreadState:
         """Construct a ThreadState with a fresh (frozen) tool registry and engine.
@@ -641,7 +673,17 @@ class KernelThreadsMixin:
         eff_intelligent_ui_mode = _normalize_intelligent_ui_mode(
             intelligent_ui_mode
             if intelligent_ui_mode is not None
-            else toml_cfg.get("ui.intelligent_ui", "auto")
+            else _cfg_get_dotted(toml_cfg, "ui.intelligent_ui", "auto")
+        )
+        raw_ptc_eff = (
+            ptc_enabled
+            if ptc_enabled is not None
+            else _cfg_get_dotted(toml_cfg, "tools.ptc_enabled", True)
+        )
+        eff_ptc_enabled = (
+            raw_ptc_eff
+            if isinstance(raw_ptc_eff, bool)
+            else str(raw_ptc_eff).strip().lower() not in ("false", "0", "off", "no")
         )
         sandbox = SandboxLauncher(
             workspace_root=workspace_root,
@@ -694,6 +736,7 @@ class KernelThreadsMixin:
             marketplace=self.marketplace,
             plan_handler=self,
             intelligent_ui_mode=eff_intelligent_ui_mode,
+            ptc_enabled=eff_ptc_enabled,
             **tools_kwargs,
         )
         # Share the kernel's hook registry so plugin middlewares (registered via

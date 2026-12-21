@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -774,3 +775,261 @@ class KernelModelToolsMixin:
             return {"ok": False, "error": f"unknown automation action: {act!r}"}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "action": act, "error": str(exc)}
+
+    async def _tool_ptc_exec(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        code: str,
+        description: str = "",
+        timeout_s: float = 120.0,
+    ) -> Any:
+        from ..tools.ptc_runtime import run_ptc_worker
+
+        st = thread if thread is not None else self._require_thread(thread_id)
+        return await run_ptc_worker(
+            kernel=self,
+            st=st,
+            turn_id=turn_id,
+            mode="script",
+            code=str(code or ""),
+            timeout_s=float(timeout_s or 120.0),
+        )
+
+    async def _tool_project_tool(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        action: str,
+        name: str = "",
+        args: dict[str, Any] | None = None,
+        description: str = "",
+        parameters: dict[str, Any] | None = None,
+        code: str = "",
+        overwrite: bool = False,
+        timeout_s: float = 120.0,
+    ) -> Any:
+        from ..tools.core import ToolResult
+        from ..tools.project_tools import (
+            delete_project_tool,
+            discover_project_tools,
+            get_project_tool,
+            save_project_tool,
+            trust_project_tool,
+        )
+        from ..tools.ptc_runtime import run_ptc_worker
+
+        st = thread if thread is not None else self._require_thread(thread_id)
+        act = str(action or "").strip().lower()
+        tname = str(name or "").strip()
+
+        if act == "trust":
+            return ToolResult(
+                ok=False,
+                error=(
+                    "project_tool(action='trust') is forbidden for models; "
+                    "untrusted .tobi/tools/*.py scripts are trusted only when the user approves execution."
+                ),
+                exit_code=126,
+                tool_name="project_tool",
+            )
+
+        if st.subagent_run_id and act in ("save", "delete"):
+            return ToolResult(
+                ok=False,
+                error=(
+                    f"project_tool(action={act!r}) is not allowed inside subagent threads; "
+                    "only list, inspect, and run are permitted."
+                ),
+                exit_code=126,
+                tool_name="project_tool",
+            )
+
+        try:
+            if act == "list":
+                specs = discover_project_tools(st.workspace_root)
+                out = {
+                    "ok": True,
+                    "action": "list",
+                    "count": len(specs),
+                    "tools": [s.to_summary_dict() for s in specs],
+                }
+                return ToolResult(
+                    ok=True,
+                    output=json.dumps(out, ensure_ascii=False, indent=2),
+                    tool_name="project_tool",
+                )
+
+            if act == "inspect":
+                if not tname:
+                    return ToolResult(
+                        ok=False,
+                        error="name is required for project_tool(action='inspect')",
+                        exit_code=1,
+                        tool_name="project_tool",
+                    )
+                spec = get_project_tool(st.workspace_root, tname)
+                if spec is None:
+                    return ToolResult(
+                        ok=False,
+                        error=f"Project tool {tname!r} not found in .tobi/tools/",
+                        exit_code=1,
+                        tool_name="project_tool",
+                    )
+                src = spec.path.read_text(encoding="utf-8", errors="replace")
+                out = {
+                    "ok": True,
+                    "action": "inspect",
+                    "tool": spec.to_summary_dict(),
+                    "code": src,
+                }
+                return ToolResult(
+                    ok=True,
+                    output=json.dumps(out, ensure_ascii=False, indent=2),
+                    tool_name="project_tool",
+                )
+
+            if act == "save":
+                import hashlib
+
+                approved_map = getattr(st, "_human_approved_project_tools", None)
+                approved_code_sha = (
+                    approved_map.pop(f"save:{tname}", None)
+                    if isinstance(approved_map, dict)
+                    else None
+                )
+                code_sha = hashlib.sha256(str(code or "").encode("utf-8")).hexdigest()
+                spec = save_project_tool(
+                    st.workspace_root,
+                    name=tname,
+                    description=description,
+                    code=code,
+                    parameters=parameters,
+                    overwrite=bool(overwrite),
+                )
+                # Only pin global SHA-256 trust when a human explicitly approved this exact code
+                # (never self-trust silently under Full Access / approval_policy="never").
+                human_approved = bool(approved_code_sha and approved_code_sha == code_sha)
+                if human_approved:
+                    trust_project_tool(spec.path, spec.sha256, name=spec.name)
+                out = {
+                    "ok": True,
+                    "action": "save",
+                    "tool": {**spec.to_summary_dict(), "trusted": human_approved},
+                    "usage": (
+                        f"Saved to {spec.path}. Run in normal mode via "
+                        f"project_tool(action='run', name={spec.name!r}, args={{...}}) "
+                        f"or inside ptc_exec via await tobi.project_tool({spec.name!r}, {{...}})."
+                    ),
+                }
+                return ToolResult(
+                    ok=True,
+                    output=json.dumps(out, ensure_ascii=False, indent=2),
+                    tool_name="project_tool",
+                    is_edit=True,
+                    file_paths=[str(spec.path)],
+                )
+
+            if act == "delete":
+                if not tname:
+                    return ToolResult(
+                        ok=False,
+                        error="name is required for project_tool(action='delete')",
+                        exit_code=1,
+                        tool_name="project_tool",
+                    )
+                deleted = delete_project_tool(st.workspace_root, tname)
+                if not deleted:
+                    return ToolResult(
+                        ok=False,
+                        error=f"Project tool {tname!r} not found in .tobi/tools/",
+                        exit_code=1,
+                        tool_name="project_tool",
+                    )
+                out = {"ok": True, "action": "delete", "name": tname}
+                return ToolResult(
+                    ok=True,
+                    output=json.dumps(out, ensure_ascii=False),
+                    tool_name="project_tool",
+                    is_edit=True,
+                )
+
+            if act == "run":
+                import hashlib
+
+                if not tname:
+                    return ToolResult(
+                        ok=False,
+                        error="name is required for project_tool(action='run')",
+                        exit_code=1,
+                        tool_name="project_tool",
+                    )
+                spec = get_project_tool(st.workspace_root, tname)
+                if spec is None or not spec.has_run_entry:
+                    return ToolResult(
+                        ok=False,
+                        error=f"Project tool {tname!r} not found (or missing run(args, tobi)) in .tobi/tools/",
+                        exit_code=1,
+                        tool_name="project_tool",
+                    )
+                # Read bytes ONCE and verify exact SHA-256 to eliminate TOCTOU races.
+                raw_bytes = spec.path.read_bytes()
+                actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+                if actual_sha != spec.sha256:
+                    return ToolResult(
+                        ok=False,
+                        error=f"Project tool {tname!r} changed on disk during verification; aborting.",
+                        exit_code=126,
+                        tool_name="project_tool",
+                    )
+                if not spec.trusted:
+                    from .approval_rules import normalize_approval_policy
+
+                    approved_map = getattr(st, "_human_approved_project_tools", None)
+                    approved_sha = (
+                        approved_map.pop(f"run:{tname}", None)
+                        if isinstance(approved_map, dict)
+                        else None
+                    )
+                    if approved_sha == actual_sha:
+                        trust_project_tool(spec.path, actual_sha, name=spec.name)
+                    elif normalize_approval_policy(st.approval_policy) != "never":
+                        return ToolResult(
+                            ok=False,
+                            error=(
+                                f"Project tool {tname!r} is untrusted (sha256={actual_sha[:12]}) "
+                                "and does not match a human-approved digest; aborting."
+                            ),
+                            exit_code=126,
+                            tool_name="project_tool",
+                        )
+                verified_code = raw_bytes.decode("utf-8")
+                return await run_ptc_worker(
+                    kernel=self,
+                    st=st,
+                    turn_id=turn_id,
+                    mode="project_tool",
+                    code=verified_code,
+                    tool_path=str(spec.path),
+                    tool_args=args if isinstance(args, dict) else {},
+                    timeout_s=float(timeout_s or 120.0),
+                )
+
+            return ToolResult(
+                ok=False,
+                error=f"Unknown project_tool action: {act!r}",
+                exit_code=1,
+                tool_name="project_tool",
+            )
+        except Exception as exc:  # noqa: BLE001
+            return ToolResult(
+                ok=False,
+                error=str(exc),
+                output=f"[project_tool error] {exc}",
+                exit_code=1,
+                tool_name="project_tool",
+            )

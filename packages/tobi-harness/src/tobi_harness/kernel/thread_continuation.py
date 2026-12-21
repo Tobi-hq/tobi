@@ -643,6 +643,7 @@ class KernelThreadContinuationMixin:
             marketplace=self.marketplace,
             plan_handler=self,
             intelligent_ui_mode=getattr(parent.registry, "intelligent_ui_mode", "auto"),
+            ptc_enabled=getattr(parent.registry, "ptc_enabled", True),
             **tools_kwargs,
         )
         registry.hook.registry = self.hook_registry
@@ -882,6 +883,7 @@ class KernelThreadContinuationMixin:
                     marketplace=self.marketplace,
                     plan_handler=self,
                     intelligent_ui_mode=getattr(parent.registry, "intelligent_ui_mode", "auto"),
+                    ptc_enabled=getattr(parent.registry, "ptc_enabled", True),
                     **tools_kwargs,
                 )
                 registry.hook.registry = self.hook_registry
@@ -918,6 +920,8 @@ class KernelThreadContinuationMixin:
                         deferred_tools_section=deferred_catalog,
                         sandbox_session=sandbox_session,
                         sandbox_backend=parent.sandbox_backend,
+                        ptc_enabled=getattr(parent.registry, "ptc_enabled", True),
+                        inline_glossary="<inline_glossary>" in (parent.static_prefix or ""),
                     )
                 else:
                     new_static_prefix = parent.static_prefix

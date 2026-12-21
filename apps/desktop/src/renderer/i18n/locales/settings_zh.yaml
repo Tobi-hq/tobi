@@ -26,6 +26,10 @@ settings:
     label: 行内术语释义
     hint: 允许模型对专业缩写或术语添加可点击的解释气泡（不打断阅读流）
     section: 外观
+  tools.ptc_enabled:
+    label: 程序化工具调用（PTC）
+    hint: 允许模型在隔离 Python 沙箱中并发编排多步工具调用（内宽外窄结构化压缩），并将常用逻辑沉淀到 .tobi/tools/
+    section: 外观
   ui.auto_title:
     label: 自动生成对话标题
     hint: 发送首条消息后在后台调用模型自动总结简洁的会话标题

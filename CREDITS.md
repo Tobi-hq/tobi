@@ -12,6 +12,7 @@
 - **[OpenAI Codex](https://github.com/openai/codex)** — Orthogonal 3-tier security model (`SandboxPolicy` × `ApprovalPolicy`), app-server architecture, and isolated worktree review workflows.
 - **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** — Ergonomic CLI flags and slash-command conventions (`/compact`, `/btw`, `/plan`, `/rewind`, `/memory`, `/mcp`, and more).
 - **[Google Antigravity](https://antigravity.google/)** — Interactive inline UI widgets, per-turn modified-files summary & diff review workbench, and split-pane appearance/theme gallery UX.
+- **[MiniMax Code](https://github.com/MiniMax-AI/minimax-code)** — Layered concurrent Programmatic Tool Calling (PTC) design (control vs. data-plane split, serialized mutating child calls with approval-paused wall clocks, wide-inside / narrow-outside structured output compression, and reusable saved PTC scripts).
 - **[OpenCode](https://github.com/anomalyco/opencode) & [models.dev](https://models.dev/)** — Open-source coding agent ecosystem and community model pricing & capability metadata.
 
 ---

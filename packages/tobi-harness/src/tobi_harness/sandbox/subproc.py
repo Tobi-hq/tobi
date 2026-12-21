@@ -83,6 +83,7 @@ async def spawn_async(
     cwd: str | None = None,
     env: dict[str, str] | None = None,
     stdin: Any = asyncio.subprocess.DEVNULL,
+    limit: int | None = None,
 ) -> asyncio.subprocess.Process:
     """Spawn an async child process with process-tree isolation."""
     kwargs: dict[str, Any] = {
@@ -90,6 +91,8 @@ async def spawn_async(
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.PIPE,
     }
+    if limit is not None:
+        kwargs["limit"] = limit
     if cwd is not None:
         kwargs["cwd"] = cwd
     if env is not None:

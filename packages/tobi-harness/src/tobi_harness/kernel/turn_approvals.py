@@ -72,11 +72,18 @@ class KernelApprovalsMixin:
             act = str((args or {}).get("action") or "").strip().lower()
             if act in ("write", "delete") and st.sandbox_policy == "read-only":
                 return True, f"read-only sandbox blocks memory(action={act!r})"
+        if name == "project_tool":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in ("save", "delete") and st.sandbox_policy == "read-only":
+                return True, f"read-only sandbox blocks project_tool(action={act!r})"
         return False, ""
 
     def _record_thread_allow(self, st: ThreadState, name: str, args: dict[str, Any]) -> None:
         """Record a thread-scoped allowance without opening arbitrary shell bypasses."""
         if normalize_approval_policy(st.approval_policy) == "always-ask":
+            return
+        if name == "project_tool":
+            # Never grant blanket thread-wide bypass for project_tool (protects SHA-256 trust pinning).
             return
         if name != "shell":
             st.allow_thread_tools.add(name)
@@ -139,6 +146,15 @@ class KernelApprovalsMixin:
                 f"Plan Mode is active (read-only): `plugin(action={act!r})` is blocked until "
                 "you submit a plan via `exit_plan_mode` and the user approves it.",
             )
+        if name == "project_tool":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in ("save", "delete"):
+                return (
+                    False,
+                    f"Plan Mode is active (read-only): `project_tool(action={act!r})` is blocked "
+                    "until you submit a plan via `exit_plan_mode` and the user approves it.",
+                )
+            return True, ""
         if name == "context":
             return True, ""
         if name == "shell":
@@ -238,6 +254,26 @@ class KernelApprovalsMixin:
                     True,
                     f"automation(action={act!r}) modifies or triggers background automations",
                 )
+        if name == "project_tool":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in ("save", "delete"):
+                if st.sandbox_policy == "read-only":
+                    return True, f"read-only sandbox blocks project_tool(action={act!r})"
+                return (
+                    True,
+                    f"project_tool(action={act!r}) writes or removes executable scripts in .tobi/tools/",
+                )
+            if act == "run":
+                from ..tools.project_tools import get_project_tool
+
+                tname = str((args or {}).get("name") or "").strip()
+                spec = get_project_tool(st.workspace_root, tname) if tname else None
+                if spec is not None and not spec.trusted:
+                    return (
+                        True,
+                        f"Untrusted project tool .tobi/tools/{spec.name}.py "
+                        f"(sha256={spec.sha256[:12]}) requires approval before first execution",
+                    )
         return False, ""
 
     @staticmethod
@@ -263,6 +299,33 @@ class KernelApprovalsMixin:
         self, st: ThreadState, turn_id: str, name: str, args: dict[str, Any], reason: str
     ) -> str:
         preview = self._format_approval_preview(args)
+        pre_approval_pt_key: str | None = None
+        pre_approval_pt_sha: str | None = None
+        if name == "project_tool" and isinstance(args, dict):
+            import hashlib
+
+            act = str(args.get("action") or "").strip().lower()
+            tname = str(args.get("name") or "").strip()
+            if act == "save" and tname:
+                raw_code = str(args.get("code") or "")
+                pre_approval_pt_key = f"save:{tname}"
+                pre_approval_pt_sha = hashlib.sha256(raw_code.encode("utf-8")).hexdigest()
+                preview = f"project_tool save {tname}\n---\n{raw_code[:1200]}"
+            elif act == "run" and tname:
+                from ..tools.project_tools import get_project_tool
+
+                spec = get_project_tool(st.workspace_root, tname)
+                if spec is not None:
+                    pre_approval_pt_key = f"run:{tname}"
+                    pre_approval_pt_sha = spec.sha256
+                    try:
+                        src_preview = spec.path.read_text(encoding="utf-8", errors="replace")[:1200]
+                    except OSError:
+                        src_preview = ""
+                    preview = (
+                        f"project_tool run {spec.name} (sha256={spec.sha256[:12]})\n"
+                        f"---\n{src_preview}"
+                    )
         llm_fields: dict[str, Any] = {}
         if (
             getattr(st, "llm_auto_approve", False)
@@ -347,6 +410,9 @@ class KernelApprovalsMixin:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
         st.pending_decisions[approval_id] = fut
+        active_clocks = list(getattr(st, "_active_ptc_clocks", ()) or ())
+        for clk in active_clocks:
+            clk.pause()
         try:
             if st.run_id and self.automations is not None:
 
@@ -359,9 +425,22 @@ class KernelApprovalsMixin:
             else:
                 decision = await fut
         finally:
+            for clk in active_clocks:
+                clk.resume()
             st.pending_decisions.pop(approval_id, None)
             if st.parent_thread_id and hasattr(self, "subagent_manager"):
                 self.subagent_manager.sync_pending_approvals(st.thread_id)
+        if (
+            name == "project_tool"
+            and decision in ("allow_once", "allow_thread", "allow_prefix")
+            and pre_approval_pt_key
+            and pre_approval_pt_sha
+        ):
+            approved_map = getattr(st, "_human_approved_project_tools", None)
+            if not isinstance(approved_map, dict):
+                approved_map = {}
+                st._human_approved_project_tools = approved_map  # type: ignore[attr-defined]
+            approved_map[pre_approval_pt_key] = pre_approval_pt_sha
         return decision
 
     # =====================================================================

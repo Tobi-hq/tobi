@@ -107,7 +107,10 @@ def _load_tools_config(workspace_root: str) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         return {}
     tools_cfg = cfg.get("tools") if isinstance(cfg, dict) else None
-    return tools_cfg if isinstance(tools_cfg, dict) else {}
+    merged = dict(tools_cfg) if isinstance(tools_cfg, dict) else {}
+    if isinstance(cfg, dict) and "tools.ptc_enabled" in cfg and "ptc_enabled" not in merged:
+        merged["ptc_enabled"] = cfg["tools.ptc_enabled"]
+    return merged
 
 
 _CURRENT_TOOL_CTX: contextvars.ContextVar[tuple[Any, Any]] = contextvars.ContextVar(
@@ -191,6 +194,7 @@ class ToolRegistry(ToolRegistryProto):
         max_read_bytes: int | None = None,
         shell_timeout_s: float | None = None,
         intelligent_ui_mode: str = "auto",
+        ptc_enabled: bool | None = None,
         allow_plugin_tool: bool | None = None,
         allow_context_tool: bool | None = None,
     ) -> None:
@@ -224,6 +228,11 @@ class ToolRegistry(ToolRegistryProto):
         self.thread_id = thread_id or ""
         self.allow_subagent_tool = allow_subagent_tool
         self.intelligent_ui_mode = _normalize_intelligent_ui_mode(intelligent_ui_mode)
+        if ptc_enabled is not None:
+            self.ptc_enabled = bool(ptc_enabled)
+        else:
+            raw_ptc = tools_cfg.get("ptc_enabled", True)
+            self.ptc_enabled = bool(raw_ptc) if isinstance(raw_ptc, bool) else True
         if allow_plugin_tool is not None:
             self.allow_plugin_tool = bool(allow_plugin_tool)
         else:
@@ -830,6 +839,102 @@ class ToolRegistry(ToolRegistryProto):
                 handler=self._h_ask_user_question,
             )
         )
+        if self.plan_handler is not None:
+            if self.ptc_enabled:
+                self.register(
+                    ToolSpec(
+                        name="ptc_exec",
+                        description=(
+                            "Run a short async Python orchestration script with the injected `tobi` SDK "
+                            "(`await tobi.read_file`, `grep`, `glob`, `apply_patch`, `shell`, `call_tool`, "
+                            "`project_tool`, `gather`) for multi-step batching, parallel reads/searches "
+                            "(up to 4 concurrent), and in-memory filtering/aggregation. Inside `ptc_exec`, "
+                            "child calls receive up to 8 MiB raw data while final output is structurally "
+                            "compressed to 64 KiB. Mutating calls (`apply_patch`, `shell`) are serialized "
+                            "and follow normal approvals (pausing the timeout clock). Do NOT use for simple "
+                            "1-2 step actions or top-level control tools."
+                        ),
+                        input_schema={
+                            "type": "object",
+                            "properties": {
+                                "code": {
+                                    "type": "string",
+                                    "description": (
+                                        "Async Python body (top-level `await` and `return` supported) "
+                                        "using the injected `tobi` SDK."
+                                    ),
+                                },
+                                "description": {
+                                    "type": "string",
+                                    "description": "Brief 3-10 word summary of what this script does.",
+                                },
+                                "timeout_s": {
+                                    "type": "number",
+                                    "description": "Active wall-clock timeout in seconds (default 120, max 600; pauses during user approvals).",
+                                },
+                            },
+                            "required": ["code"],
+                            "additionalProperties": False,
+                        },
+                        handler=self._h_ptc_exec,
+                        concurrency_safe=False,
+                    )
+                )
+            self.register(
+                ToolSpec(
+                    name="project_tool",
+                    description=(
+                        "List, inspect, save, delete, or run reusable project-specific Python tools "
+                        "stored in `.tobi/tools/<name>.py` (works in BOTH normal and PTC modes). "
+                        "Saved tools define `TOOL_META` and `async def run(args, tobi):` (or sync `def run`). "
+                        "Untrusted repo tools require one-time user approval (SHA-256 trust pinned)."
+                    ),
+                    input_schema={
+                        "type": "object",
+                        "properties": {
+                            "action": {
+                                "type": "string",
+                                "enum": ["list", "inspect", "save", "delete", "run"],
+                                "description": "Operation to perform on .tobi/tools/.",
+                            },
+                            "name": {
+                                "type": "string",
+                                "description": "Tool name (alphanumeric, hyphen, underscore; no .py extension).",
+                            },
+                            "args": {
+                                "type": "object",
+                                "description": "Arguments dict passed to `run(args, tobi)` when action='run'.",
+                            },
+                            "description": {
+                                "type": "string",
+                                "description": "Concise one-line description when action='save'.",
+                            },
+                            "parameters": {
+                                "type": "object",
+                                "description": "Optional JSON Schema for tool args when action='save'.",
+                            },
+                            "code": {
+                                "type": "string",
+                                "description": "Python module source defining `run(args, tobi)` when action='save'.",
+                            },
+                            "overwrite": {
+                                "type": "boolean",
+                                "description": "Allow overwriting an existing tool when action='save' (default false).",
+                            },
+                            "timeout_s": {
+                                "type": "number",
+                                "description": "Active wall-clock timeout in seconds when action='run' (default 120).",
+                            },
+                        },
+                        "required": ["action"],
+                        "additionalProperties": False,
+                    },
+                    handler=self._h_project_tool,
+                    concurrency_check=lambda a: (
+                        str((a or {}).get("action") or "").strip().lower() in ("list", "inspect")
+                    ),
+                )
+            )
         if self.intelligent_ui_mode != "off":
             widget_desc = (
                 "Render inline Intelligent UI blocks seamlessly inside the conversation ONLY when "
@@ -2130,6 +2235,64 @@ class ToolRegistry(ToolRegistryProto):
             error="automation management is unavailable in this runtime",
             exit_code=1,
             tool_name="automation",
+        )
+
+    async def _h_ptc_exec(
+        self,
+        *,
+        code: str = "",
+        description: str = "",
+        timeout_s: float = 120.0,
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_ptc_exec"):
+            return await self.plan_handler._tool_ptc_exec(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                code=str(code or ""),
+                description=str(description or ""),
+                timeout_s=float(timeout_s or 120.0),
+            )
+        return core.ToolResult(
+            ok=False,
+            error="ptc_exec is unavailable in this runtime",
+            exit_code=1,
+            tool_name="ptc_exec",
+        )
+
+    async def _h_project_tool(
+        self,
+        *,
+        action: str = "",
+        name: str = "",
+        args: dict[str, Any] | None = None,
+        description: str = "",
+        parameters: dict[str, Any] | None = None,
+        code: str = "",
+        overwrite: bool = False,
+        timeout_s: float = 120.0,
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_project_tool"):
+            return await self.plan_handler._tool_project_tool(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                action=str(action or ""),
+                name=str(name or ""),
+                args=args if isinstance(args, dict) else None,
+                description=str(description or ""),
+                parameters=parameters if isinstance(parameters, dict) else None,
+                code=str(code or ""),
+                overwrite=bool(overwrite),
+                timeout_s=float(timeout_s or 120.0),
+            )
+        return core.ToolResult(
+            ok=False,
+            error="project_tool is unavailable in this runtime",
+            exit_code=1,
+            tool_name="project_tool",
         )
 
 

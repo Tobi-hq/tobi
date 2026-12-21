@@ -74,15 +74,43 @@ def spill_tool_output(
     if tool_name in NEVER_SPILL_TOOLS or max_chars <= 0 or len(out_text) <= max_chars:
         return out_text, False
 
+    from ..tools.structured_compress import _split_text_groups, _try_compress_json
+
+    total_chars = len(out_text)
+    total_bytes = len(out_text.encode("utf-8"))
+    total_lines = out_text.count("\n") + 1
+
+    # Structured compression for JSON payloads and multi-group search outputs
+    # so trailing groups / array items are never dropped blindly.
+    structured_budget = max_chars - 360
+    structured_body: str | None = None
+    if structured_budget >= 512:
+        structured_body = _try_compress_json(out_text, structured_budget)
+        if structured_body is None:
+            groups = _split_text_groups(out_text)
+            if groups:
+                from ..tools.structured_compress import _compress_grouped_text
+
+                structured_body = _compress_grouped_text(groups, structured_budget)
+    if structured_body is not None and len(structured_body) <= structured_budget:
+        omitted_chars = max(0, total_chars - len(structured_body))
+        banner = (
+            f"\n\n... [structured output spilled to ArchiveStore: tool={tool_name}, "
+            f"thread_id={thread_id}, step_id={step_num}, omitted~={omitted_chars} chars / "
+            f"total={total_chars} chars ({total_bytes} bytes, {total_lines} lines). "
+            f"Call archive(step_ids=[{step_num}], offset=0, limit_bytes=12000) "
+            f"to read full raw content] ..."
+        )
+        candidate = f"{structured_body.rstrip()}{banner}"
+        if len(candidate) <= max_chars and len(candidate) < total_chars:
+            return candidate, True
+
     eff_head = min(head_chars, max(256, max_chars // 2))
     eff_tail = min(tail_chars, max(128, max_chars - eff_head))
 
     head = _snap_head_newline(out_text, eff_head)
     tail = _snap_tail_newline(out_text, len(head), eff_tail)
 
-    total_chars = len(out_text)
-    total_bytes = len(out_text.encode("utf-8"))
-    total_lines = out_text.count("\n") + 1
     next_offset = len(head.encode("utf-8"))
     omitted_chars = max(0, total_chars - len(head) - len(tail))
 

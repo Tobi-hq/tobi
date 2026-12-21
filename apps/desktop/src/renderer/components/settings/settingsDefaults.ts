@@ -25,6 +25,7 @@ export const DEFAULT_VALUES: Record<string, SettingValue> = {
   'ui.density': 'Standard',
   'ui.intelligent_ui': 'Auto',
   'ui.inline_glossary': true,
+  'tools.ptc_enabled': true,
   'ui.auto_title': true,
   'ui.inspector_keep_alive_limit': 6,
   'app.startup': 'Restore last session',

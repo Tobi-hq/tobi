@@ -43,9 +43,19 @@ def render_base_system_prompt(
     sandbox_fs_mode: str = "host_shared",
     sandbox_workspace: str | None = None,
     inline_glossary: bool = True,
+    ptc_enabled: bool = True,
 ) -> str:
     """Render the frozen base + environment system prompt for a Thread."""
     base = load_prompt("base")
+    if ptc_enabled:
+        base = (
+            f"{base}\n\n"
+            "<programmatic_tool_calling>\n"
+            "- **Layered PTC (`ptc_exec`)**: For multi-file exploration, cross-file audits, or batching 3+ reads/searches with in-memory filtering/aggregation, prefer a single `ptc_exec(code, description)` call using `await tobi.gather(...)` (up to 4 concurrent read-only calls; mutating calls like `tobi.apply_patch` / `tobi.shell` are serialized under normal approvals). Return only the concise distilled result—full child data up to 8 MiB stays inside the worker.\n"
+            "- **Do NOT over-use PTC**: For simple 1–2 step reads, edits, or shell commands—and for top-level control tools (`update_plan`, `ask_user_question`, `subagent`, `render_widget`, `plugin`, `automation`)—call native tools directly.\n"
+            '- **Project Tools (`.tobi/tools/`)**: When a `ptc_exec` workflow proves reusable across future tasks in this repository (or the user asks to save it), crystallize it via `project_tool(action="save", name=..., description=..., code=...)`. Saved tools are indexed at thread start and runnable in BOTH normal mode (`project_tool(action="run", ...)`) and inside `ptc_exec` (`await tobi.project_tool(...)`).\n'
+            "</programmatic_tool_calling>"
+        )
     if inline_glossary:
         base = (
             f"{base}\n\n"

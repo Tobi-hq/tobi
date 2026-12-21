@@ -49,6 +49,7 @@ class KernelPrefixPluginsMixin:
         sandbox_session: Any = None,
         sandbox_backend: str | None = None,
         inline_glossary: bool = True,
+        ptc_enabled: bool = True,
     ) -> str:
         if bare:
             return append or ""
@@ -87,6 +88,7 @@ class KernelPrefixPluginsMixin:
                 sandbox_fs_mode=eff_sb_fs_mode,
                 sandbox_workspace=str(eff_sb_workspace) if eff_sb_workspace else None,
                 inline_glossary=inline_glossary,
+                ptc_enabled=ptc_enabled,
             )
         ]
         home_tobi = tobi_home()
@@ -137,6 +139,12 @@ class KernelPrefixPluginsMixin:
         memory_section = render_memory_prefix_section(workspace_root)
         if memory_section:
             parts.append(memory_section)
+        if eff_sb_fs_mode != "proxied":
+            from ..tools.project_tools import render_project_tools_index
+
+            project_tools_idx = render_project_tools_index(workspace_root)
+            if project_tools_idx:
+                parts.append(project_tools_idx)
         if append:
             parts.append(append)
         return "\n\n".join(parts)

@@ -214,12 +214,21 @@ async def execute_tool_batch(
                 ok=ok,
             )
             kernel.archive.archive_step(st.thread_id, meta, out_text)
+            eff_spill_chars = spill_chars
+            spill_kwargs: dict[str, Any] = {}
+            if tc.name in ("ptc_exec", "project_tool"):
+                from ..tools.structured_compress import PTC_OUTER_MAX_BYTES
+
+                eff_spill_chars = max(spill_chars, PTC_OUTER_MAX_BYTES)
+                spill_kwargs["head_chars"] = max(4_000, eff_spill_chars // 2)
+                spill_kwargs["tail_chars"] = max(3_000, eff_spill_chars // 3)
             llm_out_text, spilled = spill_tool_output(
                 out_text,
                 thread_id=st.thread_id,
                 step_num=step_num,
                 tool_name=tc.name,
-                max_chars=spill_chars,
+                max_chars=eff_spill_chars,
+                **spill_kwargs,
             )
             hook_runner = getattr(kernel, "agent_hook_runner", None)
             if (
@@ -242,6 +251,14 @@ async def execute_tool_batch(
                 if post_dec.additional_contexts:
                     extra_ctx = "\n\n".join(post_dec.additional_contexts)
                     llm_out_text = f"{llm_out_text}\n\n[Plugin Hook Context]\n{extra_ctx}"
+            event_res_dict = res_dict
+            if (
+                tc.name in ("ptc_exec", "project_tool")
+                and isinstance(res_dict.get("output"), str)
+                and len(res_dict["output"]) > 24_000
+            ):
+                event_res_dict = dict(res_dict)
+                event_res_dict["output"] = llm_out_text[:24_000]
             kernel._emit(
                 st.thread_id,
                 "item.completed",
@@ -252,7 +269,7 @@ async def execute_tool_batch(
                     "status": item_status,
                     "tool_name": tc.name,
                     "args": tc.arguments,
-                    "result": res_dict,
+                    "result": event_res_dict,
                     "archived_step_id": step_num,
                     "spilled": spilled,
                 },

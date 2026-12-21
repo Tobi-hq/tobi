@@ -52,6 +52,8 @@ class ConfigProviderMethodsMixin:
             "plugins",
             "append_system_prompt",
             "ui.intelligent_ui",
+            "ui.inline_glossary",
+            "tools.ptc_enabled",
         }
         return {"key": key, "value": value, "requires_new_thread": requires_new_thread}
 

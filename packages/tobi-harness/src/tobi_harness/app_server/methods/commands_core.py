@@ -304,6 +304,7 @@ class CommandCoreMethodsMixin:
                 marketplace=self.marketplace,
                 plan_handler=self,
                 intelligent_ui_mode=getattr(st.registry, "intelligent_ui_mode", "auto"),
+                ptc_enabled=getattr(st.registry, "ptc_enabled", True),
                 **tools_kwargs,
             )
             specs = (
@@ -339,6 +340,10 @@ class CommandCoreMethodsMixin:
                 reasoning_effort=st.reasoning_effort,
                 additional_roots=list(st.additional_roots),
                 deferred_tools_section=deferred_catalog,
+                sandbox_session=st.sandbox_session,
+                sandbox_backend=st.sandbox_backend,
+                ptc_enabled=getattr(st.registry, "ptc_enabled", True),
+                inline_glossary="<inline_glossary>" in (st.static_prefix or ""),
             )
             static_prefix_changed = fresh_prefix != st.static_prefix
             ttl_expired = st.cost_model.ttl_expired(time.time())

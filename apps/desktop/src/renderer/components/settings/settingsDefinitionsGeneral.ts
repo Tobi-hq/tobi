@@ -88,6 +88,16 @@ export const GENERAL_AND_WORKSPACE_SETTINGS: SettingDef[] = [
     keywords: ['glossary', 'term', 'tooltip', 'popover', 'definition', 'explain'],
   },
   {
+    key: 'tools.ptc_enabled',
+    category: 'general',
+    section: 'Appearance',
+    label: 'Programmatic Tool Calling (PTC)',
+    hint: 'Allow the model to run concurrent Python orchestration scripts (ptc_exec) with wide-inside / narrow-outside structured compression and reusable .tobi/tools/ scripts.',
+    applies: 'newThread',
+    control: { type: 'switch' },
+    keywords: ['ptc', 'programmatic', 'script', 'batch', 'orchestration', 'project_tool'],
+  },
+  {
     key: 'ui.auto_title',
     category: 'general',
     section: 'Appearance',

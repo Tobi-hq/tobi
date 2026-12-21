@@ -57,6 +57,8 @@ def is_hard_disallowed_for_llm_allow(st: Any, name: str, args: dict[str, Any]) -
     """Return True when Layer-1 invariants or read-only policy forbid LLM auto-allow."""
     if getattr(st, "sandbox_policy", None) == "read-only":
         return True
+    if name == "project_tool":
+        return True
     if name != "shell":
         return False
     cmd = str((args or {}).get("command") or "")
