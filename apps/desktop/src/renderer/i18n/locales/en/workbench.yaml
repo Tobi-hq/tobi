@@ -228,3 +228,17 @@ swarm.openThread: Open thread
 swarm.jumpToLive: Live
 swarm.allBroadcastHint: "@all broadcast (toggle Expand @all)"
 swarm.refresh: Refresh Swarm
+
+# ---- sandbox tab (12) ----
+workbench.sandbox: Sandbox
+workbench.sandboxDesc: Live CPU/memory/disk metrics, file sync, and port forwarding
+workbench.sandboxMetricsTitle: Performance Metrics
+workbench.sandboxLiveOn: Live
+workbench.sandboxLivePaused: Paused
+workbench.sandboxRefreshMetrics: Refresh metrics
+workbench.sandboxMemory: Memory
+workbench.sandboxDisk: Disk
+workbench.sandboxUptime: Uptime
+workbench.sandboxProcesses: Processes
+workbench.sandboxEmptyTitle: No active sandbox session
+workbench.sandboxEmptyDesc: Start a conversation to inspect sandbox metrics and port forwarding.

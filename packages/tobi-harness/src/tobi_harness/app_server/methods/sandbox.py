@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
+import shutil
+import time
+from datetime import UTC, datetime
 from typing import Any
 
 from ...errors import (
@@ -10,6 +16,88 @@ from ...errors import (
     RpcError,
     invalid_params,
 )
+
+_REMOTE_METRICS_PY = (
+    "import json,os,shutil,time;"
+    "d={'cpu_count':os.cpu_count(),'cpu_percent':None,'load_avg':None,"
+    "'mem_used_bytes':None,'mem_total_bytes':None,'mem_percent':None,"
+    "'disk_used_bytes':None,'disk_total_bytes':None,'disk_percent':None,"
+    "'uptime_s':None,'process_count':None};"
+    "\ntry:\n"
+    "  la=os.getloadavg();d['load_avg']=[round(la[0],2),round(la[1],2),round(la[2],2)]\n"
+    "except Exception:pass\n"
+    "try:\n"
+    "  with open('/proc/stat') as f:p1=[int(x) for x in f.readline().split()[1:8]]\n"
+    "  time.sleep(0.12)\n"
+    "  with open('/proc/stat') as f:p2=[int(x) for x in f.readline().split()[1:8]]\n"
+    "  tot=sum(p2)-sum(p1);idl=(p2[3]+p2[4])-(p1[3]+p1[4])\n"
+    "  if tot>0:d['cpu_percent']=round(max(0.0,min(100.0,(tot-idl)*100.0/tot)),1)\n"
+    "except Exception:pass\n"
+    "try:\n"
+    "  mi={}\n"
+    "  with open('/proc/meminfo') as f:\n"
+    "    for ln in f:\n"
+    "      ks=ln.split()\n"
+    "      if len(ks)>=2:mi[ks[0].rstrip(':')]=int(ks[1])*1024\n"
+    "  mt=mi.get('MemTotal');ma=mi.get('MemAvailable',mi.get('MemFree'))\n"
+    "  if mt and ma is not None:\n"
+    "    mu=max(0,mt-ma);d['mem_total_bytes']=mt;d['mem_used_bytes']=mu;d['mem_percent']=round(mu*100.0/mt,1)\n"
+    "except Exception:pass\n"
+    "try:\n"
+    "  du=shutil.disk_usage('.');d['disk_total_bytes']=du.total;d['disk_used_bytes']=du.used;"
+    "  d['disk_percent']=round(du.used*100.0/du.total,1) if du.total else None\n"
+    "except Exception:pass\n"
+    "try:\n"
+    "  with open('/proc/uptime') as f:d['uptime_s']=int(float(f.read().split()[0]))\n"
+    "except Exception:pass\n"
+    "try:\n"
+    "  d['process_count']=sum(1 for x in os.listdir('/proc') if x.isdigit())\n"
+    "except Exception:pass\n"
+    "print(json.dumps(d))"
+)
+
+
+def _sample_local_metrics(workspace_root: str) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "cpu_count": os.cpu_count(),
+        "cpu_percent": None,
+        "load_avg": None,
+        "mem_used_bytes": None,
+        "mem_total_bytes": None,
+        "mem_percent": None,
+        "disk_used_bytes": None,
+        "disk_total_bytes": None,
+        "disk_percent": None,
+        "uptime_s": None,
+        "process_count": None,
+    }
+    try:
+        la = os.getloadavg()
+        out["load_avg"] = [round(la[0], 2), round(la[1], 2), round(la[2], 2)]
+    except (AttributeError, OSError):
+        pass
+    try:
+        du = shutil.disk_usage(workspace_root or ".")
+        out["disk_total_bytes"] = int(du.total)
+        out["disk_used_bytes"] = int(du.used)
+        out["disk_percent"] = round(du.used * 100.0 / du.total, 1) if du.total else None
+    except OSError:
+        pass
+    try:
+        import psutil  # type: ignore[import-untyped]
+
+        out["cpu_percent"] = round(float(psutil.cpu_percent(interval=0.1)), 1)
+        vm = psutil.virtual_memory()
+        out["mem_total_bytes"] = int(vm.total)
+        out["mem_used_bytes"] = int(vm.used)
+        out["mem_percent"] = round(float(vm.percent), 1)
+        boot = psutil.boot_time()
+        if boot:
+            out["uptime_s"] = max(0, int(time.time() - boot))
+        out["process_count"] = len(psutil.pids())
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 def _parse_sync_concurrency(raw: Any) -> int | None:
@@ -286,6 +374,78 @@ class SandboxMethodsMixin:
             raise invalid_params("thread has no sandbox session")
         status = await st.sandbox_session.resume()
         return status.model_dump() if hasattr(status, "model_dump") else dict(status)
+
+    async def _rpc_sandbox_metrics(self, params: dict[str, Any]) -> dict[str, Any]:
+        st = self._require_thread(params["thread_id"])
+        if st.sandbox_session is None:
+            raise invalid_params("thread has no sandbox session")
+        t0 = time.perf_counter()
+        status_obj = await st.sandbox_session.status()
+        status_dict = (
+            status_obj.model_dump() if hasattr(status_obj, "model_dump") else dict(status_obj)
+        )
+        state = str(status_dict.get("state") or "ready")
+        fs_mode = str(getattr(st.sandbox_session, "fs_mode", "host_shared") or "host_shared")
+        base: dict[str, Any] = {
+            "thread_id": st.thread_id,
+            "backend_id": st.sandbox_backend,
+            "fs_mode": fs_mode,
+            "state": state,
+            "sampled_at": datetime.now(UTC).isoformat(),
+            "probe_latency_ms": 0.0,
+            "cpu_percent": None,
+            "cpu_count": None,
+            "load_avg": None,
+            "mem_used_bytes": None,
+            "mem_total_bytes": None,
+            "mem_percent": None,
+            "disk_used_bytes": None,
+            "disk_total_bytes": None,
+            "disk_percent": None,
+            "uptime_s": None,
+            "process_count": None,
+        }
+        if state != "ready":
+            base["probe_latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+            return base
+
+        if st.sandbox_backend == "local-os" and fs_mode == "host_shared":
+            sampled = await asyncio.to_thread(_sample_local_metrics, st.workspace_root)
+            base.update(sampled)
+            base["probe_latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+            return base
+
+        # Remote / container sandbox probe via python3 inside the sandbox session.
+        if hasattr(st.sandbox_session, "run"):
+            try:
+                res = await st.sandbox_session.run(
+                    ["python3", "-c", _REMOTE_METRICS_PY],
+                    timeout=5.0,
+                )
+                stdout = str((res or {}).get("stdout") or "").strip()
+                if stdout:
+                    last_line = stdout.splitlines()[-1].strip()
+                    parsed = json.loads(last_line)
+                    if isinstance(parsed, dict):
+                        for k in (
+                            "cpu_percent",
+                            "cpu_count",
+                            "load_avg",
+                            "mem_used_bytes",
+                            "mem_total_bytes",
+                            "mem_percent",
+                            "disk_used_bytes",
+                            "disk_total_bytes",
+                            "disk_percent",
+                            "uptime_s",
+                            "process_count",
+                        ):
+                            if k in parsed:
+                                base[k] = parsed[k]
+            except Exception:  # noqa: BLE001
+                pass
+        base["probe_latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+        return base
 
     async def _rpc_remote_info(self, params: dict[str, Any]) -> dict[str, Any]:
         from ...transport.http_ws import read_server_info

@@ -262,8 +262,9 @@ export function useInspectorState({
       }
     } else if (activeTab.kind === 'file' && activeTab.filePath) {
       await loaders.loadFileContent(activeTab.filePath);
-    } else if (activeTab.kind === 'plugins') await loaders.loadPlugins();
-    else if (
+    } else if (activeTab.kind === 'plugins' || activeTab.kind === 'sandbox') {
+      await loaders.loadPlugins();
+    } else if (
       activeTab.kind === 'tasks' ||
       activeTab.kind === 'swarm' ||
       activeTab.kind === 'context'

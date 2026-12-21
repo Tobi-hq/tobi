@@ -228,3 +228,17 @@ swarm.openThread: 打开对话
 swarm.jumpToLive: 实时
 swarm.allBroadcastHint: "@all 广播，由「展开 @all」控制绘制"
 swarm.refresh: 刷新 Swarm 看板
+
+# ---- sandbox tab (12) ----
+workbench.sandbox: 沙箱
+workbench.sandboxDesc: 实时观测 CPU / 内存 / 磁盘 / 延迟指标、文件同步与端口映射
+workbench.sandboxMetricsTitle: 性能指标观测
+workbench.sandboxLiveOn: 实时监控
+workbench.sandboxLivePaused: 已暂停
+workbench.sandboxRefreshMetrics: 刷新指标
+workbench.sandboxMemory: 内存
+workbench.sandboxDisk: 磁盘
+workbench.sandboxUptime: 运行时长
+workbench.sandboxProcesses: 进程数
+workbench.sandboxEmptyTitle: 暂无活跃沙箱会话
+workbench.sandboxEmptyDesc: 启动会话后可在此观测沙箱性能指标、文件同步与端口映射。

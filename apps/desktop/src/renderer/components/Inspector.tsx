@@ -28,6 +28,7 @@ import { InspectorBrowserTab } from './inspector/InspectorBrowserTab';
 import { InspectorContextTab } from './inspector/InspectorContextTab';
 import { InspectorLauncher } from './inspector/InspectorLauncher';
 import { InspectorPluginsTab } from './inspector/InspectorPluginsTab';
+import { InspectorSandboxTab } from './inspector/InspectorSandboxTab';
 import { InspectorTabStrip } from './inspector/InspectorTabStrip';
 import type { InspectorTabRequest } from './inspector/inspectorTypes';
 import { ReviewDiffPane } from './inspector/ReviewDiffPane';
@@ -428,13 +429,10 @@ export const Inspector = memo(function Inspector({
           />
         )}
 
-        {activeTab?.kind === 'plugins' && (
-          <InspectorPluginsTab
+        {activeTab?.kind === 'sandbox' && (
+          <InspectorSandboxTab
             client={client}
             threadId={threadId}
-            loading={state.pluginsLoading}
-            plugins={state.threadPlugins}
-            mcpServers={state.threadMcp}
             sandboxStatus={state.sandboxStatus}
             sandboxPorts={state.sandboxPorts}
             sandboxSync={state.sandboxSync}
@@ -445,6 +443,14 @@ export const Inspector = memo(function Inspector({
             onReloadSandboxPorts={state.loadSandboxPorts}
             onReloadSandboxSync={state.loadSandboxSync}
             onOpenUrlInBrowser={state.openUrlInBrowser}
+          />
+        )}
+
+        {activeTab?.kind === 'plugins' && (
+          <InspectorPluginsTab
+            loading={state.pluginsLoading}
+            plugins={state.threadPlugins}
+            mcpServers={state.threadMcp}
             onOpenPlugins={onOpenPlugins}
           />
         )}

@@ -479,6 +479,28 @@ export interface PlatformRpcMethodMap {
     params: { thread_id: string };
     result: SandboxSessionStatus & { resumed?: boolean };
   };
+  'sandbox.metrics': {
+    params: { thread_id: string };
+    result: {
+      thread_id: string;
+      backend_id: string;
+      fs_mode: string;
+      state: string;
+      sampled_at: string;
+      probe_latency_ms: number;
+      cpu_percent: number | null;
+      cpu_count: number | null;
+      load_avg: number[] | null;
+      mem_used_bytes: number | null;
+      mem_total_bytes: number | null;
+      mem_percent: number | null;
+      disk_used_bytes: number | null;
+      disk_total_bytes: number | null;
+      disk_percent: number | null;
+      uptime_s: number | null;
+      process_count: number | null;
+    };
+  };
   'sandbox.port.list': {
     params: { thread_id: string };
     result: {

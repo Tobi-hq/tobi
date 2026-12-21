@@ -258,7 +258,7 @@ export function useInspectorLoaders({
     if (activeTab.kind === 'launcher') void loadLauncherTasks();
     if (activeTab.kind === 'review') void loadDiff();
     if (activeTab.kind === 'files') void loadFiles();
-    if (activeTab.kind === 'plugins') void loadPlugins();
+    if (activeTab.kind === 'plugins' || activeTab.kind === 'sandbox') void loadPlugins();
     if (activeTab.kind === 'file' && activeTab.filePath && !fileCache[activeTab.filePath]) {
       void loadFileContent(activeTab.filePath);
     }
