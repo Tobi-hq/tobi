@@ -1,7 +1,8 @@
 """HTTP error classification, pooled ``httpx`` client, and retry/backoff helpers for LLM transports.
 
-Uses a shared pooled :class:`httpx.Client` (HTTP/2, HTTP/HTTPS/SOCKS proxies,
-and process-wide TLS configuration via ``truststore`` / ``certifi`` / system CA),
+Uses a shared pooled :class:`httpx.Client` (HTTP/1.1 connection pool for
+thread-safe concurrent SSE streaming, HTTP/HTTPS/SOCKS proxies, and
+process-wide TLS configuration via ``truststore`` / ``certifi`` / system CA),
 while dynamically checking ``urllib.request.urlopen`` so unit tests that
 monkeypatch ``urllib.request.urlopen`` continue to work seamlessly.
 """
@@ -9,8 +10,8 @@ monkeypatch ``urllib.request.urlopen`` continue to work seamlessly.
 from __future__ import annotations
 
 import email.utils
+import errno
 import http.client
-import importlib.util
 import json
 import os
 import random
@@ -55,13 +56,19 @@ _CONTEXT_OVERFLOW_PATTERNS: tuple[str, ...] = (
 _RETRYABLE_SERVER_STATUSES = frozenset({500, 502, 503, 504, 520, 522, 524})
 
 _ORIG_URLOPEN = urllib.request.urlopen
-_H2_AVAILABLE = importlib.util.find_spec("h2") is not None
+
+_RETRYABLE_OS_ERRNOS: frozenset[int] = frozenset(
+    code
+    for name in ("EAGAIN", "EWOULDBLOCK", "ECONNRESET", "EPIPE", "ETIMEDOUT")
+    if (code := getattr(errno, name, None)) is not None
+)
 
 _TRANSPORT_EXCEPTIONS: tuple[type[BaseException], ...] = (
     urllib.error.HTTPError,
     urllib.error.URLError,
     TimeoutError,
     ConnectionError,
+    BlockingIOError,
     http.client.HTTPException,
     socket.gaierror,
     *((httpx.HTTPError,) if httpx is not None else ()),
@@ -345,9 +352,10 @@ def classify_http_error(exc: Exception) -> ProviderError:
             http.client.IncompleteRead,
             http.client.HTTPException,
             ConnectionError,
+            BlockingIOError,
             socket.gaierror,
         ),
-    ):
+    ) or (isinstance(exc, OSError) and getattr(exc, "errno", None) in _RETRYABLE_OS_ERRNOS):
         return ProviderError(
             f"Provider network error: {exc}",
             kind="network",
@@ -563,12 +571,33 @@ def _compute_retry_delay(
     return exp_delay * (0.5 + random.random() * 0.5)
 
 
+def _system_proxies_key() -> tuple[tuple[str, str], ...]:
+    try:
+        proxies = urllib.request.getproxies()
+    except Exception:  # noqa: BLE001
+        return ()
+    if not isinstance(proxies, dict):
+        return ()
+    return tuple(sorted((str(k), str(v)) for k, v in proxies.items()))
+
+
 def _proxy_tls_env_key() -> tuple[Any, ...]:
-    return (*(os.environ.get(k) for k in _PROXY_TLS_ENV_VARS), id(_TEST_TRANSPORT))
+    return (
+        *(os.environ.get(k) for k in _PROXY_TLS_ENV_VARS),
+        _system_proxies_key(),
+        id(_TEST_TRANSPORT),
+    )
 
 
 def _get_httpx_client() -> Any:
-    """Return a cached pooled :class:`httpx.Client` honoring proxy & TLS env."""
+    """Return a cached pooled :class:`httpx.Client` honoring proxy & TLS env.
+
+    HTTP/2 multiplexing is intentionally disabled on the shared sync client:
+    multiple concurrent subagent worker threads streaming SSE responses from the
+    same host over a single multiplexed ``httpcore`` HTTP/2 SSLSocket can race
+    and raise ``Errno 35`` (``EAGAIN``) on macOS. HTTP/1.1 gives each in-flight
+    stream its own dedicated pooled connection.
+    """
     from ..tls import configure_tls
 
     assert httpx is not None
@@ -578,10 +607,9 @@ def _get_httpx_client() -> Any:
         global _CACHED_CLIENT, _CACHED_CLIENT_KEY
         if _CACHED_CLIENT is not None and _CACHED_CLIENT_KEY == key:
             return _CACHED_CLIENT
-        old_client = _CACHED_CLIENT
         ssl_ctx = ssl.create_default_context()
         kwargs: dict[str, Any] = {
-            "http2": _H2_AVAILABLE if _TEST_TRANSPORT is None else False,
+            "http2": False,
             "trust_env": True,
             "follow_redirects": True,
             "verify": ssl_ctx,
@@ -596,11 +624,6 @@ def _get_httpx_client() -> Any:
         client = httpx.Client(**kwargs)
         _CACHED_CLIENT = client
         _CACHED_CLIENT_KEY = key
-        if old_client is not None:
-            try:
-                old_client.close()
-            except Exception:  # noqa: BLE001
-                pass
         return client
 
 

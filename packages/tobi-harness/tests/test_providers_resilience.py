@@ -1648,3 +1648,54 @@ def test_urlopen_with_retry_sets_default_user_agent_header(
     assert len(seen_ua) == 2
     assert seen_ua[0] is not None and seen_ua[0].startswith("tobi-harness/")
     assert seen_ua[1] == "custom-client/2.0"
+
+
+def test_classify_blocking_io_and_eagain_retryable() -> None:
+    import errno as _errno
+
+    bio_err = classify_http_error(
+        BlockingIOError(_errno.EAGAIN, "Resource temporarily unavailable")
+    )
+    assert bio_err.kind == "network"
+    assert bio_err.retryable is True
+
+    os_err = classify_http_error(OSError(_errno.EAGAIN, "Resource temporarily unavailable"))
+    assert os_err.kind == "network"
+    assert os_err.retryable is True
+
+
+def test_httpx_client_disables_http2_and_refreshes_on_system_proxy_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tobi_harness.providers import retry as retry_mod
+
+    if retry_mod.httpx is None:
+        pytest.skip("httpx not installed")
+
+    captured_kwargs: list[dict[str, Any]] = []
+
+    class _DummyClient:
+        def __init__(self, **kwargs: Any) -> None:
+            captured_kwargs.append(dict(kwargs))
+
+        def close(self) -> None:
+            pass
+
+    proxy_state = {"https": "http://127.0.0.1:7890"}
+    monkeypatch.setattr(retry_mod.httpx, "Client", _DummyClient)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: dict(proxy_state))
+    retry_mod.close_httpx_client()
+    try:
+        c1 = retry_mod._get_httpx_client()
+        assert captured_kwargs[-1]["http2"] is False
+        assert captured_kwargs[-1]["trust_env"] is True
+        # Same system proxies -> cached client reused
+        assert retry_mod._get_httpx_client() is c1
+
+        # System proxy toggled at runtime -> fresh client created
+        proxy_state.clear()
+        c2 = retry_mod._get_httpx_client()
+        assert c2 is not c1
+        assert len(captured_kwargs) == 2
+    finally:
+        retry_mod.close_httpx_client()
