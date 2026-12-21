@@ -14,7 +14,7 @@ settings.cat.generalDesc: 语言、启动与安全默认值
 settings.cat.appearance: 外观
 settings.cat.appearanceDesc: 主题画廊、壁纸轮播、配色与字体定制
 settings.cat.models: 模型
-settings.cat.modelsDesc: 模型角色默认值与供应商配置
+settings.cat.modelsDesc: 模型角色默认值、供应商与开销预算
 settings.cat.context: 上下文与记忆
 settings.cat.contextDesc: 上下文引擎、压缩阈值与规则
 settings.cat.shell: 终端 Shell

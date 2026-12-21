@@ -21,7 +21,6 @@ export type SettingsCategory =
   | 'models'
   | 'context'
   | 'shell'
-  | 'usage'
   | 'server'
   | 'keyboard'
   | 'automations'
@@ -37,7 +36,6 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
   'models',
   'context',
   'shell',
-  'usage',
   'server',
   'keyboard',
   'automations',
@@ -110,7 +108,6 @@ export const CATEGORY_META: Record<
     description: 'Context engine, folding, and rules',
   },
   shell: { label: 'Shell', icon: 'terminal', description: 'Execution shell and PATH' },
-  usage: { label: 'Usage', icon: 'database', description: 'Budgets and price overrides' },
   server: { label: 'Server', icon: 'dns', description: 'Transport, binding, and remote access' },
   keyboard: { label: 'Keyboard', icon: 'keyboard', description: 'Input behaviour and keybindings' },
   automations: {

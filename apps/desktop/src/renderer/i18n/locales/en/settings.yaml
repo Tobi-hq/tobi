@@ -14,7 +14,7 @@ settings.cat.generalDesc: Language, startup, and notifications
 settings.cat.appearance: Appearance
 settings.cat.appearanceDesc: Themes, wallpapers, colors, and typography
 settings.cat.models: Models
-settings.cat.modelsDesc: Role defaults and providers
+settings.cat.modelsDesc: Role defaults, providers, and spend budgets
 settings.cat.context: Context & Memory
 settings.cat.contextDesc: Context engine, folding, and rules
 settings.cat.shell: Shell

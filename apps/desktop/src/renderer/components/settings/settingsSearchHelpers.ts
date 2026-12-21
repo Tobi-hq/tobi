@@ -24,10 +24,9 @@ type TranslateFn = (key: never) => string;
 const CATEGORY_SYNONYMS: Record<SettingsCategory, string> = {
   general: '通用 general',
   appearance: '外观 主题 壁纸 配色 字体 轮播 appearance theme wallpaper color font typography',
-  models: '模型 供应商 model provider',
+  models: '模型 供应商 用量 预算 价格 model provider cost usage budget',
   context: '上下文 记忆 规则 压缩 context memory compact',
   shell: '终端 shell 命令',
-  usage: '用量 预算 价格 cost usage budget',
   server: '服务端 后端 进程 热重载 重启 server backend app-server daemon',
   keyboard: '快捷键 热键 keyboard shortcut',
   automations: '自动化 守护进程 定时 调度 工作树 护栏 automations daemon schedule worktree guardrails',

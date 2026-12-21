@@ -9,31 +9,33 @@ import type { SettingDef } from './settingsTypes';
 // ---------------------------------------------------------------------------
 
 export const RUNTIME_AND_AUTOMATION_SETTINGS: SettingDef[] = [
-  // ---- Usage ----------------------------------------------------------------
+  // ---- Usage & Budget (shown inside Models tab) ----------------------------
   {
     key: 'usage.budget_period',
-    category: 'usage',
+    category: 'models',
     section: 'Spend Budget',
     label: 'Budget period',
     applies: 'immediate',
     control: { type: 'segmented', options: ['None', 'Daily', 'Monthly'] },
-    keywords: ['budget', 'spend', 'cost'],
+    keywords: ['budget', 'spend', 'cost', 'usage'],
   },
   {
     key: 'usage.budget_limit',
-    category: 'usage',
+    category: 'models',
     section: 'Spend Budget',
     label: 'Budget limit (USD)',
     applies: 'immediate',
     control: { type: 'number', min: 0, max: 100000, step: 5, unit: 'USD' },
+    keywords: ['budget', 'spend', 'cost', 'usage'],
   },
   {
     key: 'usage.budget_action',
-    category: 'usage',
+    category: 'models',
     section: 'Spend Budget',
     label: 'When budget exceeded',
     applies: 'immediate',
     control: { type: 'segmented', options: ['Warn only', 'Pause execution'] },
+    keywords: ['budget', 'spend', 'cost', 'usage'],
   },
 
   // ---- Server ---------------------------------------------------------------
