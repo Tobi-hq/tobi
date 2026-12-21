@@ -522,6 +522,6 @@ describe('R2-P3-2: IntelligentWidgetCard live theme on re-expand & WorkLogGroup 
       />,
     );
 
-    expect(screen.getByRole('button', { name: /Execution process/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Called 1 tool\(s\)/i })).toBeInTheDocument();
   });
 });

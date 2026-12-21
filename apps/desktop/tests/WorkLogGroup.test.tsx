@@ -42,7 +42,7 @@ describe('WorkLogGroup', () => {
 
     expect(screen.getByText('[×3] grep: render_widget')).toBeInTheDocument();
 
-    const toggleBtn = screen.getByRole('button', { name: /Working/i });
+    const toggleBtn = screen.getByRole('button', { name: /Read 2 file\(s\), searched 1 time\(s\)/i });
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
     await user.click(toggleBtn);
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
@@ -106,7 +106,7 @@ describe('WorkLogGroup', () => {
         />
       </TestProviders>,
     );
-    expect(screen.getByRole('button', { name: /Execution process/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Called 1 tool\(s\)/i })).toBeInTheDocument();
   });
 
   it('deduplicates identical stdout and stderr error text on failed tool cards', async () => {
@@ -135,7 +135,7 @@ describe('WorkLogGroup', () => {
       />,
     );
 
-    const groupToggle = screen.getByRole('button', { name: /Execution process/i });
+    const groupToggle = screen.getByRole('button', { name: /Called 1 tool\(s\)/i });
     await user.click(groupToggle);
 
     const rowToggle = screen.getByRole('button', { name: /render_widget/i });
