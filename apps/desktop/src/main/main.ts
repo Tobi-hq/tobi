@@ -37,7 +37,12 @@ function parseSafeExternalUrl(raw: unknown): string | null {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Preserve the original Electron userData directory (`@tobi-hq/desktop`) when
+// setting the display name so existing localStorage (onboarding, archived/deleted
+// thread lists, preferences) stays intact across upgrades.
+const preservedUserData = app.getPath('userData');
 app.setName('Tobi Desktop');
+app.setPath('userData', preservedUserData);
 const transport = new StdioRpcTransport();
 let mainWindow: BrowserWindow | null = null;
 
