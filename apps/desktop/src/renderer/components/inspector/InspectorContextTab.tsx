@@ -118,7 +118,15 @@ export function InspectorContextTab({
   const kvRate = data?.telemetry?.kv_hit_rate;
 
   return (
-    <ScrollArea axis="y" variant="compact" className="h-full" viewportClassName="p-4 flex flex-col gap-4">
+    <ScrollArea
+      axis="y"
+      variant="compact"
+      noEndClearance
+      viewportRole="tabpanel"
+      viewportAriaLabel={t('workbench.context')}
+      className="flex min-h-0 flex-1 flex-col"
+      viewportClassName="p-4 flex flex-col gap-4"
+    >
       <div className="rounded-xl border border-hairline bg-surface-container-low/60 p-3 flex flex-col gap-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-col gap-1 min-w-0">
