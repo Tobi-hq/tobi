@@ -568,3 +568,209 @@ class KernelModelToolsMixin:
             return {"ok": False, "error": f"unknown context action: {act!r}"}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "action": act, "error": str(exc)}
+
+    async def _tool_automation_manage(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        action: str,
+        automation_id: str = "",
+        run_id: str = "",
+        name: str = "",
+        prompt: str = "",
+        description: str = "",
+        cron: str = "",
+        trigger: dict[str, Any] | None = None,
+        template_id: str = "",
+        enabled: bool | None = None,
+        workspace_root: str = "",
+        source: str = "all",
+        definition: dict[str, Any] | None = None,
+        patch: dict[str, Any] | None = None,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        del turn_id
+        st = thread if thread is not None else self._require_thread(thread_id)
+        act = str(action or "").strip().lower()
+        aid = str(automation_id or "").strip()
+        rid = str(run_id or "").strip()
+        ws = str(workspace_root or st.workspace_root or self.default_workspace)
+
+        if act == "trust":
+            return {
+                "ok": False,
+                "error": (
+                    "Models cannot trust repo-shared .tobi/automations/*.toml files; "
+                    "the user must explicitly review and trust their SHA-256 hash."
+                ),
+            }
+
+        mutating_actions = {
+            "create",
+            "update",
+            "enable",
+            "disable",
+            "delete",
+            "run_now",
+            "cancel_run",
+        }
+        if act in mutating_actions:
+            if st.subagent_run_id or st.run_id:
+                return {
+                    "ok": False,
+                    "error": (
+                        f"automation(action={act!r}) is not allowed inside subagents or "
+                        "background automation runs; only read-only inspection is permitted."
+                    ),
+                }
+            if getattr(st, "plan_mode", False):
+                return {
+                    "ok": False,
+                    "error": (
+                        f"automation(action={act!r}) is blocked while read-only Plan Mode is active."
+                    ),
+                }
+
+        try:
+            if act == "list":
+                list_params: dict[str, Any] = {"workspace_root": ws, "source": source or "all"}
+                if enabled is not None:
+                    list_params["enabled"] = bool(enabled)
+                res = await self._rpc_automation_list(list_params)
+                items = []
+                for a in res.get("automations") or []:
+                    if not isinstance(a, dict):
+                        continue
+                    adef = a.get("definition") if isinstance(a.get("definition"), dict) else {}
+                    items.append(
+                        {
+                            "id": a.get("id") or a.get("automation_id"),
+                            "name": a.get("name") or adef.get("name"),
+                            "description": a.get("description") or adef.get("description"),
+                            "enabled": a.get("enabled", True),
+                            "source": a.get("source"),
+                            "trusted": a.get("trusted"),
+                            "trigger": a.get("trigger") or adef.get("trigger"),
+                            "next_run_at": a.get("next_run_at"),
+                            "last_run_status": a.get("last_run_status"),
+                        }
+                    )
+                return {"ok": True, "action": "list", "count": len(items), "automations": items}
+
+            if act == "get":
+                if not aid:
+                    return {"ok": False, "error": "automation_id is required for get"}
+                res = await self._rpc_automation_get({"automation_id": aid, "workspace_root": ws})
+                return {"ok": True, "action": "get", **res}
+
+            if act == "templates":
+                res = await self._rpc_automation_template_list({})
+                return {"ok": True, "action": "templates", **res}
+
+            if act == "runs":
+                run_params: dict[str, Any] = {"limit": max(1, min(100, int(limit or 20)))}
+                if aid:
+                    run_params["automation_id"] = aid
+                res = await self._rpc_automation_run_list(run_params)
+                return {"ok": True, "action": "runs", **res}
+
+            if act == "run_get":
+                if not rid:
+                    return {"ok": False, "error": "run_id is required for run_get"}
+                res = await self._rpc_automation_run_get({"run_id": rid})
+                return {"ok": True, "action": "run_get", **res}
+
+            if act == "create":
+                create_params: dict[str, Any] = {
+                    "workspace_root": ws,
+                    "enabled": True if enabled is None else bool(enabled),
+                }
+                if str(template_id or "").strip():
+                    create_params["template_id"] = str(template_id).strip()
+                merged_def: dict[str, Any] = (
+                    dict(definition) if isinstance(definition, dict) else {}
+                )
+                if str(name or "").strip():
+                    merged_def["name"] = str(name).strip()
+                if str(prompt or "").strip():
+                    merged_def["prompt"] = str(prompt).strip()
+                if str(description or "").strip():
+                    merged_def["description"] = str(description).strip()
+                if isinstance(trigger, dict) and trigger:
+                    merged_def["trigger"] = dict(trigger)
+                elif str(cron or "").strip():
+                    merged_def["trigger"] = {"type": "cron", "cron": str(cron).strip()}
+                elif "trigger" not in merged_def and not create_params.get("template_id"):
+                    merged_def["trigger"] = {"type": "manual"}
+                if merged_def:
+                    create_params["definition"] = merged_def
+                res = await self._rpc_automation_create(create_params)
+                return {"ok": True, "action": "create", **res}
+
+            if act == "update":
+                if not aid:
+                    return {"ok": False, "error": "automation_id is required for update"}
+                merged_patch: dict[str, Any] = dict(patch) if isinstance(patch, dict) else {}
+                if str(name or "").strip():
+                    merged_patch["name"] = str(name).strip()
+                if str(prompt or "").strip():
+                    merged_patch["prompt"] = str(prompt).strip()
+                if str(description or "").strip():
+                    merged_patch["description"] = str(description).strip()
+                if enabled is not None:
+                    merged_patch["enabled"] = bool(enabled)
+                if isinstance(trigger, dict) and trigger:
+                    merged_patch["trigger"] = dict(trigger)
+                elif str(cron or "").strip():
+                    merged_patch["trigger"] = {"type": "cron", "cron": str(cron).strip()}
+                if not merged_patch:
+                    return {
+                        "ok": False,
+                        "error": "update requires patch or at least one field (name, prompt, cron, trigger, enabled, description)",
+                    }
+                res = await self._rpc_automation_update(
+                    {"automation_id": aid, "patch": merged_patch}
+                )
+                return {"ok": True, "action": "update", **res}
+
+            if act == "enable":
+                if not aid:
+                    return {"ok": False, "error": "automation_id is required for enable"}
+                res = await self._rpc_automation_enable(
+                    {"automation_id": aid, "workspace_root": ws}
+                )
+                return {"ok": True, "action": "enable", **res}
+
+            if act == "disable":
+                if not aid:
+                    return {"ok": False, "error": "automation_id is required for disable"}
+                res = await self._rpc_automation_disable(
+                    {"automation_id": aid, "workspace_root": ws}
+                )
+                return {"ok": True, "action": "disable", **res}
+
+            if act == "delete":
+                if not aid:
+                    return {"ok": False, "error": "automation_id is required for delete"}
+                res = await self._rpc_automation_delete({"automation_id": aid})
+                return {"ok": True, "action": "delete", **res}
+
+            if act == "run_now":
+                if not aid:
+                    return {"ok": False, "error": "automation_id is required for run_now"}
+                res = await self._rpc_automation_run_trigger(
+                    {"automation_id": aid, "workspace_root": ws}
+                )
+                return {"ok": True, "action": "run_now", **res}
+
+            if act == "cancel_run":
+                if not rid:
+                    return {"ok": False, "error": "run_id is required for cancel_run"}
+                res = await self._rpc_automation_run_cancel({"run_id": rid})
+                return {"ok": True, "action": "cancel_run", **res}
+
+            return {"ok": False, "error": f"unknown automation action: {act!r}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "action": act, "error": str(exc)}

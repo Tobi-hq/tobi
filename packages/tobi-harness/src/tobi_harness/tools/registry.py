@@ -627,6 +627,65 @@ class ToolRegistry(ToolRegistryProto):
                     concurrency_safe=False,
                 )
             )
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_automation_manage"):
+            self.register(
+                ToolSpec(
+                    name="automation",
+                    description=(
+                        "Inspect and manage Tobi background automations and scheduled tasks. "
+                        "Read-only actions: 'list', 'get', 'runs', 'run_get', 'templates'. "
+                        "Mutating actions (follow security tier & approval; blocked in subagents "
+                        "and automation runs): 'create' (pass name, prompt, and optional cron e.g. "
+                        "'0 9 * * *' or trigger object / template_id), 'update', 'enable', "
+                        "'disable', 'delete', 'run_now', 'cancel_run'. Repo-shared "
+                        ".tobi/automations/*.toml trust must always be approved by the user."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "action": {
+                                "type": "string",
+                                "enum": [
+                                    "list",
+                                    "get",
+                                    "runs",
+                                    "run_get",
+                                    "templates",
+                                    "create",
+                                    "update",
+                                    "enable",
+                                    "disable",
+                                    "delete",
+                                    "run_now",
+                                    "cancel_run",
+                                ],
+                            },
+                            "automation_id": {"type": "string"},
+                            "run_id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "prompt": {"type": "string"},
+                            "description": {"type": "string"},
+                            "cron": {
+                                "type": "string",
+                                "description": "Standard 5-field cron expression (e.g. '0 9 * * 1-5').",
+                            },
+                            "trigger": {"type": "object"},
+                            "template_id": {"type": "string"},
+                            "enabled": {"type": "boolean"},
+                            "workspace_root": {"type": "string"},
+                            "source": {"type": "string", "enum": ["all", "user", "repo"]},
+                            "definition": {"type": "object"},
+                            "patch": {"type": "object"},
+                            "limit": {"type": "integer"},
+                        },
+                        ["action"],
+                    ),
+                    handler=self._h_automation,
+                    concurrency_check=lambda args: (
+                        str((args or {}).get("action") or "").strip().lower()
+                        in {"list", "get", "runs", "run_get", "templates"}
+                    ),
+                )
+            )
         self.register(
             ToolSpec(
                 name="enter_plan_mode",
@@ -2016,6 +2075,61 @@ class ToolRegistry(ToolRegistryProto):
             error="context management is unavailable in this runtime",
             exit_code=1,
             tool_name="context",
+        )
+
+    async def _h_automation(
+        self,
+        action: str,
+        automation_id: str = "",
+        run_id: str = "",
+        name: str = "",
+        prompt: str = "",
+        description: str = "",
+        cron: str = "",
+        trigger: dict[str, Any] | None = None,
+        template_id: str = "",
+        enabled: bool | None = None,
+        workspace_root: str = "",
+        source: str = "all",
+        definition: dict[str, Any] | None = None,
+        patch: dict[str, Any] | None = None,
+        limit: int = 20,
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_automation_manage"):
+            out = await self.plan_handler._tool_automation_manage(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                action=str(action or ""),
+                automation_id=str(automation_id or ""),
+                run_id=str(run_id or ""),
+                name=str(name or ""),
+                prompt=str(prompt or ""),
+                description=str(description or ""),
+                cron=str(cron or ""),
+                trigger=trigger if isinstance(trigger, dict) else None,
+                template_id=str(template_id or ""),
+                enabled=enabled,
+                workspace_root=str(workspace_root or ""),
+                source=str(source or "all"),
+                definition=definition if isinstance(definition, dict) else None,
+                patch=patch if isinstance(patch, dict) else None,
+                limit=int(limit or 20),
+            )
+            ok = bool(out.get("ok", False))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                error=out.get("error"),
+                exit_code=0 if ok else 1,
+                tool_name="automation",
+            )
+        return core.ToolResult(
+            ok=False,
+            error="automation management is unavailable in this runtime",
+            exit_code=1,
+            tool_name="automation",
         )
 
 

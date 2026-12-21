@@ -1,6 +1,6 @@
 # ---- plugins (181) ----
 plugins.title: 插件
-plugins.subtitleMarketplace: 从联邦 Git 插件市场发现并安装 Python 插件、沙箱后端、UI 扩展与技能。
+plugins.subtitleMarketplace: 从 Git 插件市场发现并安装 Python 插件、沙箱后端、UI 扩展与技能。
 plugins.subtitleInstalled: 管理已安装的 Stable 与 Kernel 插件、密钥、设置、MCP 服务连接与 SKILL.md 技能。
 plugins.tabMarketplace: 插件市场
 plugins.tabInstalled: 已安装
@@ -208,7 +208,7 @@ plugins.installedModal.configureBtn: 配置设置与密钥
 plugins.installedModal.configureProviderBtn: 立即前往登录配置 →
 plugins.installedModal.done: 完成
 plugins.sourcesModal.title: 插件市场源
-plugins.sourcesModal.subtitle: 浅克隆至 ~/.tobi/marketplaces/ 的联邦 Git 索引仓库
+plugins.sourcesModal.subtitle: 浅克隆至 ~/.tobi/marketplaces/ 的多源 Git 索引仓库
 plugins.sourcesModal.empty: 尚未注册任何插件市场源。
 plugins.sourcesModal.pluginCount: "{count} 个插件"
 plugins.sourcesModal.addTitle: 添加 Git 插件市场源

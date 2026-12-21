@@ -221,6 +221,23 @@ class KernelApprovalsMixin:
                 "reload_thread",
             ):
                 return True, f"plugin(action={act!r}) modifies plugins or reloads the thread"
+        if name == "automation":
+            act = str((args or {}).get("action") or "").strip().lower()
+            if act in (
+                "create",
+                "update",
+                "enable",
+                "disable",
+                "delete",
+                "run_now",
+                "cancel_run",
+            ):
+                if st.sandbox_policy == "read-only":
+                    return True, f"read-only sandbox blocks automation(action={act!r})"
+                return (
+                    True,
+                    f"automation(action={act!r}) modifies or triggers background automations",
+                )
         return False, ""
 
     @staticmethod
