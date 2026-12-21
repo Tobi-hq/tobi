@@ -15,6 +15,275 @@ from ...errors import (
 )
 
 
+def _est_tokens(text: str) -> int:
+    if not text:
+        return 0
+    # Match CompactContextEngine's heuristic (~4 chars/token for ASCII, ~1.5 chars for CJK).
+    cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    other = len(text) - cjk
+    return max(1, (other + 3) // 4 + (cjk * 2 + 2) // 3)
+
+
+def _split_static_prefix_sections(prefix: str) -> tuple[str, str, str]:
+    """Partition ``static_prefix`` into ``(system_text, skills_text, deferred_tools_text)``."""
+    if not prefix:
+        return "", "", ""
+    sys_parts: list[str] = []
+    skill_parts: list[str] = []
+    deferred_parts: list[str] = []
+    current_bucket = "system"
+    for line in prefix.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if stripped.startswith("# "):
+            low = stripped.lower()
+            if "available skills" in low or "skills" in low and "index" in low:
+                current_bucket = "skills"
+            elif "deferred external tools" in low or "deferred tools" in low:
+                current_bucket = "deferred"
+            else:
+                current_bucket = "system"
+        if current_bucket == "skills":
+            skill_parts.append(line)
+        elif current_bucket == "deferred":
+            deferred_parts.append(line)
+        else:
+            sys_parts.append(line)
+    return "".join(sys_parts), "".join(skill_parts), "".join(deferred_parts)
+
+
+def _compute_context_breakdown(st: Any, telemetry: dict[str, Any]) -> dict[str, Any]:
+    """Compute fine-grained token attribution across prefix, tools, skills, and dialogue."""
+    budget = int(st.engine.config.context_budget or 0)
+    prefix = str(getattr(st, "static_prefix", "") or "")
+    sys_text, skills_text, deferred_text = _split_static_prefix_sections(prefix)
+
+    buckets: dict[str, dict[str, int]] = {
+        k: {"tokens": 0, "chars": 0, "items": 0}
+        for k in (
+            "system_prompt",
+            "skills",
+            "tools",
+            "user_messages",
+            "tool_calls",
+            "tool_results",
+            "reasoning",
+            "assistant",
+            "folded",
+        )
+    }
+
+    def _add(cat: str, text: str, *, tokens: int | None = None, items: int = 1) -> None:
+        if not text and not tokens:
+            return
+        b = buckets[cat]
+        b["chars"] += len(text)
+        b["tokens"] += tokens if tokens is not None else _est_tokens(text)
+        b["items"] += items
+
+    if sys_text.strip():
+        _add("system_prompt", sys_text)
+    if skills_text.strip():
+        _add("skills", skills_text)
+    if deferred_text.strip():
+        _add("tools", deferred_text)
+
+    # Tool schemas (frozen toolset)
+    tool_stats: dict[str, dict[str, int]] = {}
+
+    def _tstat(name: str) -> dict[str, int]:
+        key = name or "unknown"
+        entry = tool_stats.get(key)
+        if entry is None:
+            entry = {"schema_tokens": 0, "call_tokens": 0, "result_tokens": 0, "calls": 0}
+            tool_stats[key] = entry
+        return entry
+
+    schemas: list[dict[str, Any]] = []
+    reg = getattr(st, "registry", None)
+    if reg is not None and callable(getattr(reg, "schema", None)):
+        try:
+            schemas = list(reg.schema() or [])
+        except Exception:  # noqa: BLE001
+            schemas = []
+    for sch in schemas:
+        if not isinstance(sch, dict):
+            continue
+        raw = json.dumps(sch, ensure_ascii=False, separators=(",", ":"))
+        toks = _est_tokens(raw)
+        _add("tools", raw, tokens=toks)
+        _tstat(str(sch.get("name") or ""))["schema_tokens"] += toks
+
+    # Rendered active messages from ContextEngine
+    rendered = st.engine.render()
+    skill_call_ids: set[str] = set()
+    call_id_to_name: dict[str, str] = {}
+
+    for msg in rendered:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "")
+        content = msg.get("content")
+
+        if role == "system":
+            text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+            if text.lstrip().startswith(("[Folded", "[Context Summary", "## Folded")):
+                _add("folded", text)
+            else:
+                _add("system_prompt", text)
+            continue
+
+        if role == "user":
+            if isinstance(content, str):
+                _add("user_messages", content)
+            elif isinstance(content, list):
+                text_acc = ""
+                img_tokens = 0
+                for blk in content:
+                    if not isinstance(blk, dict):
+                        text_acc += str(blk)
+                    elif blk.get("type") == "image":
+                        img_tokens += 1000
+                    else:
+                        text_acc += str(blk.get("text") or "")
+                _add(
+                    "user_messages",
+                    text_acc,
+                    tokens=_est_tokens(text_acc) + img_tokens,
+                )
+            continue
+
+        if role == "assistant":
+            # Text answer
+            if isinstance(content, str) and content:
+                _add("assistant", content)
+            elif isinstance(content, list):
+                for blk in content:
+                    if isinstance(blk, dict) and blk.get("type") == "text":
+                        _add("assistant", str(blk.get("text") or ""))
+            # Reasoning content (OpenAI / DeepSeek)
+            rc = msg.get("reasoning_content")
+            if isinstance(rc, str) and rc:
+                _add("reasoning", rc)
+            # Native content_blocks (Anthropic thinking / OpenAI Responses reasoning / tool_use)
+            cblocks = msg.get("content_blocks")
+            if isinstance(cblocks, list):
+                for blk in cblocks:
+                    if not isinstance(blk, dict):
+                        continue
+                    btype = blk.get("type")
+                    if btype in ("thinking", "reasoning"):
+                        t_txt = str(blk.get("thinking") or blk.get("text") or "")
+                        if not t_txt and isinstance(blk.get("summary"), list):
+                            t_txt = " ".join(
+                                str(s.get("text") or "")
+                                for s in blk["summary"]
+                                if isinstance(s, dict)
+                            )
+                        _add("reasoning", t_txt)
+                    elif btype == "redacted_thinking":
+                        data = str(blk.get("data") or "")
+                        _add("reasoning", data)
+            # Tool calls
+            tcs = msg.get("tool_calls")
+            if isinstance(tcs, list):
+                for tc in tcs:
+                    if not isinstance(tc, dict):
+                        continue
+                    tc_id = str(tc.get("id") or "")
+                    fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                    tname = str(fn.get("name") or tc.get("name") or "")
+                    raw_args = fn.get("arguments")
+                    args_str = (
+                        raw_args
+                        if isinstance(raw_args, str)
+                        else json.dumps(raw_args or {}, ensure_ascii=False)
+                    )
+                    call_blob = f"{tname}({args_str})"
+                    toks = _est_tokens(call_blob)
+                    _add("tool_calls", call_blob, tokens=toks)
+                    st_entry = _tstat(tname)
+                    st_entry["call_tokens"] += toks
+                    st_entry["calls"] += 1
+                    if tc_id:
+                        call_id_to_name[tc_id] = tname
+                        if tname == "read_file" and "skill.md" in args_str.lower():
+                            skill_call_ids.add(tc_id)
+            continue
+
+        if role == "tool":
+            tc_id = str(msg.get("tool_call_id") or "")
+            tname = str(msg.get("name") or call_id_to_name.get(tc_id) or "")
+            is_skill_read = tc_id in skill_call_ids
+            target_cat = "skills" if is_skill_read else "tool_results"
+            if isinstance(content, str):
+                toks = _est_tokens(content)
+                _add(target_cat, content, tokens=toks)
+            elif isinstance(content, list):
+                text_acc = ""
+                img_tokens = 0
+                for blk in content:
+                    if not isinstance(blk, dict):
+                        text_acc += str(blk)
+                    elif blk.get("type") == "image":
+                        img_tokens += 1000
+                    else:
+                        text_acc += str(blk.get("text") or "")
+                toks = _est_tokens(text_acc) + img_tokens
+                _add(target_cat, text_acc, tokens=toks)
+            else:
+                toks = 0
+            if tname and not is_skill_read:
+                _tstat(tname)["result_tokens"] += toks
+
+    est_total = sum(v["tokens"] for v in buckets.values())
+    reported_prompt = int(telemetry.get("prompt_tokens") or telemetry.get("est_active_tokens") or 0)
+    effective_used = max(reported_prompt, est_total) if reported_prompt > 0 else est_total
+    free_tokens = max(0, budget - effective_used) if budget > 0 else 0
+
+    categories = [
+        {
+            "id": cid,
+            "tokens": buckets[cid]["tokens"],
+            "chars": buckets[cid]["chars"],
+            "items": buckets[cid]["items"],
+        }
+        for cid in (
+            "system_prompt",
+            "skills",
+            "tools",
+            "user_messages",
+            "tool_calls",
+            "tool_results",
+            "reasoning",
+            "assistant",
+            "folded",
+        )
+    ]
+
+    top_tools = sorted(
+        (
+            {
+                "name": name,
+                **vals,
+                "total_tokens": vals["schema_tokens"] + vals["call_tokens"] + vals["result_tokens"],
+            }
+            for name, vals in tool_stats.items()
+            if vals["schema_tokens"] + vals["call_tokens"] + vals["result_tokens"] > 0
+        ),
+        key=lambda x: x["total_tokens"],
+        reverse=True,
+    )[:12]
+
+    return {
+        "context_budget": budget,
+        "estimated_total_tokens": est_total,
+        "reported_prompt_tokens": reported_prompt,
+        "free_tokens": free_tokens,
+        "categories": categories,
+        "top_tools": top_tools,
+    }
+
+
 class ContextMethodsMixin:
     """RPC handlers for ``context.*`` inspection, pinning, folding, ``/btw``, and ``trace.export``."""
 
@@ -27,6 +296,7 @@ class ContextMethodsMixin:
         from tobi_core.types import TokenUsage
 
         tel = self._build_telemetry(st, TokenUsage())
+        breakdown = _compute_context_breakdown(st, tel)
         return {
             "thread_id": st.thread_id,
             "context_budget": st.engine.config.context_budget,
@@ -35,6 +305,7 @@ class ContextMethodsMixin:
             "archived_step_ids": self.archive.list_steps(st.thread_id),
             "telemetry": tel,
             "pinned_segment_ids": [s.id for s in st.engine.segments() if s.pinned],
+            "breakdown": breakdown,
         }
 
     async def _rpc_context_btw(self, params: dict[str, Any]) -> dict[str, Any]:

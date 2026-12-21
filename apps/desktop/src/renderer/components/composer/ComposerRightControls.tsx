@@ -56,6 +56,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   tpsInfo,
   streamStore,
   onCloseTelemetry,
+  onOpenContextDetails,
   client,
   threadId,
   provider,
@@ -99,6 +100,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
   tpsInfo?: LiveTpsInfo | null;
   streamStore?: LiveTpsStreamSource | null;
   onCloseTelemetry?: () => void;
+  onOpenContextDetails?: () => void;
   client?: TobiRpcClient;
   threadId?: string | null;
   provider?: string;
@@ -387,6 +389,7 @@ export const ComposerRightControls = memo(function ComposerRightControls({
               telemetry={telemetry ?? null}
               open={telemetryOpen}
               onClose={onCloseTelemetry}
+              onOpenContextDetails={onOpenContextDetails}
               client={client}
               threadId={threadId}
               provider={provider}

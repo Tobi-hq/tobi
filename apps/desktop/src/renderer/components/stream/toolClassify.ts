@@ -11,7 +11,16 @@ import { isUnifiedDiff } from './InlineDiff';
 // Constants & Types
 // ---------------------------------------------------------------------------
 
-const READ_TOOLS = new Set(['read_file', 'read', 'grep', 'glob', 'search', 'ls', 'list']);
+const READ_TOOLS = new Set([
+  'read_file',
+  'view_image',
+  'read',
+  'grep',
+  'glob',
+  'search',
+  'ls',
+  'list',
+]);
 const EDIT_TOOLS = new Set(['apply_patch', 'edit', 'write_file', 'write', 'create_file']);
 const RUN_TOOLS = new Set(['bash', 'shell', 'run', 'terminal', 'execute']);
 const PLAN_TOOLS = new Set(['enter_plan_mode', 'update_plan', 'exit_plan_mode']);
@@ -129,12 +138,29 @@ export function formatJsonIfValid(text: string): string {
 // Tool Metadata & Group Summaries
 // ---------------------------------------------------------------------------
 
-/** Counts commands, unique edited/read files, searches, and active/cancelled/failed calls. */
+export function isWebSearchTool(name: string): boolean {
+  const n = (name || '').toLowerCase();
+  return n.includes('web_search') || n.includes('search_web');
+}
+
+export function isImageTool(call: ToolCallItem): boolean {
+  if ((call.tool_name || '').toLowerCase() === 'view_image') return true;
+  const res =
+    typeof call.result === 'object' && call.result !== null
+      ? (call.result as Record<string, unknown>)
+      : null;
+  return Array.isArray(res?.images_meta) && res.images_meta.length > 0;
+}
+
+/** Counts commands, unique edited/read files, lists, web searches, images, and active/cancelled/failed calls. */
 export function countToolCalls(calls: ToolCallItem[]): {
   commands: number;
   edits: number;
   reads: number;
+  lists: number;
+  webSearches: number;
   searches: number;
+  images: number;
   others: number;
   running: number;
   cancelled: number;
@@ -145,7 +171,10 @@ export function countToolCalls(calls: ToolCallItem[]): {
   let anonEdits = 0;
   const readFiles = new Set<string>();
   let anonReads = 0;
+  let lists = 0;
+  let webSearches = 0;
   let searches = 0;
+  let images = 0;
   let others = 0;
   let running = 0;
   let cancelled = 0;
@@ -158,13 +187,19 @@ export function countToolCalls(calls: ToolCallItem[]): {
 
     const name = c.tool_name || '';
     const kind = classifyTool(name);
-    if (kind === 'run') {
+    if (isImageTool(c)) {
+      images++;
+    } else if (kind === 'run') {
       commands++;
     } else if (kind === 'edit') {
       const p = extractToolPath(c.arguments);
       if (p) editedFiles.add(p);
       else anonEdits++;
-    } else if (isSearchTool(name) || isListTool(name)) {
+    } else if (isWebSearchTool(name)) {
+      webSearches++;
+    } else if (isListTool(name)) {
+      lists++;
+    } else if (isSearchTool(name)) {
       searches++;
     } else if (kind === 'read') {
       const p = extractToolPath(c.arguments);
@@ -179,12 +214,72 @@ export function countToolCalls(calls: ToolCallItem[]): {
     commands,
     edits: editedFiles.size + anonEdits,
     reads: readFiles.size + anonReads,
+    lists,
+    webSearches,
     searches,
+    images,
     others,
     running,
     cancelled,
     failed,
   };
+}
+
+/** Builds a localized natural-language summary for a group of tool calls (Codex-style). */
+export function formatLocalizedToolSummary(
+  calls: ToolCallItem[],
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  const counts = countToolCalls(calls);
+  const clauses: string[] = [];
+  if (counts.reads) clauses.push(t('stream.summaryReadFiles', { count: counts.reads }));
+  if (counts.lists) clauses.push(t('stream.summaryListedFiles'));
+  if (counts.edits) clauses.push(t('stream.summaryEditedFiles', { count: counts.edits }));
+  if (counts.commands) clauses.push(t('stream.summaryRanCommands', { count: counts.commands }));
+  if (counts.webSearches) clauses.push(t('stream.summarySearchedWeb', { count: counts.webSearches }));
+  if (counts.searches) clauses.push(t('stream.summarySearched', { count: counts.searches }));
+  if (counts.images) clauses.push(t('stream.summaryViewedImages', { count: counts.images }));
+  if (counts.others) clauses.push(t('stream.summaryCalledTools', { count: counts.others }));
+
+  if (clauses.length === 0) {
+    return counts.running > 0 ? t('stream.workLogRunning') : t('stream.workLogTitle');
+  }
+  const sep = t('stream.summarySeparator');
+  const joined = clauses.join(sep);
+  return joined[0] ? joined[0].toUpperCase() + joined.slice(1) : joined;
+}
+
+/** Format turn elapsed time in a compact human-readable form (e.g. `12s`, `18.4s`, `1m 12s`). */
+export function formatTurnDuration(ms: number, live = false): string {
+  const safe = Math.max(0, Math.round(ms));
+  if (safe < 1000) {
+    return live ? '0s' : `${Math.max(0.1, Math.round(safe / 100) / 10).toFixed(1)}s`;
+  }
+  const totalSec = safe / 1000;
+  if (totalSec < 60) {
+    return live ? `${Math.floor(totalSec)}s` : `${totalSec.toFixed(1)}s`;
+  }
+  const wholeSec = Math.floor(totalSec);
+  const hours = Math.floor(wholeSec / 3600);
+  const mins = Math.floor((wholeSec % 3600) / 60);
+  const secs = wholeSec % 60;
+  if (hours > 0) {
+    return `${hours}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+  }
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+/** Pick the primary leading icon for a work-log / tool group header. */
+export function groupHeaderIcon(calls: ToolCallItem[]): string {
+  const c = countToolCalls(calls);
+  if (c.images > 0 && c.reads === 0 && c.commands === 0 && c.edits === 0 && c.lists === 0) {
+    return 'photo_library';
+  }
+  if (c.reads > 0 || c.lists > 0) return 'menu_book';
+  if (c.edits > 0) return 'edit';
+  if (c.commands > 0) return 'terminal';
+  if (c.webSearches > 0 || c.searches > 0) return 'search';
+  return 'extension';
 }
 
 /** Builds a concise human-readable summary string for a group of tool calls. */

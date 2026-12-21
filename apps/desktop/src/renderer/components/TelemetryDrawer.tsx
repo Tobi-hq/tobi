@@ -38,6 +38,7 @@ interface Props {
   telemetry: Telemetry | null;
   open: boolean;
   onClose?: () => void;
+  onOpenContextDetails?: () => void;
   client?: TobiRpcClient;
   threadId?: string | null;
   provider?: string;
@@ -48,6 +49,8 @@ interface Props {
 export const TelemetryDrawer = memo(function TelemetryDrawer({
   telemetry,
   open,
+  onClose,
+  onOpenContextDetails,
   client,
   threadId,
   provider,
@@ -194,6 +197,20 @@ export const TelemetryDrawer = memo(function TelemetryDrawer({
                 value={formatCompactTokens(freeTokens)}
               />
             </div>
+
+            {onOpenContextDetails && threadId && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose?.();
+                  onOpenContextDetails();
+                }}
+                className="mt-1 inline-flex w-full items-center justify-between rounded-lg border border-hairline/80 bg-surface-container-low/70 px-3 py-1 font-label text-label-sm text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+              >
+                <span>{t('workbench.contextViewDetails')}</span>
+                <Icon name="arrow_forward" size={14} />
+              </button>
+            )}
           </>
         )}
       </section>

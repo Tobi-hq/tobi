@@ -27,6 +27,7 @@ export type SettingsCategory =
   | 'automations'
   | 'extensions'
   | 'archived'
+  | 'storage'
   | 'advanced'
   | 'credits';
 
@@ -42,6 +43,7 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
   'automations',
   'extensions',
   'archived',
+  'storage',
   'advanced',
   'credits',
 ];
@@ -125,6 +127,11 @@ export const CATEGORY_META: Record<
     label: 'Archived Sessions',
     icon: 'archive',
     description: 'View, restore, or permanently delete archived conversations',
+  },
+  storage: {
+    label: 'Storage',
+    icon: 'hard_drive',
+    description: 'Inspect Tobi disk usage and safely reclaim cache & archive space',
   },
   advanced: {
     label: 'Advanced',

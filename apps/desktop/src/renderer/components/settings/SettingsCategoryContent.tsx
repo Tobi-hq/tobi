@@ -28,6 +28,7 @@ import {
   ExtensionsSettingsSection,
   ServerRuntimeSection,
 } from './SettingsSections';
+import { StorageSettingsSection } from './StorageSettingsSection';
 import { ToolsShellCard } from './ToolsShellCard';
 import { TypographySection } from './TypographySection';
 import { AppearanceGalleryView } from './appearance/AppearanceGalleryView';
@@ -295,6 +296,10 @@ export function SettingsCategoryContent({
           onRestoreAll={() => onRestoreAllArchived?.()}
           onDeleteAll={(ids) => onDeleteAllArchived?.(ids)}
         />
+      )}
+
+      {category === 'storage' && (
+        <StorageSettingsSection client={client} onNotice={onNotice} />
       )}
 
       {category === 'advanced' && (

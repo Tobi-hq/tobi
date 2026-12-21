@@ -31,6 +31,39 @@ settings.cat.extensions: 插件与扩展
 settings.cat.extensionsDesc: 已安装插件的配置项、密钥与自定义设置面板
 settings.cat.archived: 已归档会话
 settings.cat.archivedDesc: 查看、恢复或永久删除已归档的会话
+settings.cat.storage: 存储空间
+settings.cat.storageDesc: 查看 Tobi 在 ~/.tobi 下占据的磁盘空间，并安全清理缓存与历史归档
+settings.storage.totalUsed: Tobi 总占用空间
+settings.storage.fileCount: "{count} 个文件"
+settings.storage.refresh: 刷新
+settings.storage.cleanSafe: 一键清理安全缓存
+settings.storage.cleanSafeWithSize: "一键清理安全缓存（{size}）"
+settings.storage.breakdownTitle: 空间占用明细
+settings.storage.safetyHint: 配置文件、密钥、主题壁纸、插件及运行中的会话均受保护，不会被误删。
+settings.storage.protectedBadge: 受保护
+settings.storage.cleanAction: 清理
+settings.storage.compactDb: 压缩回收
+settings.storage.confirmClean: 确认清理
+settings.storage.cleanSuccess: "已释放 {freed}（清理 {files} 个文件）。"
+settings.storage.cleanPartial: "已释放 {freed}，但有 {count} 项未能清理。"
+settings.storage.cat.orphan_sessions.title: 已删除会话残留
+settings.storage.cat.orphan_sessions.desc: 会话已从数据库删除但磁盘上仍残留的目录，可 100% 安全清理。
+settings.storage.cat.caches_logs.title: 缓存与运行日志
+settings.storage.cat.caches_logs.desc: 价格表缓存、插件市场缓存、临时文件与守护进程日志（需要时会自动重建）。
+settings.storage.cat.archived_sessions.title: 已归档会话磁盘文件
+settings.storage.cat.archived_sessions.desc: 已归档会话的步骤归档与上传附件（清理后 SQLite 对话历史仍完整保留）。
+settings.storage.cat.active_step_archives.title: 活跃会话步骤与溢出归档
+settings.storage.cat.active_step_archives.desc: 活跃会话的历史工具输出归档；清理可释放空间，但会失去旧步骤的 /archive 回溯。
+settings.storage.cat.active_attachments.title: 活跃会话附件
+settings.storage.cat.active_attachments.desc: 活跃会话中上传的图片与文件附件。
+settings.storage.cat.state_db.title: 会话数据库（SQLite）
+settings.storage.cat.state_db.desc: 全部会话记录与元数据；「压缩回收」会无损执行 VACUUM 回收数据库空闲页。
+settings.storage.cat.themes_assets.title: 主题与壁纸资产
+settings.storage.cat.themes_assets.desc: 自定义主题配置与本地壁纸文件，请前往「外观」分页管理。
+settings.storage.cat.plugins.title: 插件与共享运行环境
+settings.storage.cat.plugins.desc: 已安装的插件包与共享 Python 插件环境，请前往「插件」页面管理。
+settings.storage.cat.other.title: 配置文件与其他
+settings.storage.cat.other.desc: config.toml、凭证清单、审批规则与服务端运行描述文件。
 settings.cat.advanced: 高级
 settings.cat.advancedDesc: 实验特性、体检与维护工具
 settings.cat.credits: 致谢

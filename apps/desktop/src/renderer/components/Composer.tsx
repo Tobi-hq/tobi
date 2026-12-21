@@ -96,6 +96,7 @@ export const Composer = memo(function Composer({
   threadId,
   workspaceRoot,
   onOpenBrowser,
+  onOpenContextDetails,
   onOpenPlugins,
   onOpenFile,
   statusHudViews,
@@ -548,6 +549,7 @@ export const Composer = memo(function Composer({
             tpsInfo={tpsInfo}
             streamStore={streamStore}
             onCloseTelemetry={onCloseTelemetry}
+            onOpenContextDetails={onOpenContextDetails}
             client={client}
             threadId={threadId}
             provider={models.activeProviderName || provider || undefined}

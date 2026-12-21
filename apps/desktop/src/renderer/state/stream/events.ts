@@ -214,6 +214,8 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
         : undefined;
       const attachments = rawAtts && rawAtts.length > 0 ? rawAtts : undefined;
       const timestamp = typeof evt.timestamp === 'string' && evt.timestamp ? evt.timestamp : undefined;
+      const parsedStart = timestamp ? Date.parse(timestamp) : NaN;
+      const startedAtMs = Number.isFinite(parsedStart) ? parsedStart : Date.now();
       const step = typeof p.step === 'number' && Number.isFinite(p.step) ? p.step : undefined;
       const explicitSource = typeof p.source === 'string' && p.source ? p.source : undefined;
       const source =
@@ -238,6 +240,10 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
             flightId: existing.type === 'prompt' ? existing.flightId : undefined,
             attachments: attachments ?? (existing.type === 'prompt' ? existing.attachments : undefined),
             timestamp,
+            startedAtMs:
+              existing.type === 'prompt' && typeof existing.startedAtMs === 'number'
+                ? existing.startedAtMs
+                : startedAtMs,
             step,
             source,
           };
@@ -248,6 +254,7 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
             turnId,
             attachments,
             timestamp,
+            startedAtMs,
             step,
             source,
           });
@@ -266,6 +273,32 @@ export function applyNonDeltaEvent(ctx: MutableContext, evt: ThreadEventParams):
             : 'failed';
       const turnId = String(p.turn_id ?? '');
       const reason = typeof p.reason === 'string' ? p.reason : '';
+      const rawDur =
+        typeof p.duration_ms === 'number' && Number.isFinite(p.duration_ms) && p.duration_ms > 0
+          ? Math.round(p.duration_ms)
+          : undefined;
+      const endTsMs =
+        typeof evt.timestamp === 'string' && evt.timestamp ? Date.parse(evt.timestamp) : NaN;
+      if (turnId) {
+        for (let i = state.rows.length - 1; i >= 0; i -= 1) {
+          const r = state.rows[i];
+          if (r.type === 'prompt' && r.turnId === turnId) {
+            const fallbackDur =
+              rawDur === undefined &&
+              typeof r.startedAtMs === 'number' &&
+              Number.isFinite(endTsMs) &&
+              endTsMs > r.startedAtMs
+                ? Math.round(endTsMs - r.startedAtMs)
+                : undefined;
+            const resolvedDur = rawDur ?? fallbackDur;
+            if (resolvedDur !== undefined && resolvedDur > 0) {
+              ensureRows(ctx);
+              state.rows[i] = { ...r, durationMs: resolvedDur };
+            }
+            break;
+          }
+        }
+      }
       state.activeTurn = { turn_id: turnId, status: outcome };
       state.turns = upsertTurn(state.turns, {
         turn_id: turnId,

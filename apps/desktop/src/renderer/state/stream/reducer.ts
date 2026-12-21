@@ -38,6 +38,7 @@ export function appendOptimisticPrompt(
         clientKey: input.clientKey,
         flightId: input.flightId,
         attachments,
+        startedAtMs: Date.now(),
       },
     ],
     activeTurn: { turn_id: input.clientKey, status: 'running' },

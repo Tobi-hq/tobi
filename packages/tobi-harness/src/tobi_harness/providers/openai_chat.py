@@ -79,15 +79,57 @@ def build_openai_chat_payload(req: ProviderRequest) -> dict[str, Any]:
     msgs: list[dict[str, Any]] = []
     if req.system_prompt:
         msgs.append({"role": "system", "content": req.system_prompt})
+    pending_tool_images: list[dict[str, Any]] = []
+
+    def _flush_pending_tool_images() -> None:
+        if not pending_tool_images:
+            return
+        msgs.append(
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "[Image(s) returned by the preceding tool call(s)]",
+                    },
+                    *pending_tool_images,
+                ],
+            }
+        )
+        pending_tool_images.clear()
+
     for m in req.messages:
+        role = m.get("role")
+        if role != "tool":
+            _flush_pending_tool_images()
         clean: dict[str, Any] = {
             k: m[k]
             for k in ("role", "content", "tool_calls", "tool_call_id", "name", "reasoning_content")
             if k in m
         }
-        if "content" in clean:
+        if role == "tool" and isinstance(clean.get("content"), list):
+            text_chunks: list[str] = []
+            for blk in clean["content"]:
+                if not isinstance(blk, dict):
+                    text_chunks.append(str(blk))
+                    continue
+                btype = blk.get("type")
+                b64_data = blk.get("base64")
+                if btype == "image" and b64_data:
+                    mime = str(blk.get("mime_type") or "image/png")
+                    pending_tool_images.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{mime};base64,{b64_data}"},
+                        }
+                    )
+                else:
+                    text_chunks.append(str(blk.get("text") or ""))
+            clean["content"] = "\n".join(c for c in text_chunks if c)
+        elif "content" in clean:
             clean["content"] = _serialize_openai_chat_content(clean["content"])
         msgs.append(clean)
+    _flush_pending_tool_images()
     if req.prefill_text:
         msgs.append({"role": "assistant", "content": req.prefill_text})
     payload: dict[str, Any] = {

@@ -44,9 +44,30 @@ stream.finalAnswer: Final response
 stream.undoToHere: Undo to this point
 stream.toolCancelled: Cancelled
 stream.toolFailed: Failed
+stream.toolSucceeded: Succeeded
 stream.toolStreaming: Streaming
+stream.toolShowFullOutput: Show full output
+stream.toolCollapseOutput: Collapse output
 stream.verbRan: Ran
 stream.verbRunning: Running
+stream.verbRead: Read
+stream.verbEdited: Edited
+stream.verbListed: Listed
+stream.verbListedFilesIn: "Listed files in {target}"
+stream.verbSearched: Searched
+stream.verbSearchedWeb: "Searched web:"
+stream.verbViewedImage: Viewed
+stream.summaryReadFiles: "read {count} file(s)"
+stream.summaryListedFiles: "listed files"
+stream.summaryEditedFiles: "edited {count} file(s)"
+stream.summaryRanCommands: "ran {count} command(s)"
+stream.summarySearchedWeb: "searched web {count} time(s)"
+stream.summarySearched: "searched {count} time(s)"
+stream.summaryViewedImages: "viewed {count} image(s)"
+stream.summaryCalledTools: "called {count} tool(s)"
+stream.summarySeparator: ", "
+stream.viewedImagesSummary: "Viewed {count} image(s)"
+stream.turnDuration: "Took {duration}"
 stream.subagentWakeup: Subagent update
 stream.goalComplete: Goal complete
 stream.goalBlocked: Action required

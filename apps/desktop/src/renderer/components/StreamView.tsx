@@ -112,6 +112,18 @@ export const StreamView = memo(function StreamView({
 }: Props) {
   const { t } = useI18n();
   const blocks = useMemo(() => groupRows(rows), [rows]);
+  const turnTimingById = useMemo(() => {
+    const map = new Map<string, { startedAtMs?: number; durationMs?: number }>();
+    for (const r of rows) {
+      if (r.type === 'prompt' && r.turnId) {
+        map.set(r.turnId, {
+          startedAtMs: r.startedAtMs,
+          durationMs: r.durationMs,
+        });
+      }
+    }
+    return map;
+  }, [rows]);
   const displayBlocks = useMemo(
     () => groupDisplayBlocks(blocks, running),
     [blocks, running],
@@ -344,11 +356,26 @@ export const StreamView = memo(function StreamView({
           b.kind === 'assistant'
             ? isTurnFinalDisplayAssistant(displayBlocks, idx, running)
             : !(running && idx === displayBlocks.length - 1);
+        let blockTurnId = '';
+        if (b.kind === 'assistant') {
+          blockTurnId = b.turnId || '';
+        } else if (b.kind === 'work_log') {
+          for (let j = idx - 1; j >= 0; j -= 1) {
+            const prev = displayBlocks[j];
+            if (prev.kind === 'prompt') {
+              blockTurnId = prev.turnId || '';
+              break;
+            }
+          }
+        }
+        const timing = blockTurnId ? turnTimingById.get(blockTurnId) : undefined;
         return (
           <StreamBlockItem
             key={b.id}
             block={b}
             turnPrompt={turnPrompt}
+            turnStartedAtMs={timing?.startedAtMs}
+            turnDurationMs={timing?.durationMs}
             precededByWorkLog={precededByWorkLog}
             isFinal={isFinal}
             isReplayTarget={idx === lastAssistantIdx}

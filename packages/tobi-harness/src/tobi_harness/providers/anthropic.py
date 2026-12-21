@@ -141,10 +141,16 @@ def _to_anthropic_messages_with_horizon(
                 mapped_horizon = len(out) - 1
             continue
         if role == "tool":
+            raw_content = m.get("content")
+            tool_content: Any = (
+                _normalize_anthropic_blocks(raw_content)
+                if isinstance(raw_content, list)
+                else str(raw_content or "")
+            )
             block = {
                 "type": "tool_result",
                 "tool_use_id": m.get("tool_call_id") or m.get("id") or "tool_0",
-                "content": str(m.get("content") or ""),
+                "content": tool_content,
             }
             _append_anthropic_message(out, "user", [block])
             if valid_horizon and orig_idx <= horizon_idx and out:

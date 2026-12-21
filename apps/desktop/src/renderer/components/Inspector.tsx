@@ -25,6 +25,7 @@ import {
   type PlanDocument,
 } from './inspector/FilesPanes';
 import { InspectorBrowserTab } from './inspector/InspectorBrowserTab';
+import { InspectorContextTab } from './inspector/InspectorContextTab';
 import { InspectorLauncher } from './inspector/InspectorLauncher';
 import { InspectorPluginsTab } from './inspector/InspectorPluginsTab';
 import { InspectorTabStrip } from './inspector/InspectorTabStrip';
@@ -168,6 +169,7 @@ export const Inspector = memo(function Inspector({
 
   const canRefresh =
     activeTab?.kind === 'review' ||
+    activeTab?.kind === 'context' ||
     activeTab?.kind === 'files' ||
     activeTab?.kind === 'file' ||
     activeTab?.kind === 'plugins' ||
@@ -412,6 +414,14 @@ export const Inspector = memo(function Inspector({
 
         {activeTab?.kind === 'tasks' && (
           <TasksPane
+            client={client}
+            threadId={threadId}
+            refreshToken={(refreshToken ?? 0) + state.tasksRefreshSeq}
+          />
+        )}
+
+        {activeTab?.kind === 'context' && (
+          <InspectorContextTab
             client={client}
             threadId={threadId}
             refreshToken={(refreshToken ?? 0) + state.tasksRefreshSeq}

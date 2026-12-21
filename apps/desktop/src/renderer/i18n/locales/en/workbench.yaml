@@ -1,6 +1,24 @@
 # ---- workbench (54) ----
 workbench.review: Review
 workbench.reviewDesc: Review uncommitted Git diff
+workbench.context: Context
+workbench.contextDesc: Inspect detailed token breakdown across prompt, tools, skills, and dialogue
+workbench.contextViewDetails: Detailed breakdown
+workbench.contextNoThread: Open a conversation to inspect its context window breakdown.
+workbench.contextSummaryTitle: Context Window Breakdown
+workbench.contextBreakdownTitle: Token Attribution
+workbench.contextTopTools: Top Tool Token Usage
+workbench.contextSegments: Context Segments
+workbench.contextFoldedBadge: Folded
+workbench.contextCat.system_prompt: System prompt & rules
+workbench.contextCat.skills: Skills injection
+workbench.contextCat.tools: Tool definitions
+workbench.contextCat.user_messages: User messages
+workbench.contextCat.tool_calls: Tool calls
+workbench.contextCat.tool_results: Tool results
+workbench.contextCat.reasoning: Reasoning / thinking
+workbench.contextCat.assistant: Assistant responses
+workbench.contextCat.folded: Folded summaries
 workbench.widget: Interactive UI
 workbench.widgetDesc: Inspect interactive Intelligent UI widgets full-width
 workbench.openFile: Open File

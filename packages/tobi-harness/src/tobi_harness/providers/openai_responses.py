@@ -44,11 +44,35 @@ def _to_responses_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if role == "system":
             continue
         if role == "tool":
+            raw_content = m.get("content")
+            if isinstance(raw_content, list):
+                out_parts: list[dict[str, Any]] = []
+                for blk in raw_content:
+                    if not isinstance(blk, dict):
+                        out_parts.append({"type": "input_text", "text": str(blk)})
+                        continue
+                    btype = blk.get("type")
+                    b64_data = blk.get("base64")
+                    if btype == "image" and b64_data:
+                        mime = str(blk.get("mime_type") or "image/png")
+                        out_parts.append(
+                            {
+                                "type": "input_image",
+                                "image_url": f"data:{mime};base64,{b64_data}",
+                            }
+                        )
+                    elif btype == "text":
+                        out_parts.append({"type": "input_text", "text": str(blk.get("text") or "")})
+                    else:
+                        out_parts.append(dict(blk))
+                tool_output: Any = out_parts if out_parts else ""
+            else:
+                tool_output = str(raw_content or "")
             items.append(
                 {
                     "type": "function_call_output",
                     "call_id": m.get("tool_call_id") or "call_0",
-                    "output": str(m.get("content") or ""),
+                    "output": tool_output,
                 }
             )
             continue

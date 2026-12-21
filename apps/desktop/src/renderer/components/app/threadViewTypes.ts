@@ -95,6 +95,7 @@ export interface ThreadViewProps {
   onToggleInspector?: () => void;
   onAttach?: () => void;
   onOpenBrowser?: () => void;
+  onOpenContextDetails?: () => void;
   onOpenPlugins?: () => void;
   onQuoteText?: (quotedText: string) => void;
   onSideQuestion?: (quotedText: string) => void;

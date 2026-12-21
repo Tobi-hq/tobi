@@ -37,6 +37,7 @@ function parseSafeExternalUrl(raw: unknown): string | null {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+app.setName('Tobi Desktop');
 const transport = new StdioRpcTransport();
 let mainWindow: BrowserWindow | null = null;
 

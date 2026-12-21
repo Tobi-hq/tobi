@@ -3,8 +3,9 @@
  * streaming markdown stabilization, and O(1) settled historical fast-path.
  */
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useI18n } from '../../i18n';
+import { useI18n, type MsgKey } from '../../i18n';
 import { ExpandChevron, Expandable, Icon, Tooltip, cx, useDismiss } from '../ui';
+import { formatTurnDuration } from './toolClassify';
 import { Markdown } from './MarkdownView';
 import { AnimatedStreamText, type StreamRenderContext } from './StreamTextEffects';
 import { ThinkingRose } from './ThinkingRose';
@@ -74,6 +75,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   reasoning,
   streaming,
   showActions = false,
+  durationMs,
   subdued = false,
   precededByWorkLog = false,
   replayTarget = false,
@@ -86,6 +88,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   reasoning?: string;
   streaming: boolean;
   showActions?: boolean;
+  durationMs?: number;
   subdued?: boolean;
   precededByWorkLog?: boolean;
   replayTarget?: boolean;
@@ -454,6 +457,12 @@ export const AssistantMessage = memo(function AssistantMessage({
                 </div>
               )}
             </div>
+          )}
+
+          {typeof durationMs === 'number' && durationMs > 0 && (
+            <span className="ml-1 inline-flex items-center gap-1 font-label text-label-sm tabular-nums text-on-surface-variant/75">
+              <span>{t('stream.turnDuration' as MsgKey, { duration: formatTurnDuration(durationMs) })}</span>
+            </span>
           )}
         </div>
       )}

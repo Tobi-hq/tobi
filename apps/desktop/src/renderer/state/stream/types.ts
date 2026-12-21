@@ -35,6 +35,8 @@ export type StreamRow =
       flightId?: string;
       attachments?: TurnAttachment[];
       timestamp?: string;
+      startedAtMs?: number;
+      durationMs?: number;
       step?: number;
       source?: string;
     }

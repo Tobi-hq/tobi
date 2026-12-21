@@ -33,6 +33,7 @@ const CATEGORY_SYNONYMS: Record<SettingsCategory, string> = {
   automations: '自动化 守护进程 定时 调度 工作树 护栏 automations daemon schedule worktree guardrails',
   extensions: '插件 扩展 mcp theme extensions',
   archived: '归档 已归档 会话 恢复 删除 archived archive restore delete conversations threads',
+  storage: '存储 空间 清理 缓存 磁盘 数据库 压缩 storage disk space clean cache vacuum sqlite',
   advanced: '高级 体检 诊断 导出 重置 advanced doctor diagnostics',
   credits:
     '致谢 开源 鸣谢 许可证 第三方 声明 credits acknowledgments open source license notice cordis codex claude opencode',
@@ -124,6 +125,14 @@ export function findSectionSearchHits(query: string, t: TranslateFn): SearchSect
       title: t('settings.cat.archived' as never),
       description: t('settings.cat.archivedDesc' as never),
       keywords: '归档 已归档 会话 恢复 删除 archived archive restore delete conversations threads',
+    },
+    {
+      id: 'storage',
+      category: 'storage',
+      icon: 'hard_drive',
+      title: t('settings.cat.storage' as never),
+      description: t('settings.cat.storageDesc' as never),
+      keywords: '存储 空间 清理 缓存 磁盘 数据库 压缩 storage disk space clean cache vacuum sqlite',
     },
     {
       id: 'doctor',

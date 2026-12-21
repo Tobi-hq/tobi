@@ -294,6 +294,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
   const handleToggleInspector = useCallback(() => setInspectorOpen((v) => !v), [setInspectorOpen]);
   const handleAttach = useCallback(() => void addProjectFolder(), [addProjectFolder]);
   const handleOpenBrowser = useCallback(() => openInspectorTab('browser'), [openInspectorTab]);
+  const handleOpenContextDetails = useCallback(() => openInspectorTab('context'), [openInspectorTab]);
   const handleOpenPlugins = useCallback(() => setView('plugins'), [setView]);
   const handleViewChanges = useCallback(() => openInspectorTab('review'), [openInspectorTab]);
   const handleReviewTurn = useCallback(
@@ -510,6 +511,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
                     onToggleInspector={handleToggleInspector}
                     onAttach={handleAttach}
                     onOpenBrowser={handleOpenBrowser}
+                    onOpenContextDetails={handleOpenContextDetails}
                     onOpenPlugins={handleOpenPlugins}
                     onQuoteText={quoteIntoPrompt}
                     onSideQuestion={askSideQuestion}

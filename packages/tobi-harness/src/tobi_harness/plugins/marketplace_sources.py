@@ -11,6 +11,7 @@ import shutil
 import stat
 import sys
 import tarfile
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -93,11 +94,15 @@ def _raw_index_url(url: str, branch: str) -> str | None:
 def _http_fetch_index(raw_url: str, *, timeout_s: float = 15.0) -> dict[str, Any]:
     """Fetch and decode a marketplace ``index.json`` over HTTPS using platform TLS."""
     configure_tls()
+    sep = "&" if "?" in raw_url else "?"
+    bust_url = f"{raw_url}{sep}t={int(time.time())}"
     req = urllib.request.Request(
-        raw_url,
+        bust_url,
         headers={
             "Accept": "application/json",
             "User-Agent": f"tobi-harness/{__version__}",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
         },
         method="GET",
     )

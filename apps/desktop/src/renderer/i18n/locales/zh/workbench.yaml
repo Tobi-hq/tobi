@@ -1,6 +1,24 @@
 # ---- workbench (54) ----
 workbench.review: 审查
 workbench.reviewDesc: 查看未提交的 Git 变更
+workbench.context: 上下文
+workbench.contextDesc: 查看系统提示词、工具定义、技能注入、工具调用与推理回答的精细 Token 分布
+workbench.contextViewDetails: 详细信息
+workbench.contextNoThread: 打开一个会话后即可查看上下文窗口的精细分布。
+workbench.contextSummaryTitle: 上下文窗口明细
+workbench.contextBreakdownTitle: Token 分布拆解
+workbench.contextTopTools: 工具占用排行
+workbench.contextSegments: 上下文分段
+workbench.contextFoldedBadge: 已折叠
+workbench.contextCat.system_prompt: 系统提示词与规则
+workbench.contextCat.skills: 技能注入
+workbench.contextCat.tools: 工具定义
+workbench.contextCat.user_messages: 用户消息
+workbench.contextCat.tool_calls: 工具调用
+workbench.contextCat.tool_results: 工具结果
+workbench.contextCat.reasoning: 推理思考
+workbench.contextCat.assistant: 模型回答
+workbench.contextCat.folded: 已折叠摘要
 workbench.widget: 交互视图
 workbench.widgetDesc: 在右侧宽屏查看与操作交互式组件
 workbench.openFile: 打开文件

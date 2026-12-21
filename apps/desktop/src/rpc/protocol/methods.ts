@@ -8,6 +8,14 @@ import type { AutomationRpcMethodMap } from './methodsAutomations';
 import type { PlatformRpcMethodMap } from './methodsPlatform';
 import type { ThreadRpcMethodMap } from './methodsThreads';
 
+export type {
+  StorageCategoryId,
+  StorageCategoryInfo,
+  StorageCleanResult,
+  StorageCleanTarget,
+  StorageInspectResult,
+} from './methodsPlatform';
+
 export interface RpcMethodMap
   extends ThreadRpcMethodMap,
     PlatformRpcMethodMap,

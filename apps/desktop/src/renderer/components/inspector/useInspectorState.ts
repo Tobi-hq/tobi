@@ -263,8 +263,13 @@ export function useInspectorState({
     } else if (activeTab.kind === 'file' && activeTab.filePath) {
       await loaders.loadFileContent(activeTab.filePath);
     } else if (activeTab.kind === 'plugins') await loaders.loadPlugins();
-    else if (activeTab.kind === 'tasks' || activeTab.kind === 'swarm') setTasksRefreshSeq((n) => n + 1);
-    else if (activeTab.kind === 'browser') setBrowserNonce((n) => n + 1);
+    else if (
+      activeTab.kind === 'tasks' ||
+      activeTab.kind === 'swarm' ||
+      activeTab.kind === 'context'
+    ) {
+      setTasksRefreshSeq((n) => n + 1);
+    } else if (activeTab.kind === 'browser') setBrowserNonce((n) => n + 1);
     else if (activeTab.kind === 'plugin_view') setPluginRefreshSeq((n) => n + 1);
     toast(t('common.refreshed'));
   }, [activeTab, loaders, t, toast]);

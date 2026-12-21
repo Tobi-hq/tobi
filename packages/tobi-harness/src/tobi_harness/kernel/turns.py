@@ -555,6 +555,7 @@ class KernelTurnsMixin:
         image_blocks: list[dict[str, Any]] | None = None,
     ) -> None:
         effective_prompt = llm_prompt if llm_prompt is not None else prompt
+        turn_t0 = time.perf_counter()
         done_payload: dict[str, Any] = {"turn_id": turn_id, "step": step, "prompt": prompt}
         if attachments:
             done_payload["attachments"] = attachments
@@ -582,6 +583,9 @@ class KernelTurnsMixin:
                         step,
                         image_blocks=image_blocks,
                     )
+                    done_payload["duration_ms"] = max(
+                        1, round((time.perf_counter() - turn_t0) * 1000)
+                    )
                     self.store.finish_turn(turn_id, "completed", self.store.head_seq(st.thread_id))
                     self._emit(st.thread_id, "turn.completed", done_payload)
                     self._emit_global("thread.updated", {"thread_id": st.thread_id})
@@ -590,6 +594,7 @@ class KernelTurnsMixin:
             items = await self._produce_turn_items(st, turn_id, effective_prompt)
             elapsed_s = max(time.perf_counter() - t0, 0.001)
             await self._apply_items(st, turn_id, items, step, effective_prompt, elapsed_s=elapsed_s)
+            done_payload["duration_ms"] = max(1, round((time.perf_counter() - turn_t0) * 1000))
             self.store.finish_turn(turn_id, "completed", self.store.head_seq(st.thread_id))
             self._emit(st.thread_id, "turn.completed", done_payload)
             self._emit_global("thread.updated", {"thread_id": st.thread_id})

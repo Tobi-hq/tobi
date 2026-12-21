@@ -44,9 +44,30 @@ stream.finalAnswer: 最终回复
 stream.undoToHere: 撤销到此节点
 stream.toolCancelled: 已取消
 stream.toolFailed: 失败
+stream.toolSucceeded: 成功
 stream.toolStreaming: 输出中
+stream.toolShowFullOutput: 展开完整输出
+stream.toolCollapseOutput: 收起输出
 stream.verbRan: 已运行
 stream.verbRunning: 正在运行
+stream.verbRead: 已读取
+stream.verbEdited: 已修改
+stream.verbListed: 已列出
+stream.verbListedFilesIn: "已列出 {target} 中的文件"
+stream.verbSearched: 已搜索
+stream.verbSearchedWeb: "已搜索网页："
+stream.verbViewedImage: 已查看
+stream.summaryReadFiles: "已读取 {count} 个文件"
+stream.summaryListedFiles: "已列出文件"
+stream.summaryEditedFiles: "已修改 {count} 个文件"
+stream.summaryRanCommands: "执行了 {count} 条命令"
+stream.summarySearchedWeb: "已搜索网页 {count} 次"
+stream.summarySearched: "已搜索 {count} 次"
+stream.summaryViewedImages: "已查看 {count} 张图像"
+stream.summaryCalledTools: "调用了 {count} 个工具"
+stream.summarySeparator: "、"
+stream.viewedImagesSummary: "已查看 {count} 张图像"
+stream.turnDuration: "用时 {duration}"
 stream.subagentWakeup: 子代理完成通知
 stream.goalComplete: 目标已完成
 stream.goalBlocked: 等待你的操作

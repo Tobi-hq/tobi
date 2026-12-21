@@ -16,6 +16,7 @@ from .mentions import MentionSearchMethodsMixin
 from .plugins import PluginMethodsMixin
 from .projects import ProjectWorktreeMethodsMixin
 from .sandbox import SandboxMethodsMixin
+from .storage import StorageMethodsMixin
 from .themes import ThemeMethodsMixin
 from .workspace import WorkspaceMethodsMixin
 
@@ -29,6 +30,7 @@ class RpcMethodsMixin(
     PluginMethodsMixin,
     ThemeMethodsMixin,
     SandboxMethodsMixin,
+    StorageMethodsMixin,
     ProjectWorktreeMethodsMixin,
     AutomationMethodsMixin,
     MentionSearchMethodsMixin,

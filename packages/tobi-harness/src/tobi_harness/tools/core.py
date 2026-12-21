@@ -5,10 +5,14 @@
 from __future__ import annotations
 
 from .fs_tools import (
+    MAX_IMAGE_BYTES,
     MAX_READ_BYTES,
     ToolResult,
+    build_image_tool_result,
+    detect_image_magic,
     read_file,
     resolve_within,
+    view_image,
 )
 from .history_tools import (
     _parse_conversation_turns,
@@ -28,6 +32,7 @@ from .search_tools import (
 
 __all__ = [
     "MAX_GREP_MATCHES",
+    "MAX_IMAGE_BYTES",
     "MAX_READ_BYTES",
     "PatchHunk",
     "ToolResult",
@@ -35,9 +40,12 @@ __all__ = [
     "_parse_simple_patch",
     "apply_patch",
     "archive_tool",
+    "build_image_tool_result",
+    "detect_image_magic",
     "glob",
     "grep",
     "read_conversation_tool",
     "read_file",
     "resolve_within",
+    "view_image",
 ]

@@ -99,16 +99,40 @@ def _to_gemini_contents(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if role == "system":
             continue
         if role == "tool":
-            part = {
-                "functionResponse": {
-                    "name": m.get("name") or "tool",
-                    "response": {"output": str(m.get("content") or "")},
-                }
-            }
-            if contents and contents[-1]["role"] == "user":
-                contents[-1]["parts"].append(part)
+            raw_content = m.get("content")
+            tool_inline_parts: list[dict[str, Any]] = []
+            if isinstance(raw_content, list):
+                text_chunks: list[str] = []
+                for blk in raw_content:
+                    if not isinstance(blk, dict):
+                        text_chunks.append(str(blk))
+                    elif blk.get("type") == "image" and blk.get("base64"):
+                        tool_inline_parts.append(
+                            {
+                                "inlineData": {
+                                    "mimeType": str(blk.get("mime_type") or "image/png"),
+                                    "data": str(blk.get("base64") or ""),
+                                }
+                            }
+                        )
+                    else:
+                        text_chunks.append(str(blk.get("text") or ""))
+                output_text = "\n".join(c for c in text_chunks if c)
             else:
-                contents.append({"role": "user", "parts": [part]})
+                output_text = str(raw_content or "")
+            parts_to_add: list[dict[str, Any]] = [
+                {
+                    "functionResponse": {
+                        "name": m.get("name") or "tool",
+                        "response": {"output": output_text},
+                    }
+                },
+                *tool_inline_parts,
+            ]
+            if contents and contents[-1]["role"] == "user":
+                contents[-1]["parts"].extend(parts_to_add)
+            else:
+                contents.append({"role": "user", "parts": parts_to_add})
             continue
         if role == "assistant":
             parts: list[dict[str, Any]] = []

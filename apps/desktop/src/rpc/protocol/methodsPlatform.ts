@@ -596,4 +596,58 @@ export interface PlatformRpcMethodMap {
     };
     result: ProjectContextBudgetResult;
   };
+  'storage.inspect': {
+    params: Record<string, never>;
+    result: StorageInspectResult;
+  };
+  'storage.clean': {
+    params: { targets: StorageCleanTarget[] };
+    result: StorageCleanResult;
+  };
+}
+
+export type StorageCategoryId =
+  | 'orphan_sessions'
+  | 'caches_logs'
+  | 'archived_sessions'
+  | 'active_step_archives'
+  | 'active_attachments'
+  | 'state_db'
+  | 'themes_assets'
+  | 'plugins'
+  | 'other';
+
+export type StorageCleanTarget =
+  | 'orphan_sessions'
+  | 'caches_logs'
+  | 'archived_sessions'
+  | 'active_step_archives'
+  | 'vacuum_db';
+
+export interface StorageCategoryInfo {
+  id: StorageCategoryId;
+  bytes: number;
+  file_count: number;
+  path: string;
+  cleanable: boolean;
+  safe_auto: boolean;
+  action?: StorageCleanTarget;
+}
+
+export interface StorageInspectResult {
+  root_path: string;
+  total_bytes: number;
+  total_files: number;
+  reclaimable_bytes: number;
+  safe_reclaimable_bytes: number;
+  categories: StorageCategoryInfo[];
+}
+
+export interface StorageCleanResult {
+  ok: boolean;
+  targets: StorageCleanTarget[];
+  freed_bytes: number;
+  deleted_files: number;
+  errors: string[];
+  snapshot: StorageInspectResult;
 }

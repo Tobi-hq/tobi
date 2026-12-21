@@ -258,6 +258,42 @@ export interface ContextInspectParams {
   thread_id: string;
 }
 
+export type ContextBreakdownCategoryId =
+  | 'system_prompt'
+  | 'skills'
+  | 'tools'
+  | 'user_messages'
+  | 'tool_calls'
+  | 'tool_results'
+  | 'reasoning'
+  | 'assistant'
+  | 'folded';
+
+export interface ContextBreakdownCategory {
+  id: ContextBreakdownCategoryId;
+  tokens: number;
+  chars: number;
+  items: number;
+}
+
+export interface ContextToolUsage {
+  name: string;
+  schema_tokens: number;
+  call_tokens: number;
+  result_tokens: number;
+  calls: number;
+  total_tokens: number;
+}
+
+export interface ContextBreakdown {
+  context_budget: number;
+  estimated_total_tokens: number;
+  reported_prompt_tokens: number;
+  free_tokens: number;
+  categories: ContextBreakdownCategory[];
+  top_tools: ContextToolUsage[];
+}
+
 export interface ContextInspectResult {
   context_budget: number;
   horizon_step: number;
@@ -265,6 +301,7 @@ export interface ContextInspectResult {
   archived_step_ids: number[];
   telemetry: Telemetry | null;
   pinned_segment_ids: string[];
+  breakdown?: ContextBreakdown;
 }
 
 export interface ContextPinParams {

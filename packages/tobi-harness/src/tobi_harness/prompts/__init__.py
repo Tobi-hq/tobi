@@ -69,7 +69,7 @@ def render_base_system_prompt(
         ws_note = f", remote workspace: `{remote_ws}`" if remote_ws else ""
         sandbox_env = (
             f"`{backend}` ({kind}, `fs_mode=proxied`{ws_note}) — "
-            "`shell`, `read_file`, `apply_patch`, `grep`, and `glob` execute inside this "
+            "`shell`, `read_file`, `view_image`, `apply_patch`, `grep`, and `glob` execute inside this "
             f"remote sandbox, NOT on the local host (`{workspace_root}` is synced only when "
             "File Sync is active)."
         )

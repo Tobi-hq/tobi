@@ -621,12 +621,55 @@ class KernelPrefixPluginsMixin:
         ):
             return
 
+        _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+        async def _p_view_image(path: str, *, _tool_name: str = "view_image") -> ToolResult:
+            import base64
+
+            from ..tools.core import build_image_tool_result
+
+            res = await sandbox_session.fs_read(path, encoding="binary")
+            ok = bool(res.get("ok", True))
+            if not ok:
+                return ToolResult(
+                    ok=False,
+                    output="",
+                    error=str(res.get("error") or f"failed to read image: {path}"),
+                    exit_code=2,
+                    tool_name=_tool_name,
+                )
+            raw_b64 = str(res.get("content") or "").strip()
+            try:
+                raw_bytes = base64.b64decode(raw_b64, validate=True)
+            except Exception as exc:  # noqa: BLE001
+                return ToolResult(
+                    ok=False,
+                    output="",
+                    error=f"failed to decode remote image {path}: {exc}",
+                    exit_code=2,
+                    tool_name=_tool_name,
+                )
+            return build_image_tool_result(
+                raw_bytes,
+                display_path=str(res.get("path") or path),
+                tool_name=_tool_name,
+            )
+
         async def _p_read_file(
             path: str,
             start_line: int | None = None,
             end_line: int | None = None,
             encoding: str = "text",
         ) -> ToolResult:
+            if (
+                encoding == "text"
+                and start_line is None
+                and end_line is None
+                and str(path or "").lower().endswith(_IMAGE_EXTS)
+            ):
+                img_res = await _p_view_image(path, _tool_name="read_file")
+                if img_res.ok:
+                    return img_res
             res = await sandbox_session.fs_read(
                 path,
                 start_line=start_line,
@@ -695,6 +738,7 @@ class KernelPrefixPluginsMixin:
 
         overrides = {
             "read_file": _p_read_file,
+            "view_image": _p_view_image,
             "apply_patch": _p_apply_patch,
             "grep": _p_grep,
             "glob": _p_glob,

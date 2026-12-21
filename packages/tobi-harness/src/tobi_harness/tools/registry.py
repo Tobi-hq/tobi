@@ -255,7 +255,9 @@ class ToolRegistry(ToolRegistryProto):
                 name="read_file",
                 description=(
                     "Read a UTF-8 text file with 1-based line numbers (bounded to 400 lines by "
-                    "default; pass start_line/end_line to read more), or base64 with encoding=binary."
+                    "default; pass start_line/end_line to read more), or base64 with encoding=binary. "
+                    "Raster images (PNG/JPEG/WEBP/GIF) are also returned visually when read without "
+                    "line ranges, or use view_image directly."
                 ),
                 input_schema=_obj_schema(
                     {
@@ -269,6 +271,26 @@ class ToolRegistry(ToolRegistryProto):
                     ["path"],
                 ),
                 handler=self._h_read_file,
+                concurrency_safe=True,
+            )
+        )
+        self.register(
+            ToolSpec(
+                name="view_image",
+                description=(
+                    "View a local image file (PNG, JPEG, WEBP, GIF, up to 10 MB) directly so you "
+                    "can inspect screenshots, UI mockups, diagrams, or generated visual outputs."
+                ),
+                input_schema=_obj_schema(
+                    {
+                        "path": {
+                            "type": "string",
+                            "description": "Path to the image file inside the workspace (relative or absolute).",
+                        },
+                    },
+                    ["path"],
+                ),
+                handler=self._h_view_image,
                 concurrency_safe=True,
             )
         )
@@ -1055,6 +1077,16 @@ class ToolRegistry(ToolRegistryProto):
             except Exception:  # noqa: BLE001
                 pass
         return res
+
+    def _h_view_image(self, path: str) -> core.ToolResult:
+        allow_outside = self._allow_outside_workspace()
+        return core.view_image(
+            self.workspace_root,
+            path,
+            extra_roots=[*self.additional_roots, *self._readonly_context_dirs],
+            extra_allowed_files=self._readonly_context_files,
+            allow_outside=allow_outside,
+        )
 
     def _h_apply_patch(self, path: str, patch: str):
         if self._is_read_only():

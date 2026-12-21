@@ -62,6 +62,7 @@ export interface ComposerProps {
   threadId?: string | null;
   workspaceRoot?: string | null;
   onOpenBrowser?: () => void;
+  onOpenContextDetails?: () => void;
   onOpenPlugins?: () => void;
   onOpenFile?: (path: string) => void;
   statusHudViews?: PluginUiViewDescriptor[];

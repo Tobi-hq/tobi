@@ -7,6 +7,7 @@ import type { MsgKey } from '../../i18n';
 export type TabKind =
   | 'launcher'
   | 'review'
+  | 'context'
   | 'files'
   | 'file'
   | 'terminal'
@@ -44,6 +45,7 @@ export interface InspectorTabRequest {
   kind:
     | 'launcher'
     | 'review'
+    | 'context'
     | 'browser'
     | 'btw'
     | 'terminal'
@@ -69,6 +71,7 @@ export const TOOL_CATALOG: {
   icon: string;
 }[] = [
   { kind: 'review', titleKey: 'workbench.review', descKey: 'workbench.reviewDesc', icon: 'difference' },
+  { kind: 'context', titleKey: 'workbench.context', descKey: 'workbench.contextDesc', icon: 'donut_small' },
   { kind: 'widget', titleKey: 'workbench.widget', descKey: 'workbench.widgetDesc', icon: 'auto_awesome' },
   { kind: 'files', titleKey: 'workbench.openFile', descKey: 'workbench.openFileDesc', icon: 'description' },
   { kind: 'terminal', titleKey: 'workbench.terminal', descKey: 'workbench.terminalDesc', icon: 'terminal' },

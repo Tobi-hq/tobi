@@ -31,6 +31,39 @@ settings.cat.extensions: Plugins & Extensions
 settings.cat.extensionsDesc: Plugin settings, secrets, and custom panels
 settings.cat.archived: Archived Sessions
 settings.cat.archivedDesc: View, restore, or permanently delete archived conversations
+settings.cat.storage: Storage
+settings.cat.storageDesc: Inspect Tobi disk usage under ~/.tobi and safely reclaim cache & archive space
+settings.storage.totalUsed: Total Tobi storage
+settings.storage.fileCount: "{count} files"
+settings.storage.refresh: Refresh
+settings.storage.cleanSafe: Clean safe caches
+settings.storage.cleanSafeWithSize: "Clean safe caches ({size})"
+settings.storage.breakdownTitle: Storage breakdown
+settings.storage.safetyHint: Configs, credentials, themes, plugins, and running turns are never removed.
+settings.storage.protectedBadge: Protected
+settings.storage.cleanAction: Clean
+settings.storage.compactDb: Compact
+settings.storage.confirmClean: Confirm clean
+settings.storage.cleanSuccess: "Freed {freed} ({files} files removed)."
+settings.storage.cleanPartial: "Freed {freed} with {count} warning(s)."
+settings.storage.cat.orphan_sessions.title: Orphaned session files
+settings.storage.cat.orphan_sessions.desc: Leftover disk directories from already-deleted threads. 100% safe to remove.
+settings.storage.cat.caches_logs.title: Caches & logs
+settings.storage.cat.caches_logs.desc: Pricing cache, marketplace git caches, temp files, and daemon logs (rebuilt automatically).
+settings.storage.cat.archived_sessions.title: Archived session files
+settings.storage.cat.archived_sessions.desc: Step archives and uploaded attachments for archived threads (SQLite chat history is preserved).
+settings.storage.cat.active_step_archives.title: Active step & spill archives
+settings.storage.cat.active_step_archives.desc: Archived tool outputs for active threads. Cleaning frees disk space but disables /archive recall for past steps.
+settings.storage.cat.active_attachments.title: Active session attachments
+settings.storage.cat.active_attachments.desc: Images and files attached to active conversations.
+settings.storage.cat.state_db.title: Session database (SQLite)
+settings.storage.cat.state_db.desc: Thread history and metadata. Compacting runs SQLite VACUUM losslessly to reclaim empty pages.
+settings.storage.cat.themes_assets.title: Themes & wallpapers
+settings.storage.cat.themes_assets.desc: Custom themes and wallpaper assets. Manage or delete them in Appearance.
+settings.storage.cat.plugins.title: Plugins & shared environment
+settings.storage.cat.plugins.desc: Installed plugins and the shared Python plugin environment. Manage them in Plugins.
+settings.storage.cat.other.title: Configuration & other files
+settings.storage.cat.other.desc: config.toml, encrypted credentials manifest, approval rules, and runtime descriptors.
 settings.cat.advanced: Advanced
 settings.cat.advancedDesc: Experimental, doctor, and maintenance
 settings.cat.credits: Credits

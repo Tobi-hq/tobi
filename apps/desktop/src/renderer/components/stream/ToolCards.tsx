@@ -16,9 +16,13 @@ import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
 import { ExpandChevron, Expandable, Icon } from '../ui';
 import { ToolResultCards } from './ToolResultCards';
 import { ToolRow } from './ToolRow';
+import { ViewedImagesStrip, extractViewedImages } from './ViewedImagesStrip';
 import {
   EMPTY_TOOL_ARGS,
   countToolCalls,
+  formatLocalizedToolSummary,
+  groupHeaderIcon,
+  isImageTool,
   isToolCallCancelled,
   isToolCallFailed,
   isToolCallRunning,
@@ -62,7 +66,14 @@ export const ToolGroup = memo(function ToolGroup({
   );
   const [open, setOpen] = useState(hasCustomRenderer);
   const [everOpened, setEverOpened] = useState(hasCustomRenderer);
-  const summaryText = useMemo(() => summarizeToolGroup(calls), [calls]);
+  const summaryText = useMemo(
+    () => formatLocalizedToolSummary(calls, (k, v) => t(k as MsgKey, v)),
+    [calls, t],
+  );
+  const headerIcon = useMemo(() => groupHeaderIcon(calls), [calls]);
+  const viewedImages = useMemo(() => extractViewedImages(calls), [calls]);
+  const isOnlyImageViews =
+    calls.length > 0 && viewedImages.length > 0 && calls.every((c) => isImageTool(c));
   const running = calls.some((c) => isToolCallRunning(c));
   const hasFailed = !running && calls.some((c) => isToolCallFailed(c));
   const hasCancelled = !running && calls.some((c) => isToolCallCancelled(c));
@@ -75,27 +86,42 @@ export const ToolGroup = memo(function ToolGroup({
     });
   };
 
+  if (isOnlyImageViews) {
+    return (
+      <div className="flex flex-col gap-1 py-1">
+        <ViewedImagesStrip
+          images={viewedImages}
+          client={client}
+          threadId={threadId}
+          defaultOpen
+          showHeader
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-gutter-xs">
+    <div className="flex flex-col gap-1 py-1">
       <button
         type="button"
         onClick={toggleOpen}
         aria-expanded={open}
-        className="inline-flex items-center gap-gutter-2xs self-start rounded px-gutter-2xs py-gutter-2xs -ml-gutter-2xs text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-low hover:text-on-surface"
+        className="inline-flex max-w-full items-center gap-2 self-start rounded px-1 py-1 -ml-1 text-on-surface-variant transition-colors duration-state-change ease-state-change hover:text-on-surface"
       >
-        <ExpandChevron open={open} size={16} />
-        <span className="font-label text-label-md tabular-nums">{summaryText}</span>
+        <Icon name={headerIcon} size={15} className="shrink-0 text-on-surface-variant/80" />
+        <span className="truncate font-body text-body-sm tabular-nums">{summaryText}</span>
+        <ExpandChevron open={open} size={14} className="shrink-0 text-on-surface-variant/75" />
         {running && (
-          <Icon name="progress_activity" size={13} spin className="text-status-running" />
+          <Icon name="progress_activity" size={13} spin className="text-status-running shrink-0" />
         )}
         {hasFailed && (
-          <span className="inline-flex items-center gap-rel-tight rounded-full bg-diff-del-bg px-inset-xs py-0 leading-4 font-label text-[11px] text-diff-del">
+          <span className="inline-flex items-center gap-1 rounded-full bg-diff-del-bg px-2 py-0 leading-4 font-label text-[11px] text-diff-del">
             <Icon name="error" size={12} />
             <span>{t('stream.toolFailed' as MsgKey)}</span>
           </span>
         )}
         {hasCancelled && (
-          <span className="inline-flex items-center gap-rel-tight rounded-full bg-amber-500/15 px-inset-xs py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
             <Icon name="cancel" size={12} />
             <span>{t('stream.toolCancelled' as MsgKey)}</span>
           </span>
@@ -104,7 +130,7 @@ export const ToolGroup = memo(function ToolGroup({
 
       <Expandable open={open}>
         {(open || everOpened) && (
-          <div className="flex flex-col gap-gutter-xs border-l border-hairline pl-gutter-sm ml-gutter-xs">
+          <div className="ml-2 flex flex-col gap-1 border-l border-hairline/70 pl-3">
             {calls.map((c) => (
               <PluginSlotHost
                 key={c.item_id}
@@ -141,6 +167,17 @@ export const ToolGroup = memo(function ToolGroup({
           </div>
         )}
       </Expandable>
+      {viewedImages.length > 0 && (
+        <div className="mt-1">
+          <ViewedImagesStrip
+            images={viewedImages}
+            client={client}
+            threadId={threadId}
+            defaultOpen
+            showHeader
+          />
+        </div>
+      )}
       <ToolResultCards calls={calls} onOpenFile={onOpenFile} />
     </div>
   );

@@ -363,6 +363,10 @@ const BoundSplitThreadView = memo(function BoundSplitThreadView(
         onFocus();
         openInspectorTab('browser');
       }}
+      onOpenContextDetails={() => {
+        onFocus();
+        openInspectorTab('context');
+      }}
       onOpenPlugins={() => setView('plugins')}
       onQuoteText={sp.quoteIntoPrompt}
       onSideQuestion={(snippet) => {

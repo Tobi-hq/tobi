@@ -20,11 +20,13 @@ import {
   EMPTY_TOOL_ARGS,
   classifyTool,
   deltaOfTool,
+  isImageTool,
   isListTool,
   isSearchTool,
   isToolCallCancelled,
   isToolCallFailed,
   isToolCallRunning,
+  isWebSearchTool,
   lineRangeOfTool,
   pathOfTool,
   runPurposeOfTool,
@@ -53,11 +55,13 @@ export const ToolRow = memo(function ToolRow({
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   const kind = classifyTool(call.tool_name);
-  const searchTool = isSearchTool(call.tool_name);
+  const imageTool = isImageTool(call);
+  const webSearchTool = isWebSearchTool(call.tool_name);
+  const searchTool = isSearchTool(call.tool_name) || webSearchTool;
   const listTool = isListTool(call.tool_name);
   const target = pathOfTool(call);
   const secondaryScope = scopeOfTool(call, target);
-  const lineRange = kind === 'read' && !searchTool && !listTool ? lineRangeOfTool(call) : null;
+  const lineRange = kind === 'read' && !searchTool && !listTool && !imageTool ? lineRangeOfTool(call) : null;
   const delta = deltaOfTool(call);
 
   const isRunning = isToolCallRunning(call);
@@ -130,33 +134,39 @@ export const ToolRow = memo(function ToolRow({
           : planName === 'exit_plan_mode'
             ? t('plan.toolExit')
             : call.tool_name
-      : kind === 'edit'
-        ? 'Edited'
-        : kind === 'run'
-          ? isRunning
-            ? t('stream.verbRunning')
-            : t('stream.verbRan')
-          : searchTool
-            ? 'Searched'
-            : listTool
-              ? 'Listed'
-              : kind === 'read'
-                ? 'Read'
-                : call.tool_name;
+      : imageTool
+        ? t('stream.verbViewedImage' as MsgKey)
+        : kind === 'edit'
+          ? t('stream.verbEdited' as MsgKey)
+          : kind === 'run'
+            ? isRunning
+              ? t('stream.verbRunning')
+              : t('stream.verbRan')
+            : webSearchTool
+              ? t('stream.verbSearchedWeb' as MsgKey)
+              : searchTool
+                ? t('stream.verbSearched' as MsgKey)
+                : listTool
+                  ? t('stream.verbListed' as MsgKey)
+                  : kind === 'read'
+                    ? t('stream.verbRead' as MsgKey)
+                    : call.tool_name;
   const icon =
     kind === 'plan'
       ? 'assignment'
-      : kind === 'edit'
-        ? 'edit'
-        : kind === 'run'
-          ? 'terminal'
-          : searchTool
-            ? 'search'
-            : listTool
-              ? 'folder_open'
-              : kind === 'read'
-                ? 'description'
-                : 'extension';
+      : imageTool
+        ? 'image'
+        : kind === 'edit'
+          ? 'edit'
+          : kind === 'run'
+            ? 'terminal'
+            : searchTool
+              ? 'search'
+              : listTool
+                ? 'folder'
+                : kind === 'read'
+                  ? 'menu_book'
+                  : 'extension';
 
   const runPurpose = kind === 'run' ? runPurposeOfTool(call) : null;
   const cmd =
@@ -205,8 +215,11 @@ export const ToolRow = memo(function ToolRow({
     window.setTimeout(() => setCopiedCmd(false), 1200);
   };
 
+  const isFileTarget =
+    !searchTool && !listTool && kind !== 'run' && kind !== 'plan' && Boolean(target);
+
   return (
-    <div className="flex flex-col gap-gutter-2xs">
+    <div className="flex flex-col gap-1">
       <button
         type="button"
         disabled={!hasDetail}
@@ -220,49 +233,75 @@ export const ToolRow = memo(function ToolRow({
           });
         }}
         className={cx(
-          'flex min-w-0 w-full items-center gap-gutter-xs text-left rounded px-gutter-2xs py-0 -mx-gutter-2xs',
-          hasDetail && 'hover:bg-surface-container-low cursor-pointer',
+          'flex min-w-0 max-w-full items-center gap-2 self-start text-left rounded px-1 py-1 -mx-1 text-on-surface-variant transition-colors',
+          hasDetail && 'hover:text-on-surface cursor-pointer',
           !hasDetail && 'cursor-default',
         )}
       >
-        <Icon name={icon} size={16} className="text-on-surface-variant shrink-0" />
-        <span className="font-body text-body-sm text-on-surface-variant shrink-0">{verb}</span>
-        {kind === 'plan' && planSummaryBadge?.text && (
-          <span className="min-w-0 truncate text-body-sm text-on-surface max-w-[360px]">
-            {planSummaryBadge.text}
-          </span>
-        )}
-        {kind === 'plan' && planSummaryBadge?.pill && (
-          <span
-            className={cx(
-              'shrink-0 rounded-full px-inset-xs py-0 leading-5 font-label text-[11px] tabular-nums',
-              planSummaryBadge.pillTone === 'ok' && 'bg-diff-add-bg text-diff-add',
-              planSummaryBadge.pillTone === 'warn' && 'bg-status-running/15 text-status-running',
-              planSummaryBadge.pillTone === 'muted' && 'bg-surface-container text-on-surface-variant',
-              planSummaryBadge.pillTone === 'neutral' && 'bg-surface-container-low text-on-surface-variant',
-            )}
-          >
-            {planSummaryBadge.pill}
-          </span>
-        )}
-        {kind === 'run' && runPurpose ? (
-          <span
-            title={runPurpose}
-            className="min-w-0 truncate font-body text-body-sm text-on-surface max-w-[460px]"
-          >
-            {runPurpose}
+        <Icon name={icon} size={15} className="text-on-surface-variant/75 shrink-0" />
+        {listTool && target ? (
+          <span className="min-w-0 truncate font-body text-body-sm text-on-surface-variant">
+            {t('stream.verbListedFilesIn' as MsgKey, { target })}
           </span>
         ) : (
-          kind !== 'plan' &&
-          target && (
-            <code className="inline-flex min-w-0 max-w-[380px] rounded-sm bg-surface-container-low px-gutter-2xs font-code text-code-sm text-on-surface">
-              {kind === 'read' || kind === 'edit' ? (
-                <MiddleTruncate text={target} mode="path" className="max-w-full" />
+          <>
+            <span className="font-body text-body-sm text-on-surface-variant shrink-0">{verb}</span>
+            {kind === 'plan' && planSummaryBadge?.text && (
+              <span className="min-w-0 truncate text-body-sm text-on-surface max-w-[360px]">
+                {planSummaryBadge.text}
+              </span>
+            )}
+            {kind === 'plan' && planSummaryBadge?.pill && (
+              <span
+                className={cx(
+                  'shrink-0 rounded-full px-2 py-0 leading-5 font-label text-[11px] tabular-nums',
+                  planSummaryBadge.pillTone === 'ok' && 'bg-diff-add-bg text-diff-add',
+                  planSummaryBadge.pillTone === 'warn' && 'bg-status-running/15 text-status-running',
+                  planSummaryBadge.pillTone === 'muted' && 'bg-surface-container text-on-surface-variant',
+                  planSummaryBadge.pillTone === 'neutral' && 'bg-surface-container-low text-on-surface-variant',
+                )}
+              >
+                {planSummaryBadge.pill}
+              </span>
+            )}
+            {kind === 'run' && runPurpose ? (
+              <span
+                title={runPurpose}
+                className="min-w-0 truncate font-body text-body-sm text-on-surface-variant max-w-[460px]"
+              >
+                {runPurpose}
+              </span>
+            ) : (
+              kind !== 'plan' &&
+              target &&
+              (isFileTarget ? (
+                <span
+                  title={target}
+                  onClick={
+                    onOpenFile
+                      ? (e) => {
+                          e.stopPropagation();
+                          onOpenFile(target);
+                        }
+                      : undefined
+                  }
+                  className={cx(
+                    'inline-flex min-w-0 max-w-[380px] border-b border-dotted border-on-surface-variant/45 font-body text-body-sm text-on-surface-variant',
+                    onOpenFile && 'hover:border-on-surface hover:text-on-surface',
+                  )}
+                >
+                  <MiddleTruncate text={target} mode="path" className="max-w-full" />
+                </span>
               ) : (
-                <span className="truncate">{target}</span>
-              )}
-            </code>
-          )
+                <span
+                  title={target}
+                  className="min-w-0 max-w-[520px] truncate font-body text-body-sm text-on-surface-variant"
+                >
+                  {target}
+                </span>
+              ))
+            )}
+          </>
         )}
         {lineRange && (
           <span className="rounded-sm bg-surface-container px-1 py-0 font-code text-[11px] text-on-surface-variant tabular-nums shrink-0">
@@ -272,7 +311,7 @@ export const ToolRow = memo(function ToolRow({
         {secondaryScope && (
           <span
             title={secondaryScope}
-            className="min-w-0 shrink truncate whitespace-nowrap max-w-[260px] font-code text-[11px] text-on-surface-variant"
+            className="min-w-0 shrink truncate whitespace-nowrap max-w-[260px] font-code text-[11px] text-on-surface-variant/80"
           >
             {secondaryScope}
           </span>
@@ -282,13 +321,13 @@ export const ToolRow = memo(function ToolRow({
           <span className="font-code text-code-sm text-diff-del shrink-0">exit {call.exit_code}</span>
         )}
         {isCancelled && (
-          <span className="inline-flex shrink-0 items-center gap-rel-tight rounded-full bg-amber-500/15 px-inset-xs py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
             <Icon name="cancel" size={12} />
             <span>{t('stream.toolCancelled' as MsgKey)}</span>
           </span>
         )}
         {showErrorIcon && (
-          <span className="inline-flex shrink-0 items-center gap-rel-tight rounded-full bg-diff-del-bg px-inset-xs py-0 leading-4 font-label text-[11px] text-diff-del">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-diff-del-bg px-2 py-0 leading-4 font-label text-[11px] text-diff-del">
             <Icon name="error" size={12} />
             <span>{t('stream.toolFailed' as MsgKey)}</span>
           </span>
@@ -297,7 +336,7 @@ export const ToolRow = memo(function ToolRow({
           <Icon name="progress_activity" size={13} spin className="text-status-running shrink-0" />
         )}
         {hasDetail && (
-          <ExpandChevron open={expanded} size={14} className="ml-auto text-on-surface-variant" />
+          <ExpandChevron open={expanded} size={14} className="shrink-0 text-on-surface-variant/75" />
         )}
       </button>
 

@@ -23,6 +23,8 @@ import type { DisplayBlock } from './shareImage';
 export const StreamBlockItem = memo(function StreamBlockItem({
   block,
   turnPrompt,
+  turnStartedAtMs,
+  turnDurationMs,
   precededByWorkLog,
   isFinal,
   isReplayTarget,
@@ -50,6 +52,8 @@ export const StreamBlockItem = memo(function StreamBlockItem({
 }: {
   block: DisplayBlock;
   turnPrompt: string;
+  turnStartedAtMs?: number;
+  turnDurationMs?: number;
   precededByWorkLog: boolean;
   isFinal: boolean;
   isReplayTarget: boolean;
@@ -142,6 +146,7 @@ export const StreamBlockItem = memo(function StreamBlockItem({
         <WorkLogGroup
           steps={block.steps}
           running={block.running}
+          startedAtMs={turnStartedAtMs}
           client={client}
           threadId={threadId}
           slotEntries={slotEntries}
@@ -174,6 +179,7 @@ export const StreamBlockItem = memo(function StreamBlockItem({
           reasoning={block.reasoning}
           streaming={block.streaming}
           showActions={isFinal}
+          durationMs={isFinal ? turnDurationMs : undefined}
           precededByWorkLog={isFinal && precededByWorkLog}
           replayTarget={isReplayTarget}
           onFork={isFinal && onFork ? handleFork : undefined}

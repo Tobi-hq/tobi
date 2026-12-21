@@ -5,7 +5,7 @@
  * Uses `React.memo`, lazy-mounts its expanded step list, and distinguishes
  * `cancelled` / `failed` / `running` tool call states cleanly.
  */
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import type {
   ActivityEvent,
@@ -17,10 +17,19 @@ import type { PlanDocument } from '../inspector/FilesPanes';
 import { PluginSlotHost, resolveSlotEntries } from '../plugins/PluginSlotHost';
 import { ExpandChevron, Expandable, Icon } from '../ui';
 import { AssistantMessage } from './MarkdownView';
-import { ToolRow, summarizeToolGroup } from './ToolCards';
+import { ToolRow } from './ToolCards';
 import { ToolResultCards } from './ToolResultCards';
+import { ViewedImagesStrip, extractViewedImages } from './ViewedImagesStrip';
 import type { WorkStep } from './shareImage';
-import { isToolCallCancelled, isToolCallFailed, isToolCallRunning } from './toolClassify';
+import {
+  formatLocalizedToolSummary,
+  formatTurnDuration,
+  groupHeaderIcon,
+  isImageTool,
+  isToolCallCancelled,
+  isToolCallFailed,
+  isToolCallRunning,
+} from './toolClassify';
 
 // ---------------------------------------------------------------------------
 // Helpers & Memoized Step Subcomponent
@@ -85,6 +94,7 @@ const WorkLogNarration = memo(function WorkLogNarration({
 export const WorkLogGroup = memo(function WorkLogGroup({
   steps,
   running,
+  startedAtMs,
   client,
   threadId,
   slotEntries = [],
@@ -96,6 +106,7 @@ export const WorkLogGroup = memo(function WorkLogGroup({
 }: {
   steps: WorkStep[];
   running: boolean;
+  startedAtMs?: number;
   client: TobiRpcClient;
   threadId: string;
   slotEntries?: PluginUiViewDescriptor[];
@@ -121,6 +132,17 @@ export const WorkLogGroup = memo(function WorkLogGroup({
   );
   const [open, setOpen] = useState(hasCustomRenderer);
   const [everOpened, setEverOpened] = useState(hasCustomRenderer);
+  const [liveElapsedMs, setLiveElapsedMs] = useState<number>(() =>
+    running && typeof startedAtMs === 'number' ? Math.max(0, Date.now() - startedAtMs) : 0,
+  );
+
+  useEffect(() => {
+    if (!running || typeof startedAtMs !== 'number') return undefined;
+    const tick = () => setLiveElapsedMs(Math.max(0, Date.now() - startedAtMs));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [running, startedAtMs]);
 
   const { allCalls, narrationCount, hasFailed, hasCancelled } = useMemo(() => {
     const calls = [];
@@ -142,12 +164,23 @@ export const WorkLogGroup = memo(function WorkLogGroup({
   }, [steps]);
 
   const headerSummary = useMemo(() => {
-    const toolSummary = allCalls.length > 0 ? summarizeToolGroup(allCalls) : '';
+    const toolSummary =
+      allCalls.length > 0
+        ? formatLocalizedToolSummary(allCalls, (k, v) => t(k as MsgKey, v))
+        : '';
     const notePart =
       narrationCount > 0 ? t('stream.workLogNotes', { count: narrationCount }) : '';
     if (toolSummary && notePart) return `${toolSummary} · ${notePart}`;
     return toolSummary || notePart || t('stream.workLogRunning');
   }, [allCalls, narrationCount, t]);
+
+  const headerIcon = useMemo(() => groupHeaderIcon(allCalls), [allCalls]);
+  const viewedImages = useMemo(() => extractViewedImages(allCalls), [allCalls]);
+  const isOnlyImageViews =
+    narrationCount === 0 &&
+    allCalls.length > 0 &&
+    viewedImages.length > 0 &&
+    allCalls.every((c) => isImageTool(c));
 
   const livePreview = useMemo(
     () => (running && !open ? summarizeLivePreview(steps) : ''),
@@ -213,55 +246,65 @@ export const WorkLogGroup = memo(function WorkLogGroup({
     }
   }
 
+  if (isOnlyImageViews) {
+    return (
+      <div className="flex flex-col gap-1 py-1">
+        <ViewedImagesStrip
+          images={viewedImages}
+          client={client}
+          threadId={threadId}
+          defaultOpen
+          showHeader
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-gutter-xs rounded-lg border border-hairline/70 bg-surface-container-low/40 px-gutter-sm py-gutter-xs">
+    <div className="flex flex-col gap-1 py-1">
       <button
         type="button"
         onClick={toggleOpen}
         aria-expanded={open}
-        className="inline-flex w-full items-center justify-between gap-rel-related rounded px-inset-micro py-inset-micro text-left text-on-surface-variant transition-colors duration-state-change ease-state-change hover:text-on-surface"
+        className="inline-flex max-w-full items-center gap-2 self-start rounded px-1 py-1 -ml-1 text-left text-on-surface-variant transition-colors duration-state-change ease-state-change hover:text-on-surface"
       >
-        <span className="inline-flex min-w-0 items-center gap-rel-related">
-          <ExpandChevron open={open} size={15} />
-          <span className="font-label text-label-sm text-on-surface-variant shrink-0">
-            {running ? t('stream.workLogRunning') : t('stream.workLogTitle')}
+        <Icon name={headerIcon} size={15} className="shrink-0 text-on-surface-variant/80" />
+        <span className="truncate font-body text-body-sm tabular-nums">{headerSummary}</span>
+        <ExpandChevron open={open} size={14} className="shrink-0 text-on-surface-variant/75" />
+        {!running && hasFailed && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-diff-del-bg px-2 py-0 leading-4 font-label text-[11px] text-diff-del">
+            <Icon name="error" size={12} />
+            <span>{t('stream.toolFailed' as MsgKey)}</span>
           </span>
-          <span className="text-on-surface-variant/60 shrink-0">·</span>
-          <span className="truncate font-label text-label-sm tabular-nums text-on-surface-variant">
-            {headerSummary}
+        )}
+        {!running && hasCancelled && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
+            <Icon name="cancel" size={12} />
+            <span>{t('stream.toolCancelled' as MsgKey)}</span>
           </span>
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-rel-related">
-          {!running && hasFailed && (
-            <span className="inline-flex items-center gap-rel-tight rounded-full bg-diff-del-bg px-inset-xs py-0 leading-4 font-label text-[11px] text-diff-del">
-              <Icon name="error" size={12} />
-              <span>{t('stream.toolFailed' as MsgKey)}</span>
-            </span>
-          )}
-          {!running && hasCancelled && (
-            <span className="inline-flex items-center gap-rel-tight rounded-full bg-amber-500/15 px-inset-xs py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
-              <Icon name="cancel" size={12} />
-              <span>{t('stream.toolCancelled' as MsgKey)}</span>
-            </span>
-          )}
-          {running && (
+        )}
+        {running && (
+          <span className="inline-flex shrink-0 items-center gap-1 font-label text-[11px] tabular-nums text-on-surface-variant/80">
             <Icon name="progress_activity" size={13} spin className="shrink-0 text-status-running" />
-          )}
-        </span>
+            {typeof startedAtMs === 'number' && (
+              <span>{formatTurnDuration(liveElapsedMs, true)}</span>
+            )}
+          </span>
+        )}
       </button>
 
       {livePreview && (
-        <div className="pl-5 font-code text-code-sm text-on-surface-variant truncate">
+        <div className="ml-2 border-l border-hairline/70 pl-3 font-code text-code-sm text-on-surface-variant/85 truncate">
           {livePreview}
         </div>
       )}
 
       <Expandable open={open}>
         {(open || everOpened) && (
-          <div className="mt-rel-tight flex flex-col gap-rel-sibling border-l border-hairline pl-inset-sm ml-rel-related">
+          <div className="mt-1 ml-2 flex flex-col gap-1 border-l border-hairline/70 pl-3">
             {steps.map((s) =>
               s.kind === 'tools' ? (
-                <div key={s.id} className="flex flex-col gap-gutter-xs">
+                <div key={s.id} className="flex flex-col gap-1">
                   {s.calls.map((c) => (
                     <PluginSlotHost
                       key={c.item_id}
@@ -303,6 +346,17 @@ export const WorkLogGroup = memo(function WorkLogGroup({
           </div>
         )}
       </Expandable>
+      {viewedImages.length > 0 && (
+        <div className="mt-1">
+          <ViewedImagesStrip
+            images={viewedImages}
+            client={client}
+            threadId={threadId}
+            defaultOpen
+            showHeader
+          />
+        </div>
+      )}
       <ToolResultCards calls={allCalls} onOpenFile={onOpenFile} />
     </div>
   );

@@ -5,7 +5,7 @@
  * `RunToolCard` smoothly auto-scrolls incremental `shell` `stdout`/`stderr`
  * output chunks while streaming and distinguishes cancelled/failed badges.
  */
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { TobiRpcClient } from '../../../rpc/client';
 import { useI18n, type MsgKey } from '../../i18n';
 import { AnsiText } from '../ansi';
@@ -75,9 +75,11 @@ function dedupeStdout(stdout?: string, stderr?: string): string | undefined {
   return stdout;
 }
 
+const SHELL_PREVIEW_TAIL_LINES = 7;
+
 /**
- * Renders shell/command invocation header, status badges, and auto-scrolling
- * ANSI/live output stream.
+ * Renders Codex-style shell/command card with top fade-out tail preview,
+ * centered `•••` expand pill, auto-scrolling live stream, and bottom status.
  */
 export const RunToolCard = memo(function RunToolCard({
   cmd,
@@ -104,6 +106,7 @@ export const RunToolCard = memo(function RunToolCard({
 }) {
   const { t } = useI18n();
   const outputRef = useRef<HTMLDivElement>(null);
+  const [showFullOutput, setShowFullOutput] = useState(false);
   const cwd = typeof args.cwd === 'string' && args.cwd ? args.cwd : null;
   const timeoutRaw = numOr(args.timeout_s) ?? numOr(args.timeout);
   const timeoutLabel =
@@ -116,6 +119,26 @@ export const RunToolCard = memo(function RunToolCard({
   const hasOutput = Boolean(effectiveStdout || stderr);
   const isStreaming = !completed && !cancelled && !failed;
 
+  const combinedText = useMemo(() => {
+    if (effectiveStdout && stderr) return `${effectiveStdout}\n${stderr}`;
+    return effectiveStdout || stderr || '';
+  }, [effectiveStdout, stderr]);
+
+  const { isLongOutput, tailPreview } = useMemo(() => {
+    if (!combinedText) return { isLongOutput: false, tailPreview: '' };
+    const lines = combinedText.replace(/\r\n/g, '\n').split('\n');
+    while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    if (lines.length <= SHELL_PREVIEW_TAIL_LINES + 1) {
+      return { isLongOutput: false, tailPreview: combinedText };
+    }
+    return {
+      isLongOutput: true,
+      tailPreview: lines.slice(-SHELL_PREVIEW_TAIL_LINES).join('\n'),
+    };
+  }, [combinedText]);
+
+  const useCollapsedPreview = !isStreaming && isLongOutput && !showFullOutput;
+
   // Smoothly auto-scroll shell output as incremental stdout/stderr chunks arrive.
   useEffect(() => {
     const el = outputRef.current;
@@ -124,92 +147,148 @@ export const RunToolCard = memo(function RunToolCard({
   }, [isStreaming, effectiveStdout, stderr]);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-hairline bg-surface-container-lowest">
-      {cmd !== null && (
-        <div
-          className={cx(
-            'flex items-start gap-2 bg-surface-container-low/80 px-3 py-2',
-            hasOutput || completed || cancelled || failed ? 'border-b border-hairline/70' : '',
+    <div className="overflow-hidden rounded-xl border border-hairline/80 bg-surface-container-low/70">
+      <div className="flex items-center justify-between gap-2 px-3 pt-2 pb-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-label text-label-sm text-on-surface-variant">Shell</span>
+          {cwd && (
+            <span
+              title={cwd}
+              className="max-w-[180px] truncate rounded-sm bg-surface-container px-1 py-0 font-code text-[11px] text-on-surface-variant"
+            >
+              {cwd}
+            </span>
           )}
-        >
-          <span className="select-none font-code text-code-sm text-on-surface-variant">$</span>
+          {timeoutLabel && (
+            <span className="rounded-sm bg-surface-container px-1 py-0 font-code text-[11px] text-on-surface-variant tabular-nums">
+              {timeoutLabel}
+            </span>
+          )}
+        </div>
+        {cmd !== null && (
+          <Tooltip label="Copy command">
+            <button
+              type="button"
+              onClick={onCopyCmd}
+              aria-label="Copy command"
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+            >
+              <Icon name={copiedCmd ? 'check' : 'content_copy'} size={13} />
+            </button>
+          </Tooltip>
+        )}
+      </div>
+
+      {cmd !== null && (
+        <div className="flex items-start gap-2 px-3 pb-2">
+          <span className="select-none font-code text-code-sm text-on-surface-variant/80">$</span>
           <span className="min-w-0 flex-1 whitespace-pre-wrap break-all font-code text-code-sm text-on-surface selectable">
             {cmd}
           </span>
-          <div className="flex shrink-0 items-center gap-1">
-            {cwd && (
-              <span
-                title={cwd}
-                className="max-w-[140px] truncate rounded-sm bg-surface-container px-1 py-0 font-code text-[11px] text-on-surface-variant"
-              >
-                {cwd}
-              </span>
-            )}
-            {timeoutLabel && (
-              <span className="rounded-sm bg-surface-container px-1 py-0 font-code text-[11px] text-on-surface-variant tabular-nums">
-                {timeoutLabel}
-              </span>
-            )}
-            {isStreaming && (
-              <span className="inline-flex items-center gap-rel-tight rounded-sm bg-status-running/15 px-inset-xs py-0 leading-4 font-label text-[11px] text-status-running">
-                <Icon name="progress_activity" size={11} spin />
-                <span>{t('stream.toolStreaming' as MsgKey)}</span>
-              </span>
-            )}
-            {cancelled && (
-              <span className="rounded-sm bg-amber-500/15 px-inset-xs py-0 leading-4 font-label text-[11px] text-amber-600 dark:text-amber-400">
-                {t('stream.toolCancelled' as MsgKey)}
-              </span>
-            )}
-            {failed && !cancelled && (
-              <span className="rounded-sm bg-diff-del-bg px-inset-xs py-0 leading-4 font-label text-[11px] text-diff-del">
-                {t('stream.toolFailed' as MsgKey)}
-              </span>
-            )}
-            {exitCode != null && exitCode !== 0 && (
-              <span className="rounded-sm bg-diff-del-bg px-1 py-0 font-code text-[11px] text-diff-del tabular-nums">
-                exit {exitCode}
-              </span>
-            )}
-            <Tooltip label="Copy command">
-              <button
-                type="button"
-                onClick={onCopyCmd}
-                aria-label="Copy command"
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
-              >
-                <Icon name={copiedCmd ? 'check' : 'content_copy'} size={13} />
-              </button>
-            </Tooltip>
-          </div>
         </div>
       )}
 
-      {hasOutput ? (
-        <ScrollArea
-          axis="both"
-          variant="compact"
-          noEndClearance
-          viewportRef={outputRef}
-          viewportClassName="max-h-64 p-3"
-        >
-          <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
-            {effectiveStdout && (isStreaming && !/\x1b\[/.test(effectiveStdout) ? <LiveToolText text={effectiveStdout} /> : <AnsiText text={effectiveStdout} />)}
-            {effectiveStdout && stderr ? '\n' : null}
-            {stderr && (isStreaming && !/\x1b\[/.test(stderr) ? <LiveToolText text={stderr} className="text-diff-del" /> : <AnsiText text={stderr} className="text-diff-del" />)}
-          </pre>
-        </ScrollArea>
-      ) : (
-        (completed || cancelled || failed) && (
-          <div className="px-3 py-2 font-body text-body-sm text-on-surface-variant">
-            {cancelled
-              ? t('stream.toolCancelled' as MsgKey)
-              : failed
-                ? t('stream.toolFailed' as MsgKey)
-                : 'No output'}
-          </div>
-        )
+      {hasOutput && (
+        <div className="relative px-3 pb-2">
+          {useCollapsedPreview ? (
+            <>
+              <div
+                className="overflow-hidden"
+                style={{
+                  WebkitMaskImage:
+                    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 28%, black 60%, black 100%)',
+                  maskImage:
+                    'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 28%, black 60%, black 100%)',
+                }}
+              >
+                <pre className="overflow-x-auto whitespace-pre font-code text-code-sm text-on-surface/90 selectable">
+                  <AnsiText text={tailPreview} />
+                </pre>
+              </div>
+              <div className="mt-1 flex justify-center">
+                <Tooltip label={t('stream.toolShowFullOutput' as MsgKey)}>
+                  <button
+                    type="button"
+                    onClick={() => setShowFullOutput(true)}
+                    aria-label={t('stream.toolShowFullOutput' as MsgKey)}
+                    className="inline-flex h-7 items-center justify-center rounded-full border border-hairline bg-surface-container-lowest px-3 text-on-surface-variant shadow-sm transition-colors hover:bg-surface-container hover:text-on-surface"
+                  >
+                    <Icon name="more_horiz" size={16} />
+                  </button>
+                </Tooltip>
+              </div>
+            </>
+          ) : (
+            <>
+              <ScrollArea
+                axis="both"
+                variant="compact"
+                noEndClearance
+                viewportRef={outputRef}
+                viewportClassName="max-h-72"
+              >
+                <pre className="whitespace-pre-wrap font-code text-code-sm text-on-surface selectable">
+                  {effectiveStdout &&
+                    (isStreaming && !/\x1b\[/.test(effectiveStdout) ? (
+                      <LiveToolText text={effectiveStdout} />
+                    ) : (
+                      <AnsiText text={effectiveStdout} />
+                    ))}
+                  {effectiveStdout && stderr ? '\n' : null}
+                  {stderr &&
+                    (isStreaming && !/\x1b\[/.test(stderr) ? (
+                      <LiveToolText text={stderr} className="text-diff-del" />
+                    ) : (
+                      <AnsiText text={stderr} className="text-diff-del" />
+                    ))}
+                </pre>
+              </ScrollArea>
+              {!isStreaming && isLongOutput && (
+                <div className="mt-2 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowFullOutput(false)}
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-hairline bg-surface-container-lowest px-3 font-label text-[11px] text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                  >
+                    <span>{t('stream.toolCollapseOutput' as MsgKey)}</span>
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       )}
+
+      <div className="flex items-center justify-end gap-2 px-3 pb-2">
+        {isStreaming && (
+          <span className="inline-flex items-center gap-1 font-label text-[11px] text-status-running">
+            <Icon name="progress_activity" size={12} spin />
+            <span>{t('stream.toolStreaming' as MsgKey)}</span>
+          </span>
+        )}
+        {cancelled && (
+          <span className="inline-flex items-center gap-1 font-label text-[11px] text-amber-600 dark:text-amber-400">
+            <Icon name="cancel" size={12} />
+            <span>{t('stream.toolCancelled' as MsgKey)}</span>
+          </span>
+        )}
+        {failed && !cancelled && (
+          <span className="inline-flex items-center gap-1 font-label text-[11px] text-diff-del tabular-nums">
+            <Icon name="close" size={12} />
+            <span>
+              {exitCode != null && exitCode !== 0
+                ? `${t('stream.toolFailed' as MsgKey)} (exit ${exitCode})`
+                : t('stream.toolFailed' as MsgKey)}
+            </span>
+          </span>
+        )}
+        {completed && !failed && !cancelled && (
+          <span className="inline-flex items-center gap-1 font-label text-[11px] text-on-surface-variant/80">
+            <Icon name="check" size={12} />
+            <span>{t('stream.toolSucceeded' as MsgKey)}</span>
+          </span>
+        )}
+      </div>
     </div>
   );
 });

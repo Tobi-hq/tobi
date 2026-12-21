@@ -40,13 +40,15 @@ export function SettingsCategoryHeader({
   const subtitle =
     category === 'archived'
       ? t('settings.cat.archivedDesc')
-      : category === 'credits'
-        ? t('settings.cat.creditsDesc')
-        : scope === 'user'
-          ? t('settings.changesImmediate')
-          : locale === 'zh'
-            ? `正在编辑项目 ${activeProject} 的独立配置 (.tobi/config.toml)`
-            : `Editing project overrides for ${activeProject} (.tobi/config.toml)`;
+      : category === 'storage'
+        ? t('settings.cat.storageDesc' as MsgKey)
+        : category === 'credits'
+          ? t('settings.cat.creditsDesc')
+          : scope === 'user'
+            ? t('settings.changesImmediate')
+            : locale === 'zh'
+              ? `正在编辑项目 ${activeProject} 的独立配置 (.tobi/config.toml)`
+              : `Editing project overrides for ${activeProject} (.tobi/config.toml)`;
 
   return (
     <div className="flex flex-wrap items-start justify-between gap-gutter-md">
@@ -57,7 +59,7 @@ export function SettingsCategoryHeader({
         <p className="font-body text-body-sm text-on-surface-variant">{subtitle}</p>
       </div>
 
-      {category !== 'archived' && category !== 'credits' && (
+      {category !== 'archived' && category !== 'storage' && category !== 'credits' && (
         <div className="flex items-center gap-gutter-xs">
           {scope === 'project' && (
             <div ref={projectMenuRef} className="relative">

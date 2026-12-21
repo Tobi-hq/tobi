@@ -142,6 +142,7 @@ async def execute_tool_batch(
     ) -> dict[str, Any]:
         async def _exec() -> dict[str, Any]:
             parse_error = getattr(tc, "parse_error", None)
+            result_images: list[dict[str, Any]] = []
             if parse_error:
                 err_msg = _format_malformed_args_error(tc, truncated=is_truncated)
                 res_dict: dict[str, Any] = {
@@ -158,6 +159,21 @@ async def execute_tool_batch(
                 st._active_tool_use_id = tc.id or tc_item_id
                 try:
                     res = await kernel._execute_tool(st, turn_id, tc.name, tc.arguments)
+                    raw_imgs = getattr(res, "images", None)
+                    if isinstance(raw_imgs, list):
+                        for img in raw_imgs:
+                            if (
+                                isinstance(img, dict)
+                                and img.get("type") == "image"
+                                and img.get("base64")
+                            ):
+                                result_images.append(
+                                    {
+                                        "type": "image",
+                                        "mime_type": str(img.get("mime_type") or "image/png"),
+                                        "base64": str(img.get("base64") or ""),
+                                    }
+                                )
                     res_dict = res.to_dict() if hasattr(res, "to_dict") else dict(res)
                     item_status = "completed"
                 except RpcError as exc:
@@ -247,6 +263,7 @@ async def execute_tool_batch(
                 "tc": tc,
                 "out_text": out_text,
                 "llm_out_text": llm_out_text,
+                "images": result_images,
                 "ok": ok,
                 "meta": meta,
                 "parse_error": parse_error,
@@ -346,11 +363,17 @@ async def execute_tool_batch(
                         "tool calls compact.]"
                     )
 
+                item_images = item_res.get("images") or []
+                tool_content: Any = (
+                    [{"type": "text", "text": llm_out_text}, *item_images]
+                    if item_images
+                    else llm_out_text
+                )
                 tool_msg = {
                     "role": "tool",
                     "tool_call_id": tc.id or f"call_{idx}",
                     "name": tc.name,
-                    "content": llm_out_text,
+                    "content": tool_content,
                 }
                 st.engine.append_turn(
                     {
@@ -391,11 +414,17 @@ async def execute_tool_batch(
             rem_id = rem_tc.id or f"call_{rem_idx}"
             done_res = completed_wave_results.get(rem_idx)
             if done_res is not None:
+                done_images = done_res.get("images") or []
+                done_content: Any = (
+                    [{"type": "text", "text": done_res["llm_out_text"]}, *done_images]
+                    if done_images
+                    else done_res["llm_out_text"]
+                )
                 rem_msg = {
                     "role": "tool",
                     "tool_call_id": rem_id,
                     "name": rem_tc.name,
-                    "content": done_res["llm_out_text"],
+                    "content": done_content,
                 }
                 rem_meta = done_res["meta"]
                 rem_raw = done_res["out_text"]

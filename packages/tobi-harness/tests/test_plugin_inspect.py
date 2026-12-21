@@ -157,7 +157,11 @@ def test_marketplace_http_first_sync_and_github_tarball_install(
     def _fake_urlopen(req: urllib.request.Request, timeout: float = 30.0) -> _Resp:
         del timeout
         seen_urls.append(req.full_url)
-        if req.full_url == "https://raw.githubusercontent.com/tobi-hq/marketplace/main/index.json":
+        if req.full_url.startswith(
+            "https://raw.githubusercontent.com/tobi-hq/marketplace/main/index.json?t="
+        ):
+            assert req.get_header("Cache-control") == "no-cache"
+            assert req.get_header("Pragma") == "no-cache"
             return _Resp(json.dumps(index_payload).encode("utf-8"))
         if (
             req.full_url
