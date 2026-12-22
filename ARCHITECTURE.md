@@ -322,16 +322,29 @@ Tobi adopts Codex-style orthogonal `SandboxPolicy` $\times$ `ApprovalPolicy` pri
 Before every mutating `Turn`, `tobi-harness` captures a lightweight Git snapshot (`git write-tree` / shadow ref under `refs/tobi/checkpoints/<thread_id>/<turn_id>`) without modifying `HEAD`, the user's staging index, or working branch history.
 - If a Turn goes sideways, `turn.rollback` restores the workspace tree to any prior Turn checkpoint and advances/forks the thread cleanly.
 
-### 6.2 Unified `SandboxBackend` / `SandboxSession` & OS Sandbox Roadmap
+### 6.2 Unified `SandboxBackend` / `SandboxSession`, Scale API & OS Sandbox Roadmap
 
-Native OS sandboxes, local containers (Docker/Podman), and remote/cloud sandboxes all implement the unified `SandboxBackend` / `SandboxSession` seam ([docs/PLUGINS.md](docs/PLUGINS.md#5-sandbox-plugin-specification-local-os-containers--remotecloud)), supporting `exec`, `fs` (`host_shared` or `proxied` with single-RTT `apply_patch`/`grep`/`glob`), `git` / `checkpoint`, and `suspend`/`resume` lifecycle hooks:
+Native OS sandboxes, built-in local containers, and optional plugin-provided remote/cloud sandboxes implement the unified `SandboxBackend` / `SandboxSession` seam ([docs/PLUGINS.md](docs/PLUGINS.md#5-sandbox-plugin-specification-local-os-containers--remotecloud)), supporting `exec`, `fs` (`host_shared` or `proxied` with single-RTT `apply_patch`/`grep`/`glob`), `git` / `checkpoint`, and optional lifecycle/Scale hooks. The repository ships three built-in backends—`local-os`, `docker`, and `sandbox-oci`; remote/cloud execution is a Stable Tier plugin extension point with **no bundled cloud provider**:
 
 | Platform / Kind | Mechanism | Key Isolation Properties |
 |---|---|---|
 | **macOS** (`local_os`) | `sandbox-exec` (Seatbelt profiles) | Workspace-write allowlist, read-only `.git` protection, configurable network deny (`host_shared`). |
 | **Linux** (`local_os`) | `bwrap` (Bubblewrap user namespaces) | Bind-mount workspace RW, `.git` RO overlay, isolated `/tmp`, unprivileged PID/net namespaces (`host_shared`). |
 | **Windows** (`local_os`) | Write-Restricted Token + Synthetic SID ACL helper binary (Apache-2.0) | Native Win32 restricted token helper granting write ACLs exclusively to the workspace root while keeping `.git` and system paths read-only (`host_shared`)—requiring zero Docker Desktop or Hyper-V overhead. |
-| **Containers & Remote Cloud** (`local_container` / `remote_cloud`) | Sandbox plugins via `tobi-plugin-host` (`SandboxSession`) | Supports `proxied` FS/Git/checkpoint routing, native container/microVM snapshots, and `suspend`/`resume` while honoring `thread.create` binding and 3-tier policy honesty. |
+| **Local OCI containers** (`sandbox-oci`, `local_container`, `host_shared`) | Built-in wrapper around an available OCI runtime: Apple `container` (macOS 26+ Apple Silicon), Docker/Podman, or user WSL2 Docker/Podman on Windows, plus explicit `engine`/`docker_host`/`wsl_distro`/`runtime` selection | Three-tier storage (host bind-mounted source, named tier-2 volumes for declared `artifacts`, tier-3 dependency image `tobi-env/<workspace_slug>:<env_hash>` under `${TOBI_PERSISTENT_ROOT}/tobi-deps`), policy-scoped network and `.git` protection, trusted `.tobi/env.yaml` builds, snapshots, artifact relay, fork, and package mutations. No native checkpoints, suspend/resume, port forwarding, file sync, PTY forwarding, or target discovery are advertised. |
+| **Containers & Remote Cloud** (`local_container` / `remote_cloud`, optional plugin) | Plugin-provided via `tobi-plugin-host` (`SandboxSession`) | Supports `proxied` FS/Git/checkpoint routing, optional Scale API methods, native container/microVM snapshots, and `suspend`/`resume` only when the plugin actually implements and declares them. `sandbox-oci` remains `host_shared` local-container execution; remote workspace staging and cloud providers are not implemented by the built-in backend. |
+
+#### Scalable Sandbox Environments (`.tobi/env.yaml` & Scale API)
+
+The Scale API is an additive, capability-gated layer over the same seam, exposed through 12 `sandbox.*` RPCs ([docs/PROTOCOL.md](docs/PROTOCOL.md)) and optional `tobi-plugin-sdk` v1 methods ([docs/PLUGINS.md](docs/PLUGINS.md#5-sandbox-plugin-specification-local-os-containers--remotecloud)). `sandbox-oci` is the only built-in backend that currently advertises `supports_env_build`, `supports_snapshots`, `supports_fork`, and `supports_artifact_relay`; `local-os` and `docker` advertise none of these and return `-32033 SANDBOX_CAPABILITY_UNSUPPORTED` for gated operations.
+
+Security and resource boundaries for this layer are explicit:
+
+- **Trust before execution:** `.tobi/env.yaml` is untrusted until its raw file SHA-256 is pinned via `sandbox.env.trust` in SQLite (`env_trust`). Builds re-verify that pin before running any setup step and fail with `-32031 SANDBOX_ENV_UNTRUSTED` if the file is untrusted or changed.
+- **Deterministic build identity:** `env_hash` is a 12-hex SHA-256 over tier-3 inputs only (`base`, `dockerfile`, `deps_dir`, `setup`, `secrets.build`, and declared lockfile contents); runtime-only `vars`, `network.ports`, `secrets.runtime`, and `gc` changes do not invalidate the built base.
+- **Minimal build context & secret hygiene:** generated OCI builds keep dependencies outside `/workspace` (`${TOBI_PERSISTENT_ROOT}/tobi-deps`), stage only required inputs, avoid baking source or runtime vars into layers, pass declared build secrets through ephemeral secret mounts, and redact secret values from build logs. Status reports secret **key names** only, never values.
+- **Workspace/relay containment:** contract paths (`dockerfile`, `lockfiles`, `artifacts`) must remain workspace-relative without traversal/symlink escape; `deps_dir` must stay strictly inside the backend's absolute `persistent_root` and outside `/workspace`. Artifact relay operations accept only `host` or `relay` destinations and, on `sandbox-oci`, only paths under declared `artifacts` roots.
+- **Conservative GC:** `env_gc` removes only labeled, workspace-scoped managed resources beyond `keep_previous_bases`, protecting active session hashes/containers/volumes/relays and never pruning unmanaged resources or persistent tier-2 volumes.
 
 ### 6.3 Background Automations & OS Daemon (`tobi daemon`)
 

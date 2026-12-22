@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from dataclasses import dataclass
 from typing import Any
@@ -10,14 +11,21 @@ from .protocol import (
     METHOD_NOT_FOUND,
     SANDBOX_BACKEND_NOT_FOUND,
     ProtocolError,
+    SandboxArtifactExportParams,
+    SandboxArtifactImportParams,
     SandboxBackendTargetsParams,
     SandboxCheckpointCreateParams,
     SandboxCheckpointRestoreParams,
     SandboxCreateParams,
+    SandboxEnvBuildParams,
+    SandboxEnvGcParams,
     SandboxExecCancelParams,
     SandboxExecStartParams,
+    SandboxForkParams,
     SandboxFsParams,
     SandboxGitDiffParams,
+    SandboxPackagesListParams,
+    SandboxPackagesMutateParams,
     SandboxPortForwardParams,
     SandboxPortUnforwardParams,
     SandboxPtyCloseParams,
@@ -25,6 +33,9 @@ from .protocol import (
     SandboxPtyResizeParams,
     SandboxPtyWriteParams,
     SandboxSessionIdParams,
+    SandboxSnapshotDeleteParams,
+    SandboxSnapshotListParams,
+    SandboxSnapshotSaveParams,
     SandboxSyncNowParams,
     SandboxSyncStartParams,
     SandboxSyncStopParams,
@@ -34,6 +45,7 @@ from .sandbox import (
     FileSyncRequest,
     PortForwardRequest,
     PtyOpenRequest,
+    SandboxBackend,
     SandboxSession,
     SessionCreateRequest,
 )
@@ -425,3 +437,371 @@ class SandboxWorkerMixin:
             )
         closed = await act.session.pty_close(req.pty_id)
         return {"ok": bool(closed)}
+
+    # -- Scale API dispatch (docs/ENVIRONMENT.md §5) -------------------------
+
+    def _scale_backend(
+        self, backend_id: str, session_id: str | None = None
+    ) -> tuple[str, str, SandboxBackend, _ActiveSession | None]:
+        act: _ActiveSession | None = None
+        resolved = backend_id
+        if session_id:
+            act = self._resolve_session(session_id)
+            if act.backend_id:
+                resolved = act.backend_id
+        entry = self._backends.get(resolved)
+        if entry is None:
+            raise ProtocolError(SANDBOX_BACKEND_NOT_FOUND, f"Unknown sandbox backend: {resolved!r}")
+        plugin_id, backend = entry
+        return plugin_id, resolved, backend, act
+
+    @staticmethod
+    def _has_backend_method(backend: SandboxBackend, method: str) -> bool:
+        return getattr(type(backend), method, None) is not getattr(SandboxBackend, method, None)
+
+    @staticmethod
+    def _has_session_method(session: SandboxSession, method: str) -> bool:
+        return getattr(type(session), method, None) is not getattr(SandboxSession, method, None)
+
+    @staticmethod
+    def _scale_unsupported(backend_id: str, capability: str, method: str) -> ProtocolError:
+        return ProtocolError(
+            METHOD_NOT_FOUND,
+            f"Sandbox backend {backend_id!r} does not support {method}",
+            {"backend_id": backend_id, "capability": capability, "method": method},
+        )
+
+    @staticmethod
+    def _scale_dict(raw: Any) -> dict[str, Any]:
+        if raw is None:
+            return {}
+        if hasattr(raw, "model_dump"):
+            return dict(raw.model_dump())
+        if isinstance(raw, dict):
+            return dict(raw)
+        return {}
+
+    async def _sandbox_env_build(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxEnvBuildParams.model_validate(params)
+        plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "env_build"):
+            raise self._scale_unsupported(backend_id, "env_build", "env_build")
+
+        log_lines: list[str] = []
+        pending_tasks: list[asyncio.Task[Any]] = []
+
+        async def _emit_log(line: str) -> None:
+            await self.send_notification(
+                "stream.chunk",
+                {
+                    "plugin_id": plugin_id,
+                    "stream": "progress",
+                    "chunk": line,
+                    "backend_id": backend_id,
+                    "env_hash": req.env_hash,
+                    "request_id": req.request_id,
+                },
+            )
+
+        def on_log(line: Any) -> asyncio.Task[Any]:
+            text = str(line)
+            log_lines.append(text)
+            task = asyncio.get_running_loop().create_task(_emit_log(text))
+            pending_tasks.append(task)
+            return task
+
+        error: str | None = None
+        unsupported = False
+        raw: Any = None
+        try:
+            raw = await backend.env_build(
+                req.workspace_root,
+                req.env_hash,
+                dict(req.contract),
+                config=dict(req.config) or None,
+                force=req.force,
+                on_log=on_log,
+            )
+        except NotImplementedError:
+            unsupported = True
+        except Exception as exc:  # noqa: BLE001
+            error = f"{type(exc).__name__}: {exc}"
+        if pending_tasks:
+            await asyncio.gather(*pending_tasks, return_exceptions=True)
+        if unsupported:
+            raise self._scale_unsupported(backend_id, "env_build", "env_build")
+
+        data = self._scale_dict(raw)
+        if error is None and data.get("error"):
+            error = str(data["error"])
+        ok = error is None and bool(data.get("ok", True))
+        logs = data.get("logs") or "\n".join(log_lines)
+        out: dict[str, Any] = {
+            "workspace_root": req.workspace_root,
+            "backend_id": backend_id,
+            "env_hash": req.env_hash,
+            "ok": ok,
+            "image_ref": data.get("image_ref"),
+            "logs": str(logs),
+            "gc_removed": [str(x) for x in (data.get("gc_removed") or [])],
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        if error is not None:
+            out["ok"] = False
+            out["error"] = error
+        return out
+
+    async def _sandbox_env_gc(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxEnvGcParams.model_validate(params)
+        _plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "env_gc"):
+            raise self._scale_unsupported(backend_id, "env_build", "env_gc")
+        try:
+            raw = await backend.env_gc(
+                req.workspace_root,
+                req.env_hash,
+                config=dict(req.config) or None,
+                prune_orphans=req.prune_orphans,
+            )
+        except NotImplementedError as exc:
+            raise self._scale_unsupported(backend_id, "env_build", "env_gc") from exc
+        data = self._scale_dict(raw)
+        return {
+            "removed_images": [str(x) for x in (data.get("removed_images") or [])],
+            "removed_containers": [str(x) for x in (data.get("removed_containers") or [])],
+            "removed_volumes": [str(x) for x in (data.get("removed_volumes") or [])],
+            "skipped": [str(x) for x in (data.get("skipped") or [])],
+        }
+
+    async def _sandbox_snapshot_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSnapshotListParams.model_validate(params)
+        _plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "snapshot_list"):
+            raise self._scale_unsupported(backend_id, "snapshots", "snapshot_list")
+        try:
+            raw = await backend.snapshot_list(req.workspace_root, config=dict(req.config) or None)
+        except NotImplementedError as exc:
+            raise self._scale_unsupported(backend_id, "snapshots", "snapshot_list") from exc
+        if isinstance(raw, (list, tuple)):
+            items: list[Any] = list(raw)
+        else:
+            data = self._scale_dict(raw)
+            items = list(data.get("snapshots") or [])
+        return {
+            "backend_id": backend_id,
+            "snapshots": [self._scale_dict(item) for item in items],
+        }
+
+    async def _sandbox_snapshot_save(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSnapshotSaveParams.model_validate(params)
+        _plugin_id, backend_id, backend, act = self._scale_backend(req.backend_id, req.session_id)
+        raw: Any = None
+        if act is not None and self._has_session_method(act.session, "snapshot_save"):
+            try:
+                raw = await act.session.snapshot_save(req.name, include_tier2=req.include_tier2)
+            except NotImplementedError as exc:
+                raise self._scale_unsupported(backend_id, "snapshots", "snapshot_save") from exc
+        else:
+            if not self._has_backend_method(backend, "snapshot_save"):
+                raise self._scale_unsupported(backend_id, "snapshots", "snapshot_save")
+            try:
+                raw = await backend.snapshot_save(
+                    req.thread_id,
+                    req.workspace_root,
+                    req.name,
+                    include_tier2=req.include_tier2,
+                    config=dict(req.config) or None,
+                )
+            except NotImplementedError as exc:
+                raise self._scale_unsupported(backend_id, "snapshots", "snapshot_save") from exc
+        data = self._scale_dict(raw)
+        out: dict[str, Any] = {
+            "snapshot_id": str(data.get("snapshot_id") or ""),
+            "name": str(data.get("name") or req.name),
+            "backend_id": backend_id,
+            "thread_id": req.thread_id,
+            "created_at": data.get("created_at"),
+            "env_hash": data.get("env_hash"),
+            "includes_tier2": bool(data.get("includes_tier2", req.include_tier2)),
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def _sandbox_snapshot_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxSnapshotDeleteParams.model_validate(params)
+        _plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "snapshot_delete"):
+            raise self._scale_unsupported(backend_id, "snapshots", "snapshot_delete")
+        try:
+            raw = await backend.snapshot_delete(req.snapshot_id, config=dict(req.config) or None)
+        except NotImplementedError as exc:
+            raise self._scale_unsupported(backend_id, "snapshots", "snapshot_delete") from exc
+        if isinstance(raw, dict):
+            deleted = bool(raw.get("deleted", raw))
+        else:
+            deleted = bool(raw)
+        return {"backend_id": backend_id, "snapshot_id": req.snapshot_id, "deleted": deleted}
+
+    async def _sandbox_fork(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxForkParams.model_validate(params)
+        _plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "fork"):
+            raise self._scale_unsupported(backend_id, "fork", "fork")
+        try:
+            raw = await backend.fork(
+                req.source_thread_id,
+                req.snapshot_id,
+                req.count,
+                req.workspace_mode,
+                req.relay_artifacts,
+                workspace_root=req.workspace_root,
+                config=dict(req.config) or None,
+            )
+        except NotImplementedError as exc:
+            raise self._scale_unsupported(backend_id, "fork", "fork") from exc
+        data = self._scale_dict(raw)
+        raw_instances: Any = raw if isinstance(raw, (list, tuple)) else data.get("instances")
+        instances = [self._scale_dict(item) for item in (raw_instances or [])]
+        out: dict[str, Any] = {
+            "backend_id": backend_id,
+            "count": int(data.get("count") or req.count),
+            "workspace_mode": str(data.get("workspace_mode") or req.workspace_mode),
+            "instances": instances,
+        }
+        if data.get("relay_id"):
+            out["relay_id"] = data["relay_id"]
+        return out
+
+    async def _sandbox_artifact_export(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxArtifactExportParams.model_validate(params)
+        _plugin_id, backend_id, backend, act = self._scale_backend(req.backend_id, req.session_id)
+        raw: Any = None
+        if act is not None and self._has_session_method(act.session, "artifact_export"):
+            try:
+                raw = await act.session.artifact_export(req.paths, req.destination)
+            except NotImplementedError as exc:
+                raise self._scale_unsupported(
+                    backend_id, "artifact_relay", "artifact_export"
+                ) from exc
+        else:
+            if not self._has_backend_method(backend, "artifact_export"):
+                raise self._scale_unsupported(backend_id, "artifact_relay", "artifact_export")
+            try:
+                raw = await backend.artifact_export(
+                    req.thread_id,
+                    req.workspace_root,
+                    req.paths,
+                    req.destination,
+                    config=dict(req.config) or None,
+                )
+            except NotImplementedError as exc:
+                raise self._scale_unsupported(
+                    backend_id, "artifact_relay", "artifact_export"
+                ) from exc
+        data = self._scale_dict(raw)
+        files = [self._scale_dict(item) for item in (data.get("files") or [])]
+        total = data.get("total_bytes")
+        if total is None:
+            total = sum(int(item.get("size_bytes") or 0) for item in files)
+        out: dict[str, Any] = {
+            "thread_id": req.thread_id,
+            "backend_id": backend_id,
+            "destination": str(data.get("destination") or req.destination),
+            "files": files,
+            "total_bytes": int(total or 0),
+        }
+        if data.get("relay_id"):
+            out["relay_id"] = data["relay_id"]
+        return out
+
+    async def _sandbox_artifact_import(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxArtifactImportParams.model_validate(params)
+        _plugin_id, backend_id, backend, act = self._scale_backend(req.backend_id, req.session_id)
+        raw: Any = None
+        if act is not None and self._has_session_method(act.session, "artifact_import"):
+            try:
+                raw = await act.session.artifact_import(req.relay_id, req.paths)
+            except NotImplementedError as exc:
+                raise self._scale_unsupported(
+                    backend_id, "artifact_relay", "artifact_import"
+                ) from exc
+        else:
+            if not self._has_backend_method(backend, "artifact_import"):
+                raise self._scale_unsupported(backend_id, "artifact_relay", "artifact_import")
+            try:
+                raw = await backend.artifact_import(
+                    req.thread_id,
+                    req.workspace_root,
+                    req.relay_id,
+                    req.paths,
+                    config=dict(req.config) or None,
+                )
+            except NotImplementedError as exc:
+                raise self._scale_unsupported(
+                    backend_id, "artifact_relay", "artifact_import"
+                ) from exc
+        data = self._scale_dict(raw)
+        paths = [str(p) for p in (data.get("paths") or [])]
+        return {
+            "thread_id": req.thread_id,
+            "backend_id": backend_id,
+            "relay_id": str(data.get("relay_id") or req.relay_id),
+            "files_imported": int(data.get("files_imported") or len(paths) or 0),
+            "bytes_imported": int(data.get("bytes_imported") or 0),
+            "paths": paths,
+        }
+
+    async def _sandbox_packages_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPackagesListParams.model_validate(params)
+        _plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "packages_list"):
+            raise self._scale_unsupported(backend_id, "env_build", "packages_list")
+        try:
+            raw = await backend.packages_list(req.workspace_root, config=dict(req.config) or None)
+        except NotImplementedError as exc:
+            raise self._scale_unsupported(backend_id, "env_build", "packages_list") from exc
+        data = self._scale_dict(raw)
+        out: dict[str, Any] = {
+            "workspace_root": req.workspace_root,
+            "backend_id": backend_id,
+            "managers": [self._scale_dict(m) for m in (data.get("managers") or [])],
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def _sandbox_packages_mutate(self, params: dict[str, Any]) -> dict[str, Any]:
+        req = SandboxPackagesMutateParams.model_validate(params)
+        _plugin_id, backend_id, backend, _act = self._scale_backend(req.backend_id)
+        if not self._has_backend_method(backend, "packages_mutate"):
+            raise self._scale_unsupported(backend_id, "env_build", "packages_mutate")
+        try:
+            raw = await backend.packages_mutate(
+                req.workspace_root,
+                req.manager,
+                req.action,
+                list(req.packages),
+                dev=req.dev,
+                config=dict(req.config) or None,
+            )
+        except NotImplementedError as exc:
+            raise self._scale_unsupported(backend_id, "env_build", "packages_mutate") from exc
+        data = self._scale_dict(raw)
+        ok = bool(data.get("ok", not data.get("error")))
+        out: dict[str, Any] = {
+            "workspace_root": req.workspace_root,
+            "backend_id": backend_id,
+            "manager": req.manager,
+            "action": req.action,
+            "ok": ok,
+            "changed": [str(x) for x in (data.get("changed") or [])],
+            "lockfiles": [str(x) for x in (data.get("lockfiles") or [])],
+            "logs": str(data.get("logs") or ""),
+        }
+        if data.get("error"):
+            out["error"] = str(data["error"])
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out

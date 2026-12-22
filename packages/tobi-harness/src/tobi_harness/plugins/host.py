@@ -77,7 +77,7 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self.on_sandbox_pty_output = on_sandbox_pty_output
         self.on_sandbox_pty_exit = on_sandbox_pty_exit
         self.on_crash = on_crash
-
+        self._progress_listeners: dict[tuple[str, str], list[Callable[[str], Any]]] = {}
         self._proc: asyncio.subprocess.Process | None = None
         self._job: _WindowsJobObject | None = None
         self._read_task: asyncio.Task[None] | None = None
@@ -109,6 +109,29 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
         self._provider_stream_listeners: dict[str, Callable[[dict[str, Any]], Any]] = {}
         self._sandbox_sessions: weakref.WeakSet[Any] = weakref.WeakSet()
         self._stderr_tail: list[str] = []
+
+    def add_progress_listener(
+        self,
+        *,
+        request_id: str,
+        plugin_id: str = "",
+        callback: Callable[[str], Any],
+    ) -> Callable[[], None]:
+        """Subscribe to worker progress logs for one build request/plugin pair."""
+        req_id = str(request_id or "")
+        if not req_id:
+            return lambda: None
+        key = (str(plugin_id or ""), req_id)
+        listeners = self._progress_listeners.setdefault(key, [])
+        listeners.append(callback)
+
+        def _remove() -> None:
+            with contextlib.suppress(ValueError):
+                listeners.remove(callback)
+            if not listeners:
+                self._progress_listeners.pop(key, None)
+
+        return _remove
 
     def register_sandbox_session(self, session: Any) -> None:
         """Track an active ``ProxiedSandboxSession`` for invalidation on host restart."""
@@ -474,6 +497,16 @@ class PluginHostSupervisor(HostSandboxProxyMixin):
                         if asyncio.iscoroutine(res):
                             await res
                     return
+            if method == "stream.chunk" and params.get("stream") == "progress":
+                req_key = str(params.get("request_id") or "")
+                plugin_id = str(params.get("plugin_id") or "")
+                if req_key and plugin_id:
+                    key = (plugin_id, req_key)
+                    for listener in list(self._progress_listeners.get(key, ())):
+                        with contextlib.suppress(Exception):
+                            res = listener(str(params.get("chunk") or ""))
+                            if asyncio.iscoroutine(res):
+                                await res
             cb = {
                 "stream.chunk": self.on_stream_chunk,
                 "ui.updated": self.on_ui_updated,

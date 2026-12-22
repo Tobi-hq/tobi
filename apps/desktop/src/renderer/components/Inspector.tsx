@@ -433,6 +433,7 @@ export const Inspector = memo(function Inspector({
           <InspectorSandboxTab
             client={client}
             threadId={threadId}
+            workspaceRoot={workspaceRoot}
             sandboxStatus={state.sandboxStatus}
             sandboxPorts={state.sandboxPorts}
             sandboxSync={state.sandboxSync}

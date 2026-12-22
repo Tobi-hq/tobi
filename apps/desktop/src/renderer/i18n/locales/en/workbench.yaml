@@ -242,3 +242,108 @@ workbench.sandboxUptime: Uptime
 workbench.sandboxProcesses: Processes
 workbench.sandboxEmptyTitle: No active sandbox session
 workbench.sandboxEmptyDesc: Start a conversation to inspect sandbox metrics and port forwarding.
+
+# ---- sandbox env / scale api ----
+workbench.sandboxArtifactsDestination: Destination
+workbench.sandboxArtifactsDestinationHost: Host machine
+workbench.sandboxArtifactsDestinationRelay: Relay volume
+workbench.sandboxArtifactsEmpty: No configured artifact paths.
+workbench.sandboxArtifactsExport: Export artifacts
+workbench.sandboxArtifactsExported: "Exported {count} file(s), {size}"
+workbench.sandboxArtifactsFailed: "Artifact export failed: {error}"
+workbench.sandboxArtifactsPaths: Configured paths
+workbench.sandboxArtifactsPathsPlaceholder: "Paths (comma separated, empty = all configured)"
+workbench.sandboxArtifactsTitle: Tier-2 Artifacts
+workbench.sandboxEnvArtifacts: Tier-2 artifacts
+workbench.sandboxEnvBase: Base image
+workbench.sandboxEnvBuildAction: Build base
+workbench.sandboxEnvBuildDone: "Built {image}"
+workbench.sandboxEnvBuildFailed: "Build failed: {error}"
+workbench.sandboxEnvBuildLogs: "Build logs ({count})"
+workbench.sandboxEnvBuildLogsEmpty: No build logs yet.
+workbench.sandboxEnvCapabilityArtifacts: This sandbox backend does not support artifact export.
+workbench.sandboxEnvCapabilityFork: This sandbox backend does not support fork/scale.
+workbench.sandboxEnvCapabilityMissing: This sandbox backend does not support env builds.
+workbench.sandboxEnvCapabilityPackages: This sandbox backend does not support dependency management.
+workbench.sandboxEnvCapabilitySnapshots: This sandbox backend does not support snapshots.
+workbench.sandboxEnvDepsDir: Deps dir
+workbench.sandboxEnvEnvFile: Env file
+workbench.sandboxEnvErrBuild: Environment build failed.
+workbench.sandboxEnvErrRuntime: No usable OCI runtime is available.
+workbench.sandboxEnvErrUnsupported: This sandbox backend does not support the requested capability.
+workbench.sandboxEnvErrUntrusted: "Environment config is not trusted; trust .tobi/env.yaml first."
+workbench.sandboxEnvGcAction: Clean old images (GC)
+workbench.sandboxEnvGcCandidates: Reclaimable images
+workbench.sandboxEnvGcFailed: "GC failed: {error}"
+workbench.sandboxEnvGcRemovedContainers: Removed containers
+workbench.sandboxEnvGcRemovedImages: Removed images
+workbench.sandboxEnvGcRemovedVolumes: Removed volumes
+workbench.sandboxEnvGcSkipped: Skipped
+workbench.sandboxEnvGcTitle: GC result
+workbench.sandboxEnvHash: env_hash
+workbench.sandboxEnvHideLogs: Hide logs
+workbench.sandboxEnvInSync: Up to date
+workbench.sandboxEnvKeepPrevious: Keep previous bases
+workbench.sandboxEnvLoadFirst: Environment status is required to check backend capabilities.
+workbench.sandboxEnvLoading: "Loading environment status…"
+workbench.sandboxEnvLockfiles: Lockfiles
+workbench.sandboxEnvMissing: No .tobi/env.yaml in this workspace.
+workbench.sandboxEnvNoWorkspace: "Workspace path is unavailable; environment tools are disabled."
+workbench.sandboxEnvOutOfSync: Out of sync
+workbench.sandboxEnvRebuildAction: Rebuild base
+workbench.sandboxEnvRefresh: Refresh environment status
+workbench.sandboxEnvRetrustAction: Trust updated env.yaml
+workbench.sandboxEnvRuntime: Runtime
+workbench.sandboxEnvRuntimeUnavailable: Runtime unavailable
+workbench.sandboxEnvRuntimeUnknown: Runtime not detected
+workbench.sandboxEnvSha: SHA-256
+workbench.sandboxEnvShowLogs: Show logs
+workbench.sandboxEnvStaleTrust: Changed (re-trust required)
+workbench.sandboxEnvStatusFailed: "Failed to load environment status: {error}"
+workbench.sandboxEnvSyncState: Base status
+workbench.sandboxEnvTitle: Environment & Base Image
+workbench.sandboxEnvTrustAction: Trust env.yaml
+workbench.sandboxEnvTrustFailed: "Trust failed: {error}"
+workbench.sandboxEnvTrustLabel: Trust
+workbench.sandboxEnvTrusted: Trusted
+workbench.sandboxEnvUntrusted: Untrusted
+workbench.sandboxForkAction: Fork instances
+workbench.sandboxForkCount: Instances
+workbench.sandboxForkEmpty: No instances spawned yet.
+workbench.sandboxForkFailed: "Fork failed: {error}"
+workbench.sandboxForkInstances: Spawned instances
+workbench.sandboxForkMode: Workspace mode
+workbench.sandboxForkModeReadonly: Read-only test
+workbench.sandboxForkModeWorktree: Git worktree
+workbench.sandboxForkRelay: Relay tier-2 artifacts
+workbench.sandboxForkRelayId: Relay ID
+workbench.sandboxForkSource: Source
+workbench.sandboxForkSourceThread: Current session
+workbench.sandboxForkTitle: Fork / Scale
+workbench.sandboxPackagesAction: Action
+workbench.sandboxPackagesActionAdd: Add
+workbench.sandboxPackagesActionRemove: Remove
+workbench.sandboxPackagesActionUpgrade: Upgrade
+workbench.sandboxPackagesApply: Apply change
+workbench.sandboxPackagesChanged: Changed
+workbench.sandboxPackagesDev: Dev dependency
+workbench.sandboxPackagesEmpty: No package managers detected.
+workbench.sandboxPackagesFailed: "Package operation failed: {error}"
+workbench.sandboxPackagesInput: Packages (comma or space separated)
+workbench.sandboxPackagesInputPlaceholder: "e.g. rich, pytest"
+workbench.sandboxPackagesLoading: "Loading packages…"
+workbench.sandboxPackagesLockfiles: Updated lockfiles
+workbench.sandboxPackagesLogs: Operation logs
+workbench.sandboxPackagesManager: Manager
+workbench.sandboxPackagesRebuild: Rebuild base after change
+workbench.sandboxPackagesRefresh: Refresh packages
+workbench.sandboxPackagesTitle: Tier-3 Dependency Packages
+workbench.sandboxSnapshotDelete: Delete snapshot
+workbench.sandboxSnapshotFailed: "Snapshot action failed: {error}"
+workbench.sandboxSnapshotIncludeTier2: Include tier-2 artifacts
+workbench.sandboxSnapshotNamePlaceholder: Snapshot name
+workbench.sandboxSnapshotSave: Save snapshot
+workbench.sandboxSnapshotSaved: "Saved snapshot {id}"
+workbench.sandboxSnapshotsEmpty: No snapshots yet.
+workbench.sandboxSnapshotsList: Snapshots
+workbench.sandboxSnapshotsTitle: Snapshots & Scale

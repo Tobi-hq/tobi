@@ -260,6 +260,11 @@ class SandboxCapabilities(BaseModel):
     supports_grep: bool = False
     supports_glob: bool = False
     supports_streaming_exec: bool = True
+    supports_env_build: bool = False
+    supports_snapshots: bool = False
+    supports_fork: bool = False
+    supports_artifact_relay: bool = False
+    persistent_root: str = "/data"
 
 
 class SandboxBackendInfo(BaseModel):
@@ -282,6 +287,11 @@ class SandboxBackendInfo(BaseModel):
     supports_file_sync: bool = False
     supports_pty: bool = False
     supports_targets: bool = False
+    supports_env_build: bool = False
+    supports_snapshots: bool = False
+    supports_fork: bool = False
+    supports_artifact_relay: bool = False
+    persistent_root: str = "/data"
     configured: bool = True
     capabilities: SandboxCapabilities = Field(default_factory=SandboxCapabilities)
 

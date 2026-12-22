@@ -9,6 +9,7 @@ import fnmatch
 import hashlib
 import inspect
 import re
+import uuid
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
@@ -37,6 +38,29 @@ PLUGIN_PERMISSION_DENIED = getattr(_errors, "PLUGIN_PERMISSION_DENIED", -32012)
 PLUGIN_HOST_UNAVAILABLE = getattr(_errors, "PLUGIN_HOST_UNAVAILABLE", -32013)
 SANDBOX_BACKEND_NOT_FOUND = getattr(_errors, "SANDBOX_BACKEND_NOT_FOUND", -32014)
 SANDBOX_SWITCH_FORBIDDEN = getattr(_errors, "SANDBOX_SWITCH_FORBIDDEN", -32006)
+SANDBOX_CAPABILITY_UNSUPPORTED = getattr(_errors, "SANDBOX_CAPABILITY_UNSUPPORTED", -32033)
+
+
+def _scale_unsupported(backend_id: str, capability: str, method: str) -> RpcError:
+    return RpcError(
+        SANDBOX_CAPABILITY_UNSUPPORTED,
+        f"Sandbox backend {backend_id!r} does not support {method}",
+        {"backend_id": backend_id, "capability": capability, "method": method},
+    )
+
+
+def _scale_error_is_unsupported(exc: BaseException) -> bool:
+    if isinstance(exc, NotImplementedError):
+        return True
+    return getattr(exc, "code", None) == METHOD_NOT_FOUND
+
+
+def _as_mapping(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if hasattr(raw, "model_dump"):
+        return dict(raw.model_dump())
+    return {}
 
 
 def _is_method_unsupported(exc: Exception) -> bool:
@@ -1317,6 +1341,118 @@ class ProxiedSandboxSession(SandboxSessionProto):
         engine_name = "native" if self._supports_native_file_sync else "core_fallback"
         return self._normalize_sync_status({"state": "idle"}, engine=engine_name)
 
+    # -- Optional Scale API forwarding (docs/ENVIRONMENT.md §5) --------------
+    def _scale_capability_enabled(self, capability: str) -> bool:
+        caps = getattr(self.info, "capabilities", None)
+        return bool(getattr(caps, capability, getattr(self.info, capability, False)))
+
+    async def _scale_session_call(
+        self,
+        method: str,
+        payload: dict[str, Any],
+        *,
+        capability: str,
+        worker_method: str,
+    ) -> dict[str, Any]:
+        if not self._scale_capability_enabled(capability):
+            raise _scale_unsupported(self.backend_id, capability, worker_method)
+        try:
+            raw = await self._call(method, payload)
+        except Exception as exc:
+            if _scale_error_is_unsupported(exc):
+                raise _scale_unsupported(self.backend_id, capability, worker_method) from exc
+            raise
+        return _as_mapping(raw)
+
+    async def snapshot_save(self, name: str, *, include_tier2: bool = True) -> dict[str, Any]:
+        data = await self._scale_session_call(
+            "sandbox.snapshot.save",
+            {
+                "thread_id": self.thread_id,
+                "workspace_root": self.workspace_root,
+                "name": name,
+                "include_tier2": bool(include_tier2),
+            },
+            capability="supports_snapshots",
+            worker_method="snapshot_save",
+        )
+        out: dict[str, Any] = {
+            "snapshot_id": str(data.get("snapshot_id") or ""),
+            "name": str(data.get("name") or name),
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "thread_id": str(data.get("thread_id") or self.thread_id),
+            "created_at": data.get("created_at"),
+            "env_hash": data.get("env_hash"),
+            "includes_tier2": bool(data.get("includes_tier2", include_tier2)),
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def artifact_export(
+        self,
+        *,
+        paths: list[str] | None = None,
+        destination: str = "host",
+    ) -> dict[str, Any]:
+        data = await self._scale_session_call(
+            "sandbox.artifact.export",
+            {
+                "thread_id": self.thread_id,
+                "workspace_root": self.workspace_root,
+                "paths": list(paths) if paths is not None else None,
+                "destination": destination,
+            },
+            capability="supports_artifact_relay",
+            worker_method="artifact_export",
+        )
+        files = [dict(f) for f in (data.get("files") or []) if isinstance(f, dict)]
+        total = data.get("total_bytes")
+        if total is None:
+            total = sum(int(f.get("size_bytes") or 0) for f in files)
+        out: dict[str, Any] = {
+            "thread_id": str(data.get("thread_id") or self.thread_id),
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "destination": str(data.get("destination") or destination),
+            "files": files,
+            "total_bytes": int(total or 0),
+        }
+        if data.get("relay_id"):
+            out["relay_id"] = data["relay_id"]
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def artifact_import(
+        self,
+        relay_id: str,
+        *,
+        paths: list[str] | None = None,
+    ) -> dict[str, Any]:
+        data = await self._scale_session_call(
+            "sandbox.artifact.import",
+            {
+                "thread_id": self.thread_id,
+                "workspace_root": self.workspace_root,
+                "relay_id": relay_id,
+                "paths": list(paths) if paths is not None else None,
+            },
+            capability="supports_artifact_relay",
+            worker_method="artifact_import",
+        )
+        imported = data.get("paths") or []
+        out: dict[str, Any] = {
+            "thread_id": str(data.get("thread_id") or self.thread_id),
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "relay_id": str(data.get("relay_id") or relay_id),
+            "files_imported": int(data.get("files_imported") or len(imported) or 0),
+            "bytes_imported": int(data.get("bytes_imported") or 0),
+            "paths": [str(p) for p in imported],
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
     # -- Optional interactive PTY forwarding ---------------------------------
     @property
     def supports_pty(self) -> bool:
@@ -1366,6 +1502,400 @@ class ProxiedSandboxBackend(SandboxBackendProto):
         self._supervisor = supervisor
         self.backend_id = info.backend_id
         self.info = info
+
+    # -- Scale API forwarding (docs/ENVIRONMENT.md §5) ----------------------
+    def _scale_capability_enabled(self, capability: str) -> bool:
+        caps = getattr(self.info, "capabilities", None)
+        return bool(getattr(caps, capability, getattr(self.info, capability, False)))
+
+    async def _scale_proxy_call(
+        self,
+        *,
+        proxy_name: str,
+        method: str,
+        payload: dict[str, Any],
+        capability: str,
+        worker_method: str,
+    ) -> Any:
+        if not self._scale_capability_enabled(capability):
+            raise _scale_unsupported(self.backend_id, capability, worker_method)
+        fn = getattr(self._supervisor, proxy_name, None)
+        try:
+            if callable(fn):
+                raw = fn(self.backend_id, **payload)
+            elif hasattr(self._supervisor, "call") and callable(self._supervisor.call):
+                raw = self._supervisor.call(method, {"backend_id": self.backend_id, **payload})
+            elif hasattr(self._supervisor, "request") and callable(self._supervisor.request):
+                raw = self._supervisor.request(
+                    method,
+                    {"backend_id": self.backend_id, **payload},
+                    plugin_id=self.info.plugin_id or "",
+                )
+            else:
+                raise RpcError(
+                    PLUGIN_HOST_UNAVAILABLE,
+                    "PluginHostSupervisor does not expose scale proxy methods or call/request",
+                )
+            if inspect.isawaitable(raw):
+                raw = await raw
+        except Exception as exc:
+            if _scale_error_is_unsupported(exc):
+                raise _scale_unsupported(self.backend_id, capability, worker_method) from exc
+            raise
+        return raw
+
+    async def env_build(
+        self,
+        workspace_root: str,
+        env_hash: str,
+        contract: dict[str, Any] | None = None,
+        *,
+        config: dict[str, Any] | None = None,
+        force: bool = False,
+        on_log: Any = None,
+    ) -> dict[str, Any]:
+        self._require_scale_capability("supports_env_build", "env_build")
+        request_id = uuid.uuid4().hex
+        streamed = False
+
+        def _forward(line: str) -> None:
+            nonlocal streamed
+            streamed = True
+            on_log(line)
+
+        unregister = None
+        if callable(on_log):
+            register = getattr(self._supervisor, "add_progress_listener", None)
+            if callable(register):
+                with contextlib.suppress(Exception):
+                    unregister = register(
+                        request_id=request_id,
+                        plugin_id=self.info.plugin_id or "",
+                        callback=_forward,
+                    )
+        try:
+            raw = await self._scale_proxy_call(
+                proxy_name="sandbox_env_build",
+                method="sandbox.env.build",
+                payload={
+                    "workspace_root": workspace_root,
+                    "env_hash": str(env_hash),
+                    "contract": dict(contract or {}),
+                    "config": dict(config or {}),
+                    "force": bool(force),
+                    "request_id": request_id,
+                },
+                capability="supports_env_build",
+                worker_method="env_build",
+            )
+        finally:
+            if callable(unregister):
+                with contextlib.suppress(Exception):
+                    unregister()
+        data = _as_mapping(raw)
+        out: dict[str, Any] = {
+            "workspace_root": workspace_root,
+            "backend_id": self.backend_id,
+            "env_hash": str(data.get("env_hash") or env_hash),
+            "ok": bool(data.get("ok", not data.get("error"))),
+            "image_ref": data.get("image_ref"),
+            "logs": str(data.get("logs") or ""),
+            "gc_removed": [str(x) for x in (data.get("gc_removed") or [])],
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        if not streamed and callable(on_log) and out["logs"]:
+            for line in out["logs"].splitlines():
+                on_log(line)
+        return out
+
+    def _require_scale_capability(self, capability: str, method: str) -> None:
+        if not self._scale_capability_enabled(capability):
+            raise _scale_unsupported(self.backend_id, capability, method)
+
+    async def env_gc(
+        self,
+        workspace_root: str | None = None,
+        env_hash: str | None = None,
+        *,
+        config: dict[str, Any] | None = None,
+        prune_orphans: bool = True,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_env_gc",
+            method="sandbox.env.gc",
+            payload={
+                "workspace_root": workspace_root,
+                "env_hash": env_hash,
+                "config": dict(config or {}),
+                "prune_orphans": bool(prune_orphans),
+            },
+            capability="supports_env_build",
+            worker_method="env_gc",
+        )
+        data = _as_mapping(raw)
+        return {
+            "removed_images": [str(x) for x in (data.get("removed_images") or [])],
+            "removed_containers": [str(x) for x in (data.get("removed_containers") or [])],
+            "removed_volumes": [str(x) for x in (data.get("removed_volumes") or [])],
+            "skipped": [str(x) for x in (data.get("skipped") or [])],
+        }
+
+    async def snapshot_list(
+        self,
+        workspace_root: str | None = None,
+        *,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_snapshot_list",
+            method="sandbox.snapshot.list",
+            payload={"workspace_root": workspace_root, "config": dict(config or {})},
+            capability="supports_snapshots",
+            worker_method="snapshot_list",
+        )
+        if isinstance(raw, (list, tuple)):
+            snapshots = [dict(item) for item in raw if isinstance(item, dict)]
+        else:
+            data = _as_mapping(raw)
+            snapshots = [
+                dict(item) for item in (data.get("snapshots") or []) if isinstance(item, dict)
+            ]
+        return {"backend_id": self.backend_id, "snapshots": snapshots}
+
+    async def snapshot_save(
+        self,
+        thread_id: str,
+        workspace_root: str,
+        name: str,
+        *,
+        include_tier2: bool = True,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_snapshot_save",
+            method="sandbox.snapshot.save",
+            payload={
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "name": name,
+                "include_tier2": bool(include_tier2),
+                "config": dict(config or {}),
+            },
+            capability="supports_snapshots",
+            worker_method="snapshot_save",
+        )
+        data = _as_mapping(raw)
+        out: dict[str, Any] = {
+            "snapshot_id": str(data.get("snapshot_id") or ""),
+            "name": str(data.get("name") or name),
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "thread_id": str(data.get("thread_id") or thread_id),
+            "created_at": data.get("created_at"),
+            "env_hash": data.get("env_hash"),
+            "includes_tier2": bool(data.get("includes_tier2", include_tier2)),
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def snapshot_delete(
+        self,
+        snapshot_id: str,
+        *,
+        config: dict[str, Any] | None = None,
+    ) -> bool:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_snapshot_delete",
+            method="sandbox.snapshot.delete",
+            payload={"snapshot_id": snapshot_id, "config": dict(config or {})},
+            capability="supports_snapshots",
+            worker_method="snapshot_delete",
+        )
+        if isinstance(raw, dict):
+            return bool(raw.get("deleted", raw))
+        return bool(raw)
+
+    async def fork(
+        self,
+        source_thread_id: str | None = None,
+        snapshot_id: str | None = None,
+        count: int = 1,
+        workspace_mode: str = "worktree",
+        relay_artifacts: bool = False,
+        *,
+        workspace_root: str = "",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_fork",
+            method="sandbox.fork",
+            payload={
+                "source_thread_id": source_thread_id,
+                "snapshot_id": snapshot_id,
+                "count": int(count),
+                "workspace_mode": workspace_mode,
+                "relay_artifacts": bool(relay_artifacts),
+                "workspace_root": workspace_root,
+                "config": dict(config or {}),
+            },
+            capability="supports_fork",
+            worker_method="fork",
+        )
+        data = _as_mapping(raw)
+        instances = [dict(i) for i in (data.get("instances") or []) if isinstance(i, dict)]
+        out: dict[str, Any] = {
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "count": int(data.get("count") or count),
+            "workspace_mode": str(data.get("workspace_mode") or workspace_mode),
+            "instances": instances,
+        }
+        if data.get("relay_id"):
+            out["relay_id"] = data["relay_id"]
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def artifact_export(
+        self,
+        thread_id: str,
+        workspace_root: str,
+        *,
+        paths: list[str] | None = None,
+        destination: str = "host",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_artifact_export",
+            method="sandbox.artifact.export",
+            payload={
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "paths": list(paths) if paths is not None else None,
+                "destination": destination,
+                "config": dict(config or {}),
+            },
+            capability="supports_artifact_relay",
+            worker_method="artifact_export",
+        )
+        data = _as_mapping(raw)
+        files = [dict(f) for f in (data.get("files") or []) if isinstance(f, dict)]
+        total = data.get("total_bytes")
+        if total is None:
+            total = sum(int(f.get("size_bytes") or 0) for f in files)
+        out: dict[str, Any] = {
+            "thread_id": str(data.get("thread_id") or thread_id),
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "destination": str(data.get("destination") or destination),
+            "files": files,
+            "total_bytes": int(total or 0),
+        }
+        if data.get("relay_id"):
+            out["relay_id"] = data["relay_id"]
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def artifact_import(
+        self,
+        thread_id: str,
+        workspace_root: str,
+        relay_id: str = "",
+        *,
+        paths: list[str] | None = None,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_artifact_import",
+            method="sandbox.artifact.import",
+            payload={
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "relay_id": relay_id,
+                "paths": list(paths) if paths is not None else None,
+                "config": dict(config or {}),
+            },
+            capability="supports_artifact_relay",
+            worker_method="artifact_import",
+        )
+        data = _as_mapping(raw)
+        imported = data.get("paths") or []
+        out: dict[str, Any] = {
+            "thread_id": str(data.get("thread_id") or thread_id),
+            "backend_id": str(data.get("backend_id") or self.backend_id),
+            "relay_id": str(data.get("relay_id") or relay_id),
+            "files_imported": int(data.get("files_imported") or len(imported) or 0),
+            "bytes_imported": int(data.get("bytes_imported") or 0),
+            "paths": [str(p) for p in imported],
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def packages_list(
+        self,
+        workspace_root: str,
+        *,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_packages_list",
+            method="sandbox.packages.list",
+            payload={"workspace_root": workspace_root, "config": dict(config or {})},
+            capability="supports_env_build",
+            worker_method="packages_list",
+        )
+        data = _as_mapping(raw)
+        out: dict[str, Any] = {
+            "workspace_root": workspace_root,
+            "backend_id": self.backend_id,
+            "managers": [dict(m) for m in (data.get("managers") or []) if isinstance(m, dict)],
+        }
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
+
+    async def packages_mutate(
+        self,
+        workspace_root: str,
+        manager: str,
+        action: str,
+        packages: list[str],
+        *,
+        dev: bool = False,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await self._scale_proxy_call(
+            proxy_name="sandbox_packages_mutate",
+            method="sandbox.packages.mutate",
+            payload={
+                "workspace_root": workspace_root,
+                "manager": manager,
+                "action": action,
+                "packages": list(packages or []),
+                "dev": bool(dev),
+                "config": dict(config or {}),
+            },
+            capability="supports_env_build",
+            worker_method="packages_mutate",
+        )
+        data = _as_mapping(raw)
+        ok = bool(data.get("ok", not data.get("error")))
+        out: dict[str, Any] = {
+            "workspace_root": workspace_root,
+            "backend_id": self.backend_id,
+            "manager": manager,
+            "action": action,
+            "ok": ok,
+            "changed": [str(x) for x in (data.get("changed") or [])],
+            "lockfiles": [str(x) for x in (data.get("lockfiles") or [])],
+            "logs": str(data.get("logs") or ""),
+        }
+        if data.get("error"):
+            out["error"] = str(data["error"])
+        for key, value in data.items():
+            out.setdefault(key, value)
+        return out
 
     async def create_session(
         self,

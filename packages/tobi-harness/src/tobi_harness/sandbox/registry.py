@@ -37,6 +37,13 @@ class SandboxBackendRegistry:
             self.register(LocalOsSandboxBackend())
             dkr_kwargs = dict(docker_config or {})
             self.register(DockerSandboxBackend(**dkr_kwargs))
+            self._register_oci_backend()
+
+    def _register_oci_backend(self) -> None:
+        """Register the built-in ``sandbox-oci`` backend."""
+        from .oci_backend import create_oci_backend
+
+        self.register(create_oci_backend())
 
     def register(self, backend: SandboxBackendProto) -> None:
         """Register or replace a ``SandboxBackend`` keyed by ``backend.backend_id``."""
@@ -95,6 +102,11 @@ class SandboxBackendRegistry:
                 ),
                 supports_pty=caps.supports_pty,
                 supports_targets=caps.supports_targets,
+                supports_env_build=caps.supports_env_build,
+                supports_snapshots=caps.supports_snapshots,
+                supports_fork=caps.supports_fork,
+                supports_artifact_relay=caps.supports_artifact_relay,
+                persistent_root=caps.persistent_root,
                 configured=is_configured,
                 capabilities=caps,
             )

@@ -334,9 +334,15 @@ All messages use JSON-RPC 2.0 over newline-delimited JSON (`stdio`/pipes). Every
 | | `sandbox.port.forward` / `port.unforward` / `port.list` | Server -> Host | Map sandbox ports cleanly to loopback `127.0.0.1:<local_port>` (or managed HTTPS preview URLs) and tear down tunnels on `destroy`. |
 | | `sandbox.sync.start` / `sync.stop` / `sync.now` / `sync.status` | Server -> Host | Optional native file-sync hooks (when omitted on `proxied` sessions, Tobi Core supplies `WorkspaceFileSyncEngine`). |
 | | `sandbox.pty.open` / `pty.write` / `pty.resize` / `pty.close` | Server -> Host | Optional interactive PTY forwarding (`PtyOpenRequest` -> `PtyInfo`) so the built-in terminal attaches directly to the sandbox shell. |
+| | `sandbox.env.build` / `sandbox.env.gc` | Server -> Host | Optional Scale API tier-3 environment build (with correlated `stream.chunk` progress) and conservative GC. |
+| | `sandbox.snapshot.list` / `snapshot.save` / `snapshot.delete` | Server -> Host | Optional snapshot listing, save (session override preferred when present), and deletion. |
+| | `sandbox.fork` | Server -> Host | Optional isolated instance/session fork from a source thread/session or snapshot. |
+| | `sandbox.artifact.export` / `artifact.import` | Server -> Host | Optional tier-2 artifact export to host or relay and import from a relay volume. |
+| | `sandbox.packages.list` / `sandbox.packages.mutate` | Server -> Host | Optional package discovery and native toolchain mutation (public app-server names: `sandbox.env.packages.list` / `sandbox.env.packages.mutate`). |
 | **Frontend UI** | `ui.render` | Server -> Host | Render initial/refreshed `PluginUiTree` for a Declarative UI slot. |
 | | `ui.action` | Server -> Host | Dispatch user button/form/tab interaction and receive updated UI tree/effects. |
 | **Reverse Streams** | `stream.chunk` | Host -> Server | Stream `stdout`/`stderr`/progress chunks for active `exec` or `tool.invoke`, plus `stream_kind = "provider_llm"` (`text` / `reasoning` deltas) for Tier B `custom_transport`. |
+| | `stream.chunk` (`stream = "progress"`) | Host -> Server | For `sandbox.env.build`, carries `{ plugin_id, backend_id, env_hash, request_id, chunk }` so the supervisor can forward build log lines to the active `on_log` listener. |
 | | `ui.updated` | Host -> Server | Push reactive `PluginUiTree` updates to attached clients. |
 | | `sandbox.sync.updated` | Host -> Server | Push reactive `FileSyncStatus` updates during background file synchronization. |
 | | `sandbox.pty.output` / `sandbox.pty.exit` | Host -> Server | Push live interactive PTY terminal output and process exit codes (`HostClient.notify_sandbox_pty_output` / `notify_sandbox_pty_exit`). |

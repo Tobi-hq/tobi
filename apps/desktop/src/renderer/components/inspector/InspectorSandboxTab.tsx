@@ -12,6 +12,11 @@ import type {
   SandboxSessionStatus,
 } from '../../../rpc/protocol';
 import { useI18n } from '../../i18n';
+import { SandboxArtifactsPanel } from './sandbox/SandboxArtifactsPanel';
+import { SandboxEnvCard } from './sandbox/SandboxEnvCard';
+import { SandboxPackagesPanel } from './sandbox/SandboxPackagesPanel';
+import { SandboxSnapshotsPanel } from './sandbox/SandboxSnapshotsPanel';
+import { useSandboxEnv } from './sandbox/useSandboxEnv';
 import {
   Button,
   EmptyState,
@@ -29,6 +34,7 @@ type SandboxMetricsResult = RpcMethodMap['sandbox.metrics']['result'];
 export interface InspectorSandboxTabProps {
   client: TobiRpcClient;
   threadId: string;
+  workspaceRoot?: string;
   sandboxStatus: SandboxSessionStatus | null;
   sandboxPorts?: SandboxPortForwardInfo[];
   sandboxSync?: SandboxFileSyncStatus | null;
@@ -116,6 +122,7 @@ const MiniSparkline = memo(function MiniSparkline({
 export const InspectorSandboxTab = memo(function InspectorSandboxTab({
   client,
   threadId,
+  workspaceRoot,
   sandboxStatus,
   sandboxPorts = [],
   sandboxSync = null,
@@ -130,6 +137,14 @@ export const InspectorSandboxTab = memo(function InspectorSandboxTab({
   const { t } = useI18n();
   const [metrics, setMetrics] = useState<SandboxMetricsResult | null>(null);
   const [metricsLoading, setMetricsLoading] = useState(false);
+  const sandboxEnv = useSandboxEnv({
+    client,
+    workspaceRoot,
+    backendId: sandboxStatus?.backend_id,
+  });
+  const envCapabilities = sandboxEnv.status?.capabilities ?? null;
+  const envBackendId = sandboxEnv.status?.backend_id ?? sandboxStatus?.backend_id;
+  const envArtifacts = sandboxEnv.status?.artifacts ?? [];
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [livePolling, setLivePolling] = useState(true);
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
@@ -701,6 +716,36 @@ export const InspectorSandboxTab = memo(function InspectorSandboxTab({
           description={t('workbench.sandboxEmptyDesc')}
         />
       )}
+
+      {/* Environment & Tier-3 Base Status */}
+      <SandboxEnvCard env={sandboxEnv} workspaceRoot={workspaceRoot} />
+
+      {/* Snapshots & Fork / Scale */}
+      <SandboxSnapshotsPanel
+        client={client}
+        threadId={threadId}
+        workspaceRoot={workspaceRoot}
+        backendId={envBackendId}
+        capabilities={envCapabilities}
+        onChanged={() => void sandboxEnv.refresh()}
+      />
+
+      {/* Tier-3 Dependency Package Manager */}
+      <SandboxPackagesPanel
+        client={client}
+        workspaceRoot={workspaceRoot}
+        backendId={envBackendId}
+        capabilities={envCapabilities}
+        onChanged={() => void sandboxEnv.refresh()}
+      />
+
+      {/* Tier-2 Artifacts */}
+      <SandboxArtifactsPanel
+        client={client}
+        threadId={threadId}
+        capabilities={envCapabilities}
+        artifacts={envArtifacts}
+      />
     </ScrollArea>
   );
 });

@@ -49,6 +49,22 @@ import type {
   SandboxTargetInfo,
   SlotConflict,
 } from './plugins';
+import type {
+  SandboxArtifactExportResult,
+  SandboxArtifactImportResult,
+  SandboxEnvBuildResult,
+  SandboxEnvGcResult,
+  SandboxEnvPackagesListResult,
+  SandboxEnvPackagesMutateResult,
+  SandboxEnvStatus,
+  SandboxEnvTrustResult,
+  SandboxForkResult,
+  SandboxForkWorkspaceMode,
+  SandboxPackageAction,
+  SandboxSnapshotDeleteResult,
+  SandboxSnapshotListResult,
+  SandboxSnapshotSaveResult,
+} from './sandboxEnv';
 
 export interface PlatformRpcMethodMap {
   'config.get': {
@@ -466,6 +482,73 @@ export interface PlatformRpcMethodMap {
       path: string;
       requires_new_thread: boolean;
     };
+  };
+  'sandbox.env.status': {
+    params: { workspace_root: string; backend_id?: string };
+    result: SandboxEnvStatus;
+  };
+  'sandbox.env.trust': {
+    params: { workspace_root: string; sha256: string };
+    result: SandboxEnvTrustResult;
+  };
+  'sandbox.env.build': {
+    params: {
+      workspace_root: string;
+      backend_id?: string;
+      force?: boolean;
+      gc_old?: boolean;
+    };
+    result: SandboxEnvBuildResult;
+  };
+  'sandbox.env.gc': {
+    params: { workspace_root?: string; backend_id?: string; prune_orphans?: boolean };
+    result: SandboxEnvGcResult;
+  };
+  'sandbox.snapshot.list': {
+    params: { backend_id: string; workspace_root?: string };
+    result: SandboxSnapshotListResult;
+  };
+  'sandbox.snapshot.save': {
+    params: { thread_id: string; name: string; include_tier2?: boolean };
+    result: SandboxSnapshotSaveResult;
+  };
+  'sandbox.snapshot.delete': {
+    params: { backend_id: string; snapshot_id: string };
+    result: SandboxSnapshotDeleteResult;
+  };
+  'sandbox.fork': {
+    params: {
+      source_thread_id?: string;
+      snapshot_id?: string;
+      count?: number;
+      workspace_mode?: SandboxForkWorkspaceMode;
+      relay_artifacts?: boolean;
+    };
+    result: SandboxForkResult;
+  };
+  'sandbox.artifact.export': {
+    params: { thread_id: string; paths?: string[]; destination?: 'host' | 'relay' };
+    result: SandboxArtifactExportResult;
+  };
+  'sandbox.artifact.import': {
+    params: { thread_id: string; relay_id: string; paths?: string[] };
+    result: SandboxArtifactImportResult;
+  };
+  'sandbox.env.packages.list': {
+    params: { workspace_root: string; backend_id?: string };
+    result: SandboxEnvPackagesListResult;
+  };
+  'sandbox.env.packages.mutate': {
+    params: {
+      workspace_root: string;
+      backend_id?: string;
+      manager: string;
+      action: SandboxPackageAction;
+      packages: string[];
+      dev?: boolean;
+      rebuild_base?: boolean;
+    };
+    result: SandboxEnvPackagesMutateResult;
   };
   'sandbox.session.status': {
     params: { thread_id: string };

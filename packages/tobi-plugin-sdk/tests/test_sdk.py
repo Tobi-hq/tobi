@@ -50,6 +50,7 @@ from tobi_plugin_sdk import (  # noqa: E402
 from tobi_plugin_sdk.protocol import (  # noqa: E402
     METHOD_NOT_FOUND,
     PLUGIN_PERMISSION_DENIED,
+    SANDBOX_BACKEND_NOT_FOUND,
     InitializeParams,
     LoadPluginParams,
 )
@@ -721,6 +722,444 @@ class MinimalBackend(SandboxBackend):
             self.assertEqual(denied_resp["error"]["code"], PLUGIN_PERMISSION_DENIED)
 
             await worker.handle_message({"jsonrpc": "2.0", "id": 12, "method": "host.shutdown"})
+
+    async def test_scale_worker_handlers_streaming_logs_and_capability_failures(self) -> None:
+        sent_lines: list[dict] = []
+        import json
+
+        async def capture(line: str) -> None:
+            sent_lines.append(json.loads(line))
+
+        worker = PluginHostWorker(write_fn=capture)
+
+        with tempfile.TemporaryDirectory() as td:
+            pkg = Path(td) / "scale_mod.py"
+            pkg.write_text(
+                """
+from tobi_plugin_sdk import (
+    PluginApp,
+    SandboxBackend,
+    SandboxSession,
+    SessionCreateRequest,
+)
+
+app = PluginApp("acme/scale-test")
+
+class ScaleSession(SandboxSession):
+    def __init__(self, session_id: str) -> None:
+        self.session_id = session_id
+
+    async def snapshot_save(self, name: str, *, include_tier2: bool = True) -> dict:
+        return {
+            "snapshot_id": f"snap-session:{name}",
+            "name": name,
+            "includes_tier2": include_tier2,
+            "env_hash": "env-1",
+        }
+
+    async def artifact_export(self, paths=None, destination="host") -> dict:
+        return {
+            "destination": destination,
+            "files": [{"path": "dist/a.js", "size_bytes": 12}],
+            "relay_id": "relay-session",
+        }
+
+    async def artifact_import(self, relay_id: str, paths=None) -> dict:
+        return {
+            "relay_id": relay_id,
+            "paths": ["dist/a.js"],
+            "files_imported": 1,
+            "bytes_imported": 12,
+        }
+
+class PlainSession(SandboxSession):
+    def __init__(self, session_id: str) -> None:
+        self.session_id = session_id
+
+@app.sandbox_backend("scale-sb")
+class ScaleBackend(SandboxBackend):
+    kind = "remote_cloud"
+    fs_mode = "proxied"
+
+    async def create_session(self, req: SessionCreateRequest) -> SandboxSession:
+        return ScaleSession(f"scale-{req.thread_id}")
+
+    async def env_build(
+        self, workspace_root, env_hash, contract, *, config=None, force=False, on_log=None
+    ):
+        if env_hash == "fail":
+            if on_log is not None:
+                on_log("boom-log")
+            raise RuntimeError("boom")
+        if on_log is not None:
+            on_log("step-1")
+            on_log("step-2")
+        return {"image_ref": f"img:{env_hash}"}
+
+    async def env_gc(
+        self, workspace_root=None, env_hash=None, *, config=None, prune_orphans=True
+    ):
+        return {
+            "removed_images": ["old:1"],
+            "removed_containers": ["ctr-1"],
+            "removed_volumes": ["vol-1"],
+            "skipped": [],
+            "prune_orphans": prune_orphans,
+        }
+
+    async def snapshot_list(self, workspace_root=None, *, config=None):
+        return {"snapshots": [{"snapshot_id": "snap-1", "name": "one"}]}
+
+    async def snapshot_save(
+        self, thread_id, workspace_root, name, *, include_tier2=True, config=None
+    ):
+        return {
+            "snapshot_id": f"snap-backend:{name}",
+            "name": name,
+            "includes_tier2": include_tier2,
+        }
+
+    async def snapshot_delete(self, snapshot_id, *, config=None):
+        return True
+
+    async def fork(
+        self,
+        source_thread_id=None,
+        snapshot_id=None,
+        count=1,
+        workspace_mode="worktree",
+        relay_artifacts=False,
+        *,
+        workspace_root="",
+        config=None,
+    ):
+        return {
+            "instances": [{"instance_id": f"fork-{i}"} for i in range(count)],
+            "relay_id": "relay-fork" if relay_artifacts else None,
+        }
+
+    async def artifact_export(
+        self, thread_id, workspace_root, paths=None, destination="host", *, config=None
+    ):
+        return {
+            "destination": destination,
+            "files": [{"path": "dist/b.js", "size_bytes": 7}],
+        }
+
+    async def artifact_import(
+        self, thread_id, workspace_root, relay_id="", paths=None, *, config=None
+    ):
+        return {
+            "relay_id": relay_id,
+            "paths": ["dist/b.js"],
+            "files_imported": 1,
+            "bytes_imported": 7,
+        }
+
+    async def packages_list(self, workspace_root, *, config=None):
+        return {"managers": [{"manager": "uv", "lockfile": "uv.lock", "packages": []}]}
+
+    async def packages_mutate(
+        self, workspace_root, manager, action, packages, *, dev=False, config=None
+    ):
+        return {
+            "ok": True,
+            "changed": list(packages),
+            "lockfiles": ["uv.lock"],
+            "logs": "installed",
+        }
+
+@app.sandbox_backend("legacy-sb")
+class LegacyBackend(SandboxBackend):
+    kind = "remote_cloud"
+    fs_mode = "proxied"
+
+    async def create_session(self, req: SessionCreateRequest) -> SandboxSession:
+        return PlainSession(f"legacy-{req.thread_id}")
+""",
+                encoding="utf-8",
+            )
+
+            init_resp = await worker.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "host.initialize",
+                    "params": {"plugin_api": "1"},
+                }
+            )
+            self.assertEqual(init_resp["result"]["plugin_api"], "1")
+
+            load_resp = await worker.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "host.load_plugin",
+                    "params": {
+                        "plugin_id": "acme/scale-test",
+                        "plugin_dir": td,
+                        "entry": "scale_mod:app",
+                    },
+                }
+            )
+            self.assertIn("result", load_resp, f"Unexpected load_resp: {load_resp}")
+            self.assertTrue(load_resp["result"]["loaded"])
+
+            id_box = [10]
+
+            async def call(method: str, params: dict) -> dict:
+                id_box[0] += 1
+                return await worker.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": id_box[0],
+                        "method": method,
+                        "params": params,
+                    }
+                )
+
+            build_resp = await call(
+                "sandbox.env.build",
+                {
+                    "backend_id": "scale-sb",
+                    "workspace_root": "/ws",
+                    "env_hash": "h123",
+                    "contract": {"base": "python:3.12-slim"},
+                    "force": True,
+                },
+            )
+            build = build_resp["result"]
+            self.assertTrue(build["ok"])
+            self.assertEqual(build["image_ref"], "img:h123")
+            self.assertEqual(build["logs"], "step-1\nstep-2")
+            self.assertEqual(build["env_hash"], "h123")
+            chunks = [
+                m
+                for m in sent_lines
+                if m.get("method") == "stream.chunk"
+                and (m.get("params") or {}).get("stream") == "progress"
+            ]
+            self.assertEqual(
+                [c["params"]["chunk"] for c in chunks],
+                ["step-1", "step-2"],
+            )
+            self.assertTrue(all(c["params"].get("backend_id") == "scale-sb" for c in chunks))
+            self.assertTrue(all(c["params"].get("env_hash") == "h123" for c in chunks))
+
+            failed_build = await call(
+                "sandbox.env.build",
+                {
+                    "backend_id": "scale-sb",
+                    "workspace_root": "/ws",
+                    "env_hash": "fail",
+                },
+            )
+            self.assertFalse(failed_build["result"]["ok"])
+            self.assertIn("boom", failed_build["result"]["error"])
+            self.assertIn("boom-log", failed_build["result"]["logs"])
+
+            gc_resp = await call(
+                "sandbox.env.gc",
+                {"backend_id": "scale-sb", "workspace_root": "/ws", "prune_orphans": False},
+            )
+            gc = gc_resp["result"]
+            self.assertEqual(gc["removed_images"], ["old:1"])
+            self.assertEqual(gc["removed_containers"], ["ctr-1"])
+            self.assertEqual(gc["removed_volumes"], ["vol-1"])
+            self.assertEqual(gc["skipped"], [])
+
+            snap_list = await call(
+                "sandbox.snapshot.list", {"backend_id": "scale-sb", "workspace_root": "/ws"}
+            )
+            self.assertEqual(snap_list["result"]["backend_id"], "scale-sb")
+            self.assertEqual(snap_list["result"]["snapshots"][0]["snapshot_id"], "snap-1")
+
+            session_resp = await call(
+                "sandbox.session.create",
+                {"backend_id": "scale-sb", "thread_id": "t1", "workspace_root": "/ws"},
+            )
+            session_id = session_resp["result"]["session_id"]
+            self.assertEqual(session_id, "scale-t1")
+
+            snap_save_session = await call(
+                "sandbox.snapshot.save",
+                {"session_id": session_id, "thread_id": "t1", "name": "snap1"},
+            )
+            self.assertEqual(snap_save_session["result"]["snapshot_id"], "snap-session:snap1")
+            self.assertEqual(snap_save_session["result"]["backend_id"], "scale-sb")
+            self.assertEqual(snap_save_session["result"]["env_hash"], "env-1")
+            self.assertTrue(snap_save_session["result"]["includes_tier2"])
+
+            snap_save_backend = await call(
+                "sandbox.snapshot.save",
+                {
+                    "backend_id": "scale-sb",
+                    "thread_id": "t2",
+                    "workspace_root": "/ws",
+                    "name": "snap2",
+                    "include_tier2": False,
+                },
+            )
+            self.assertEqual(snap_save_backend["result"]["snapshot_id"], "snap-backend:snap2")
+            self.assertFalse(snap_save_backend["result"]["includes_tier2"])
+
+            snap_delete = await call(
+                "sandbox.snapshot.delete",
+                {"backend_id": "scale-sb", "snapshot_id": "snap-1"},
+            )
+            self.assertTrue(snap_delete["result"]["deleted"])
+
+            fork_resp = await call(
+                "sandbox.fork",
+                {
+                    "backend_id": "scale-sb",
+                    "snapshot_id": "snap-1",
+                    "count": 2,
+                    "workspace_mode": "readonly",
+                    "relay_artifacts": True,
+                    "workspace_root": "/ws",
+                },
+            )
+            fork = fork_resp["result"]
+            self.assertEqual(fork["count"], 2)
+            self.assertEqual(fork["workspace_mode"], "readonly")
+            self.assertEqual([i["instance_id"] for i in fork["instances"]], ["fork-0", "fork-1"])
+            self.assertEqual(fork["relay_id"], "relay-fork")
+
+            export_session = await call(
+                "sandbox.artifact.export",
+                {
+                    "session_id": session_id,
+                    "thread_id": "t1",
+                    "paths": ["dist"],
+                    "destination": "relay",
+                },
+            )
+            exported = export_session["result"]
+            self.assertEqual(exported["backend_id"], "scale-sb")
+            self.assertEqual(exported["destination"], "relay")
+            self.assertEqual(exported["files"][0]["path"], "dist/a.js")
+            self.assertEqual(exported["total_bytes"], 12)
+            self.assertEqual(exported["relay_id"], "relay-session")
+
+            export_backend = await call(
+                "sandbox.artifact.export",
+                {
+                    "backend_id": "scale-sb",
+                    "thread_id": "t3",
+                    "workspace_root": "/ws",
+                    "paths": ["dist"],
+                    "destination": "host",
+                },
+            )
+            self.assertEqual(export_backend["result"]["files"][0]["path"], "dist/b.js")
+            self.assertEqual(export_backend["result"]["total_bytes"], 7)
+
+            import_session = await call(
+                "sandbox.artifact.import",
+                {
+                    "session_id": session_id,
+                    "thread_id": "t1",
+                    "relay_id": "relay-session",
+                },
+            )
+            imported = import_session["result"]
+            self.assertEqual(imported["paths"], ["dist/a.js"])
+            self.assertEqual(imported["files_imported"], 1)
+            self.assertEqual(imported["bytes_imported"], 12)
+
+            import_backend = await call(
+                "sandbox.artifact.import",
+                {
+                    "backend_id": "scale-sb",
+                    "thread_id": "t3",
+                    "workspace_root": "/ws",
+                    "relay_id": "relay-2",
+                },
+            )
+            self.assertEqual(import_backend["result"]["paths"], ["dist/b.js"])
+            self.assertEqual(import_backend["result"]["bytes_imported"], 7)
+
+            pkg_list = await call(
+                "sandbox.packages.list",
+                {"backend_id": "scale-sb", "workspace_root": "/ws"},
+            )
+            self.assertEqual(pkg_list["result"]["managers"][0]["manager"], "uv")
+
+            pkg_mutate = await call(
+                "sandbox.packages.mutate",
+                {
+                    "backend_id": "scale-sb",
+                    "workspace_root": "/ws",
+                    "manager": "uv",
+                    "action": "add",
+                    "packages": ["httpx"],
+                },
+            )
+            self.assertTrue(pkg_mutate["result"]["ok"])
+            self.assertEqual(pkg_mutate["result"]["changed"], ["httpx"])
+            self.assertEqual(pkg_mutate["result"]["lockfiles"], ["uv.lock"])
+            self.assertEqual(pkg_mutate["result"]["logs"], "installed")
+
+            legacy_cases = [
+                (
+                    "sandbox.env.build",
+                    {"backend_id": "legacy-sb", "workspace_root": "/ws", "env_hash": "h"},
+                    "env_build",
+                ),
+                ("sandbox.env.gc", {"backend_id": "legacy-sb"}, "env_build"),
+                ("sandbox.snapshot.list", {"backend_id": "legacy-sb"}, "snapshots"),
+                (
+                    "sandbox.snapshot.save",
+                    {"backend_id": "legacy-sb", "name": "n"},
+                    "snapshots",
+                ),
+                (
+                    "sandbox.snapshot.delete",
+                    {"backend_id": "legacy-sb", "snapshot_id": "s"},
+                    "snapshots",
+                ),
+                ("sandbox.fork", {"backend_id": "legacy-sb"}, "fork"),
+                (
+                    "sandbox.artifact.export",
+                    {"backend_id": "legacy-sb", "thread_id": "t"},
+                    "artifact_relay",
+                ),
+                (
+                    "sandbox.artifact.import",
+                    {"backend_id": "legacy-sb", "thread_id": "t", "relay_id": "r"},
+                    "artifact_relay",
+                ),
+                (
+                    "sandbox.packages.list",
+                    {"backend_id": "legacy-sb", "workspace_root": "/ws"},
+                    "env_build",
+                ),
+                (
+                    "sandbox.packages.mutate",
+                    {
+                        "backend_id": "legacy-sb",
+                        "workspace_root": "/ws",
+                        "manager": "uv",
+                        "action": "add",
+                        "packages": ["x"],
+                    },
+                    "env_build",
+                ),
+            ]
+            for method, params, capability in legacy_cases:
+                resp = await call(method, params)
+                self.assertIn("error", resp, f"{method} unexpectedly succeeded: {resp}")
+                self.assertEqual(resp["error"]["code"], METHOD_NOT_FOUND, method)
+                data = resp["error"].get("data") or {}
+                self.assertEqual(data.get("capability"), capability, method)
+                self.assertEqual(data.get("backend_id"), "legacy-sb", method)
+                self.assertTrue(data.get("method"), method)
+
+            missing = await call("sandbox.snapshot.list", {"backend_id": "missing-sb"})
+            self.assertEqual(missing["error"]["code"], SANDBOX_BACKEND_NOT_FOUND)
+
+            await worker.handle_message({"jsonrpc": "2.0", "id": 900, "method": "host.shutdown"})
 
 
 if __name__ == "__main__":

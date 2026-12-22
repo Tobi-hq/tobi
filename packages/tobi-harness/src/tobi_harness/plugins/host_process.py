@@ -420,6 +420,221 @@ class HostSandboxProxyMixin:
     async def sandbox_sync_status(self, session_id: str) -> dict[str, Any]:
         return await self.call("sandbox.sync.status", {"session_id": session_id})
 
+    # -- Scale API proxies (docs/ENVIRONMENT.md §5) -------------------------
+
+    async def sandbox_env_build(
+        self,
+        backend_id: str,
+        workspace_root: str,
+        env_hash: str,
+        contract: dict[str, Any] | None = None,
+        *,
+        config: dict[str, Any] | None = None,
+        force: bool = False,
+        request_id: str = "",
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.env.build",
+            {
+                "backend_id": backend_id,
+                "workspace_root": workspace_root,
+                "env_hash": env_hash,
+                "contract": dict(contract or {}),
+                "config": dict(config or {}),
+                "force": bool(force),
+                "request_id": request_id,
+            },
+            timeout=3600.0,
+        )
+
+    async def sandbox_env_gc(
+        self,
+        backend_id: str,
+        *,
+        workspace_root: str | None = None,
+        env_hash: str | None = None,
+        config: dict[str, Any] | None = None,
+        prune_orphans: bool = True,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.env.gc",
+            {
+                "backend_id": backend_id,
+                "workspace_root": workspace_root,
+                "env_hash": env_hash,
+                "config": dict(config or {}),
+                "prune_orphans": bool(prune_orphans),
+            },
+        )
+
+    async def sandbox_snapshot_list(
+        self,
+        backend_id: str,
+        workspace_root: str | None = None,
+        *,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.snapshot.list",
+            {
+                "backend_id": backend_id,
+                "workspace_root": workspace_root,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_snapshot_save(
+        self,
+        backend_id: str = "",
+        *,
+        session_id: str | None = None,
+        thread_id: str = "",
+        workspace_root: str = "",
+        name: str = "",
+        include_tier2: bool = True,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "backend_id": backend_id,
+            "session_id": session_id,
+            "thread_id": thread_id,
+            "workspace_root": workspace_root,
+            "name": name,
+            "include_tier2": bool(include_tier2),
+            "config": dict(config or {}),
+        }
+        return await self.call("sandbox.snapshot.save", payload)
+
+    async def sandbox_snapshot_delete(
+        self,
+        backend_id: str = "",
+        snapshot_id: str = "",
+        *,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.snapshot.delete",
+            {
+                "backend_id": backend_id,
+                "snapshot_id": snapshot_id,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_fork(
+        self,
+        backend_id: str,
+        *,
+        source_thread_id: str | None = None,
+        snapshot_id: str | None = None,
+        count: int = 1,
+        workspace_mode: str = "worktree",
+        relay_artifacts: bool = False,
+        workspace_root: str = "",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.fork",
+            {
+                "backend_id": backend_id,
+                "source_thread_id": source_thread_id,
+                "snapshot_id": snapshot_id,
+                "count": int(count),
+                "workspace_mode": workspace_mode,
+                "relay_artifacts": bool(relay_artifacts),
+                "workspace_root": workspace_root,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_artifact_export(
+        self,
+        backend_id: str = "",
+        *,
+        session_id: str | None = None,
+        thread_id: str = "",
+        workspace_root: str = "",
+        paths: list[str] | None = None,
+        destination: str = "host",
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.artifact.export",
+            {
+                "backend_id": backend_id,
+                "session_id": session_id,
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "paths": list(paths) if paths is not None else None,
+                "destination": destination,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_artifact_import(
+        self,
+        backend_id: str = "",
+        *,
+        session_id: str | None = None,
+        thread_id: str = "",
+        workspace_root: str = "",
+        relay_id: str = "",
+        paths: list[str] | None = None,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.artifact.import",
+            {
+                "backend_id": backend_id,
+                "session_id": session_id,
+                "thread_id": thread_id,
+                "workspace_root": workspace_root,
+                "relay_id": relay_id,
+                "paths": list(paths) if paths is not None else None,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_packages_list(
+        self,
+        backend_id: str,
+        workspace_root: str,
+        *,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.packages.list",
+            {
+                "backend_id": backend_id,
+                "workspace_root": workspace_root,
+                "config": dict(config or {}),
+            },
+        )
+
+    async def sandbox_packages_mutate(
+        self,
+        backend_id: str,
+        workspace_root: str,
+        manager: str,
+        action: str,
+        packages: list[str] | None = None,
+        *,
+        dev: bool = False,
+        config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "sandbox.packages.mutate",
+            {
+                "backend_id": backend_id,
+                "workspace_root": workspace_root,
+                "manager": manager,
+                "action": action,
+                "packages": list(packages or []),
+                "dev": bool(dev),
+                "config": dict(config or {}),
+            },
+        )
+
     # -- Provider Plugin v1 proxies -----------------------------------------
 
     async def provider_auth_start(

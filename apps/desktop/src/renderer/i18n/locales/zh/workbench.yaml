@@ -242,3 +242,108 @@ workbench.sandboxUptime: 运行时长
 workbench.sandboxProcesses: 进程数
 workbench.sandboxEmptyTitle: 暂无活跃沙箱会话
 workbench.sandboxEmptyDesc: 启动会话后可在此观测沙箱性能指标、文件同步与端口映射。
+
+# ---- sandbox env / scale api ----
+workbench.sandboxArtifactsDestination: 目标位置
+workbench.sandboxArtifactsDestinationHost: 宿主机
+workbench.sandboxArtifactsDestinationRelay: 中继卷
+workbench.sandboxArtifactsEmpty: 未配置二级产物路径。
+workbench.sandboxArtifactsExport: 导出产物
+workbench.sandboxArtifactsExported: "已导出 {count} 个文件，共 {size}"
+workbench.sandboxArtifactsFailed: "产物导出失败：{error}"
+workbench.sandboxArtifactsPaths: 已配置路径
+workbench.sandboxArtifactsPathsPlaceholder: "路径（逗号分隔，留空则导出全部已配置路径）"
+workbench.sandboxArtifactsTitle: 二级编译产物
+workbench.sandboxEnvArtifacts: 二级产物
+workbench.sandboxEnvBase: 基础镜像
+workbench.sandboxEnvBuildAction: 构建底座
+workbench.sandboxEnvBuildDone: "已构建 {image}"
+workbench.sandboxEnvBuildFailed: "构建失败：{error}"
+workbench.sandboxEnvBuildLogs: "构建日志（{count}）"
+workbench.sandboxEnvBuildLogsEmpty: 暂无构建日志。
+workbench.sandboxEnvCapabilityArtifacts: 当前沙箱后端不支持产物导出。
+workbench.sandboxEnvCapabilityFork: 当前沙箱后端不支持 Fork / Scale。
+workbench.sandboxEnvCapabilityMissing: 当前沙箱后端不支持环境底座构建。
+workbench.sandboxEnvCapabilityPackages: 当前沙箱后端不支持依赖包管理。
+workbench.sandboxEnvCapabilitySnapshots: 当前沙箱后端不支持快照。
+workbench.sandboxEnvDepsDir: 依赖目录
+workbench.sandboxEnvEnvFile: 环境契约文件
+workbench.sandboxEnvErrBuild: 环境底座构建失败。
+workbench.sandboxEnvErrRuntime: 未检测到可用的 OCI 运行时。
+workbench.sandboxEnvErrUnsupported: 当前沙箱后端不支持所需能力。
+workbench.sandboxEnvErrUntrusted: 环境配置尚未信任，请先信任 .tobi/env.yaml。
+workbench.sandboxEnvGcAction: 清理旧镜像（GC）
+workbench.sandboxEnvGcCandidates: 可回收旧镜像
+workbench.sandboxEnvGcFailed: "清理失败：{error}"
+workbench.sandboxEnvGcRemovedContainers: 已清理容器
+workbench.sandboxEnvGcRemovedImages: 已清理镜像
+workbench.sandboxEnvGcRemovedVolumes: 已清理卷
+workbench.sandboxEnvGcSkipped: 已跳过
+workbench.sandboxEnvGcTitle: GC 结果
+workbench.sandboxEnvHash: env_hash
+workbench.sandboxEnvHideLogs: 收起日志
+workbench.sandboxEnvInSync: 已同步
+workbench.sandboxEnvKeepPrevious: 保留旧底座数
+workbench.sandboxEnvLoadFirst: 需先加载环境状态以确认后端能力。
+workbench.sandboxEnvLoading: 正在加载环境状态…
+workbench.sandboxEnvLockfiles: 锁文件
+workbench.sandboxEnvMissing: 当前工作区没有 .tobi/env.yaml。
+workbench.sandboxEnvNoWorkspace: 无法获取工作区路径，环境工具已禁用。
+workbench.sandboxEnvOutOfSync: 已过期
+workbench.sandboxEnvRebuildAction: 重建底座
+workbench.sandboxEnvRefresh: 刷新环境状态
+workbench.sandboxEnvRetrustAction: 信任更新后的 env.yaml
+workbench.sandboxEnvRuntime: 运行时
+workbench.sandboxEnvRuntimeUnavailable: 运行时不可用
+workbench.sandboxEnvRuntimeUnknown: 未探测到运行时
+workbench.sandboxEnvSha: SHA-256
+workbench.sandboxEnvShowLogs: 展开日志
+workbench.sandboxEnvStaleTrust: 内容已变更（需重新信任）
+workbench.sandboxEnvStatusFailed: "加载环境状态失败：{error}"
+workbench.sandboxEnvSyncState: 底座状态
+workbench.sandboxEnvTitle: 环境与三级底座
+workbench.sandboxEnvTrustAction: 信任 env.yaml
+workbench.sandboxEnvTrustFailed: "信任失败：{error}"
+workbench.sandboxEnvTrustLabel: 信任状态
+workbench.sandboxEnvTrusted: 已信任
+workbench.sandboxEnvUntrusted: 未信任
+workbench.sandboxForkAction: 拉起子实例
+workbench.sandboxForkCount: 实例数
+workbench.sandboxForkEmpty: 尚未拉起子实例。
+workbench.sandboxForkFailed: "Fork 失败：{error}"
+workbench.sandboxForkInstances: 已拉起实例
+workbench.sandboxForkMode: 工作区模式
+workbench.sandboxForkModeReadonly: 只读测试
+workbench.sandboxForkModeWorktree: Git Worktree
+workbench.sandboxForkRelay: 中继二级编译产物
+workbench.sandboxForkRelayId: 中继 ID
+workbench.sandboxForkSource: 来源
+workbench.sandboxForkSourceThread: 当前会话
+workbench.sandboxForkTitle: Fork / Scale
+workbench.sandboxPackagesAction: 操作
+workbench.sandboxPackagesActionAdd: 安装
+workbench.sandboxPackagesActionRemove: 移除
+workbench.sandboxPackagesActionUpgrade: 升级
+workbench.sandboxPackagesApply: 执行变更
+workbench.sandboxPackagesChanged: 已变更
+workbench.sandboxPackagesDev: 开发依赖
+workbench.sandboxPackagesEmpty: 未检测到包管理工具链。
+workbench.sandboxPackagesFailed: "依赖包操作失败：{error}"
+workbench.sandboxPackagesInput: 依赖包（逗号或空格分隔）
+workbench.sandboxPackagesInputPlaceholder: "例如 rich, pytest"
+workbench.sandboxPackagesLoading: 正在加载依赖包…
+workbench.sandboxPackagesLockfiles: 已更新锁文件
+workbench.sandboxPackagesLogs: 操作日志
+workbench.sandboxPackagesManager: 包管理器
+workbench.sandboxPackagesRebuild: 变更后自动重建底座
+workbench.sandboxPackagesRefresh: 刷新依赖包
+workbench.sandboxPackagesTitle: 三级依赖包管理
+workbench.sandboxSnapshotDelete: 删除快照
+workbench.sandboxSnapshotFailed: "快照操作失败：{error}"
+workbench.sandboxSnapshotIncludeTier2: 包含二级产物
+workbench.sandboxSnapshotNamePlaceholder: 快照名称
+workbench.sandboxSnapshotSave: 保存快照
+workbench.sandboxSnapshotSaved: "已保存快照 {id}"
+workbench.sandboxSnapshotsEmpty: 暂无已保存快照。
+workbench.sandboxSnapshotsList: 快照列表
+workbench.sandboxSnapshotsTitle: 快照与快速 Scale

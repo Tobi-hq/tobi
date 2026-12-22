@@ -391,6 +391,51 @@ For slash-command parity across `tobi` CLI, `Tobi Desktop`, and Remote-Control (
 | `worktree.remove` | `{ worktree_id, force?: bool }` | Removes an isolated Git worktree and prunes stale Git worktree metadata. |
 | `doctor.check` | `{ fix?: bool }` | Runs cross-platform runtime diagnostics (Python, `git`, `Git Bash`/`pwsh >= 7.3`, `ripgrep`, sandbox availability) and returns remediation hints. |
 
+### 7.5 Sandbox Environment & Scale RPCs
+
+The Scale API layers a declarative `.tobi/env.yaml` environment contract, tier-3 base builds, snapshots, fork/scale instances, tier-2 artifact relay, and package management onto the existing sandbox surface. All methods are capability-gated by the selected backend (`backend_id`, or the workspace `[sandbox]` default; `thread_id` methods use the thread's frozen backend) and return `-32033 SANDBOX_CAPABILITY_UNSUPPORTED` when a required capability is not declared. `sandbox.env.status` and `sandbox.env.trust` operate on the contract/trust store and do not require a Scale capability.
+
+| Method | Parameters | Returns / Behavior |
+|---|---|---|
+| `sandbox.env.status` | `{ workspace_root, backend_id? }` | Parses `<workspace_root>/.tobi/env.yaml` and returns `{ workspace_root, backend_id, env_file, present, trusted, trust_state: "trusted" \| "untrusted" \| "stale", sha256, recorded_sha256, changed, validation_error, env_hash, base_image, dockerfile, deps_dir, lockfiles, artifacts, full_vars, secret_keys: { build, runtime }, ports, keep_previous_bases, capabilities, runtime, base, stale, gc_candidates }`. `full_vars` contains expanded non-secret vars only; `secret_keys` contains key names only; `capabilities` uses `{ env_build, snapshots, fork, artifact_relay, persistent_root }`; `runtime` is a best-effort probe `{ available, engine, version }`. |
+| `sandbox.env.trust` | `{ workspace_root, sha256 }` | Verifies that `sha256` (64 lowercase hex) matches the current raw `.tobi/env.yaml` bytes, then pins the raw file SHA-256 in the SQLite `env_trust` store. Returns `{ workspace_root, sha256, trusted: true, trusted_at }` and emits `sandbox.env.trusted`. A missing file or digest mismatch returns `-32602 INVALID_PARAMS` (mismatch data includes `current_sha256`). |
+| `sandbox.env.build` | `{ workspace_root, backend_id?, force?: bool = false, gc_old?: bool = true }` | Requires a valid, trusted contract and `env_build` capability. Builds the tier-3 base image/snapshot for the computed 12-hex `env_hash`, streams build logs, records the build, and (when `gc_old=true` and supported) runs GC with `prune_orphans=false`. Returns `{ workspace_root, backend_id, env_hash, ok: true, image_ref, logs, gc_removed }`. Untrusted/changed contracts fail with `-32031`; build failures return `-32032` with `{ logs, env_hash }`; backend runtime errors propagate (e.g. `-32034`). |
+| `sandbox.env.gc` | `{ workspace_root?, backend_id?, prune_orphans?: bool = true }` | Requires `env_build` capability. Runs conservative backend GC and returns `{ removed_images, removed_containers, removed_volumes, skipped }`; emits `sandbox.env.gc.finished`. For `sandbox-oci`, only labeled workspace-managed images beyond `keep_previous_bases` and managed orphan containers/volumes are eligible; active sessions/relays and persistent tier-2 volumes are protected. |
+| `sandbox.snapshot.list` | `{ backend_id, workspace_root? }` | Requires `snapshots` capability. Returns `{ backend_id, snapshots }`; entries are backend-defined metadata (for `sandbox-oci`, saved snapshots plus managed tier-3 bases identified as `snapshot_id: "base:<env_hash>"` and `kind: "base"`). |
+| `sandbox.snapshot.save` | `{ thread_id, name, include_tier2?: bool = true }` | Requires `snapshots` capability on the thread's bound backend. Prefers an optional `SandboxSession.snapshot_save(name, include_tier2)` hook, falling back to the backend-level method. Returns `{ snapshot_id, name, backend_id, thread_id, created_at, env_hash, includes_tier2 }` and emits `sandbox.snapshot.updated` (`action: "created"`). |
+| `sandbox.snapshot.delete` | `{ backend_id, snapshot_id }` | Requires `snapshots` capability. Deletes the backend snapshot and returns `{ backend_id, snapshot_id, deleted }`; returns `deleted: false` when not found and emits `sandbox.snapshot.updated` (`action: "deleted"`) only when deletion succeeds. |
+| `sandbox.fork` | `{ source_thread_id? \| snapshot_id?, backend_id?, count?: int = 1 (1..64), workspace_mode?: "worktree" \| "readonly" \| "git_clone" = "worktree", relay_artifacts?: bool = false }` | Provide exactly one of `source_thread_id` or `snapshot_id`; requires `fork` capability. `source_thread_id` uses that thread's bound backend; snapshot forks use `backend_id` or the workspace default. Returns `{ backend_id, count, workspace_mode, instances, relay_id? }` and emits `sandbox.fork.updated`. `instances` are backend-defined instance/session descriptors; this RPC does not itself create persisted `Thread` records. |
+| `sandbox.artifact.export` | `{ thread_id, paths?: string[], destination?: "host" \| "relay" = "host" }` | Requires `artifact_relay` capability. Prefers session-level `artifact_export` when implemented, otherwise calls the backend fallback. `paths` are workspace-relative (no absolute paths or `..` segments); backends enforce additional contract/path checks. Returns `{ thread_id, backend_id, destination, files, total_bytes, relay_id? }`. No server-wide notification is emitted. |
+| `sandbox.artifact.import` | `{ thread_id, relay_id, paths?: string[] }` | Requires `artifact_relay` capability. Prefers session-level `artifact_import`, otherwise calls the backend fallback. Returns `{ thread_id, backend_id, relay_id, files_imported, bytes_imported, paths }`. |
+| `sandbox.env.packages.list` | `{ workspace_root, backend_id? }` | Requires `env_build` capability. Returns `{ workspace_root, backend_id, managers }`, where each manager entry includes its lockfiles and detected packages (for `sandbox-oci`: `uv`/`pip`, `npm`/`pnpm`/`bun`, `cargo`, plus `apt`/`apk` inferred from setup steps). |
+| `sandbox.env.packages.mutate` | `{ workspace_root, backend_id?, manager, action: "add" \| "remove" \| "upgrade", packages: string[], dev?: bool = false, rebuild_base?: bool = true }` | Requires `env_build` capability. Validates a non-empty package list and action, then invokes the backend's native toolchain mutation. Returns `{ workspace_root, manager, action, ok, changed, lockfiles, logs, error?, build? }` and emits `sandbox.env.packages.updated`. When `ok=true` and `rebuild_base=true`, the server re-loads the contract, requires it to be trusted (`-32031` otherwise), rebuilds the base, and attaches `build: { env_hash, image_ref, gc_removed }`. |
+
+#### `.tobi/env.yaml` Contract, `env_hash` & Trust Semantics
+
+`.tobi/env.yaml` is UTF-8 YAML with a mapping root accepting `id`, `base` (default `ubuntu:24.04`), `dockerfile`, `deps_dir` (default `${TOBI_PERSISTENT_ROOT}/tobi-deps`), `lockfiles[]`, `setup[]` (`name`, non-empty `run`), `artifacts[]`, `vars`, `secrets: { build[], runtime[] }`, `network: { ports[] }`, and `gc: { keep_previous_bases }`. `dockerfile`, `lockfiles`, and `artifacts` must be workspace-relative and containment-checked (rejecting absolute/drive/UNC paths, `..`, NUL/control characters, and symlink escapes); `deps_dir` must resolve to an absolute path strictly inside the backend's `persistent_root`, outside `/workspace`, supporting only `${TOBI_PERSISTENT_ROOT}` in `deps_dir`. `setup` and `vars` may expand `${TOBI_PERSISTENT_ROOT}` and `${TOBI_DEPS_DIR}`.
+
+`env_hash` is the first 12 hex characters of SHA-256 over `base`, `dockerfile`, `deps_dir`, ordered `setup`, sorted `secrets.build`, and declared `lockfiles` with their paths, SHA-256 digests, and existence flags. Runtime-only fields (`vars`, `network.ports`, `secrets.runtime`, `gc`) are excluded, so changing them does not require a tier-3 rebuild. Trust is pinned separately to the raw `.tobi/env.yaml` file SHA-256: any on-disk edit makes the contract `stale` and blocks builds until `sandbox.env.trust` is called with the new digest.
+
+### 7.6 Scale API Notifications & Capability Gating
+
+Scale events are emitted as direct, server-wide JSON-RPC 2.0 notifications whose `method` is the event name (not wrapped in `thread.event`). They are delivered only to authenticated clients, are not persisted, and are not covered by `seq_id`/`since_seq` replay; clients should treat the RPC result/error as authoritative.
+
+| Notification | Payload |
+|---|---|
+| `sandbox.env.trusted` | `{ workspace_root, sha256 }` |
+| `sandbox.env.build.started` | `{ workspace_root, backend_id, env_hash, force }` |
+| `sandbox.env.build.log` | `{ workspace_root, backend_id, env_hash, line, seq }` (`seq` starts at `1` for each build). Final logs are also returned or attached to `-32032` `data.logs`. |
+| `sandbox.env.build.finished` | Success: `{ workspace_root, backend_id, env_hash, ok: true, image_ref, gc_removed }`. Returned build failure (`ok: false`/`error`): `{ workspace_root, backend_id, env_hash, ok: false, error, gc_removed: [] }`. |
+| `sandbox.env.gc.finished` | `{ workspace_root, backend_id, result: { removed_images, removed_containers, removed_volumes, skipped } }` |
+| `sandbox.snapshot.updated` | Created: `{ backend_id, action: "created", snapshot_id, name }`. Deleted: `{ backend_id, action: "deleted", snapshot_id }`. |
+| `sandbox.fork.updated` | `{ backend_id, instances }` |
+| `sandbox.env.packages.updated` | `{ workspace_root, manager, action, ok }` (emitted after the mutation step and before any optional base rebuild). |
+
+Backends advertise optional Scale capabilities through `supports_env_build` (gates `sandbox.env.build`, `sandbox.env.gc`, `sandbox.env.packages.list`, and `sandbox.env.packages.mutate`), `supports_snapshots` (`sandbox.snapshot.*`), `supports_fork` (`sandbox.fork`), and `supports_artifact_relay` (`sandbox.artifact.*`), plus `persistent_root` for placeholder expansion. Missing capabilities return `-32033 SANDBOX_CAPABILITY_UNSUPPORTED`; an unknown backend returns `-32014 SANDBOX_BACKEND_NOT_FOUND`. `sandbox.env.status` reports the projected capability summary as `{ env_build, snapshots, fork, artifact_relay, persistent_root }`. For proxied plugins, a missing worker method or `-32601`/`NotImplementedError` is normalized to `-32033`, while meaningful backend errors such as `-32031`, `-32032`, or `-32034` propagate unchanged.
+
+> [!NOTE]
+> A backend-raised RPC exception during `sandbox.env.build` (for example `-32031`, `-32033`, or `-32034`) can terminate the call after `sandbox.env.build.started` without emitting `sandbox.env.build.finished`. Clients must reconcile build state from the RPC error and/or a subsequent `sandbox.env.status`.
+
 ---
 
 ## 8. Standard Error Codes
@@ -423,6 +468,10 @@ In addition to standard JSON-RPC 2.0 codes (`-32700` Parse error, `-32600` Inval
 | `-32022` | `BROWSER_REF_NOT_FOUND` | Element `ref` from `browser_snapshot` no longer exists in the live DOM (re-run `browser_snapshot`). |
 | `-32023` | `BROWSER_USER_TAKEOVER` | User manually took control (`browser.takeover`) during agent execution. |
 | `-32024` | `BROWSER_NAVIGATION_FAILED` | Page navigation timed out, crashed, or failed at the network/TLS layer. |
+| `-32031` | `SANDBOX_ENV_UNTRUSTED` | `.tobi/env.yaml` is untrusted or its raw file SHA-256 changed since trust was pinned; pin the current digest via `sandbox.env.trust`. |
+| `-32032` | `SANDBOX_ENV_BUILD_FAILED` | Tier-3 environment base build failed; `data` carries build `logs` and `env_hash` when available. |
+| `-32033` | `SANDBOX_CAPABILITY_UNSUPPORTED` | Sandbox backend does not declare or implement the required Scale capability; `data` includes `backend_id` and `capability` (plugin-proxied errors may also include `method`). |
+| `-32034` | `SANDBOX_RUNTIME_UNAVAILABLE` | No usable local OCI runtime/daemon or backend runtime is available; `data` carries runtime diagnostics when available. |
 
 ---
 

@@ -281,6 +281,93 @@ class SandboxBackendTargetsParams(SdkModel):
     workspace_root: str | None = None
 
 
+class SandboxEnvBuildParams(SdkModel):
+    backend_id: str = ""
+    workspace_root: str
+    env_hash: str = ""
+    contract: dict[str, Any] = Field(default_factory=dict)
+    config: dict[str, Any] = Field(default_factory=dict)
+    force: bool = False
+    request_id: str = ""
+
+
+class SandboxEnvGcParams(SdkModel):
+    backend_id: str = ""
+    workspace_root: str | None = None
+    env_hash: str | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+    prune_orphans: bool = True
+
+
+class SandboxSnapshotListParams(SdkModel):
+    backend_id: str
+    workspace_root: str | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxSnapshotSaveParams(SdkModel):
+    backend_id: str = ""
+    session_id: str | None = None
+    thread_id: str = ""
+    workspace_root: str = ""
+    name: str
+    include_tier2: bool = True
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxSnapshotDeleteParams(SdkModel):
+    backend_id: str = ""
+    snapshot_id: str
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxForkParams(SdkModel):
+    backend_id: str
+    source_thread_id: str | None = None
+    snapshot_id: str | None = None
+    count: int = 1
+    workspace_mode: str = "worktree"
+    relay_artifacts: bool = False
+    workspace_root: str = ""
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxArtifactExportParams(SdkModel):
+    backend_id: str = ""
+    session_id: str | None = None
+    thread_id: str = ""
+    workspace_root: str = ""
+    paths: list[str] | None = None
+    destination: str = "host"
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxArtifactImportParams(SdkModel):
+    backend_id: str = ""
+    session_id: str | None = None
+    thread_id: str = ""
+    workspace_root: str = ""
+    relay_id: str
+    paths: list[str] | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxPackagesListParams(SdkModel):
+    backend_id: str = ""
+    workspace_root: str
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxPackagesMutateParams(SdkModel):
+    backend_id: str = ""
+    workspace_root: str
+    manager: str
+    action: str
+    packages: list[str] = Field(default_factory=list)
+    dev: bool = False
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
 class UiRenderParams(SdkModel):
     plugin_id: str
     view_id: str
@@ -457,6 +544,16 @@ __all__ = [
     "SandboxGitDiffParams",
     "SandboxCheckpointCreateParams",
     "SandboxCheckpointRestoreParams",
+    "SandboxEnvBuildParams",
+    "SandboxEnvGcParams",
+    "SandboxSnapshotListParams",
+    "SandboxSnapshotSaveParams",
+    "SandboxSnapshotDeleteParams",
+    "SandboxForkParams",
+    "SandboxArtifactExportParams",
+    "SandboxArtifactImportParams",
+    "SandboxPackagesListParams",
+    "SandboxPackagesMutateParams",
     "UiRenderParams",
     "UiActionParams",
     "SinkDeliverParams",

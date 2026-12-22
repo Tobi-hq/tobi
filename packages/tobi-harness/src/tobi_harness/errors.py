@@ -36,6 +36,10 @@ AUTOMATION_UNTRUSTED = -32016
 AUTOMATION_ALREADY_RUNNING = -32017
 AUTOMATION_BUDGET_EXCEEDED = -32018
 AUTOMATION_RUN_NOT_FOUND = -32019
+SANDBOX_ENV_UNTRUSTED = -32031
+SANDBOX_ENV_BUILD_FAILED = -32032
+SANDBOX_CAPABILITY_UNSUPPORTED = -32033
+SANDBOX_RUNTIME_UNAVAILABLE = -32034
 
 ERROR_NAMES: dict[int, str] = {
     PARSE_ERROR: "PARSE_ERROR",
@@ -62,6 +66,10 @@ ERROR_NAMES: dict[int, str] = {
     AUTOMATION_ALREADY_RUNNING: "AUTOMATION_ALREADY_RUNNING",
     AUTOMATION_BUDGET_EXCEEDED: "AUTOMATION_BUDGET_EXCEEDED",
     AUTOMATION_RUN_NOT_FOUND: "AUTOMATION_RUN_NOT_FOUND",
+    SANDBOX_ENV_UNTRUSTED: "SANDBOX_ENV_UNTRUSTED",
+    SANDBOX_ENV_BUILD_FAILED: "SANDBOX_ENV_BUILD_FAILED",
+    SANDBOX_CAPABILITY_UNSUPPORTED: "SANDBOX_CAPABILITY_UNSUPPORTED",
+    SANDBOX_RUNTIME_UNAVAILABLE: "SANDBOX_RUNTIME_UNAVAILABLE",
 }
 
 SECURITY_RPC_CODES: frozenset[int] = frozenset(
@@ -221,3 +229,63 @@ def automation_run_not_found(run_id: str, data: Any = None) -> RpcError:
         f"Automation run not found: {run_id!r}",
         payload,
     )
+
+
+def sandbox_env_untrusted(
+    workspace_root: str,
+    sha256: str | None = None,
+    recorded: str | None = None,
+    data: Any = None,
+) -> RpcError:
+    """Build a ``SANDBOX_ENV_UNTRUSTED`` RPC error (docs/ENVIRONMENT.md §5.3)."""
+    payload: dict[str, Any] = {"workspace_root": workspace_root}
+    if sha256 is not None:
+        payload["sha256"] = sha256
+    if recorded is not None:
+        payload["recorded_sha256"] = recorded
+    if isinstance(data, dict):
+        payload.update(data)
+    return RpcError(
+        SANDBOX_ENV_UNTRUSTED,
+        "`.tobi/env.yaml` is untrusted or its SHA-256 has changed; pin it via sandbox.env.trust",
+        payload,
+    )
+
+
+def sandbox_env_build_failed(
+    message: str,
+    *,
+    logs: str | None = None,
+    env_hash: str | None = None,
+    data: Any = None,
+) -> RpcError:
+    """Build a ``SANDBOX_ENV_BUILD_FAILED`` RPC error with build logs attached."""
+    payload: dict[str, Any] = {}
+    if logs is not None:
+        payload["logs"] = logs
+    if env_hash is not None:
+        payload["env_hash"] = env_hash
+    if isinstance(data, dict):
+        payload.update(data)
+    return RpcError(SANDBOX_ENV_BUILD_FAILED, message, payload or None)
+
+
+def sandbox_capability_unsupported(
+    backend_id: str,
+    capability: str,
+    data: Any = None,
+) -> RpcError:
+    """Build a ``SANDBOX_CAPABILITY_UNSUPPORTED`` RPC error."""
+    payload: dict[str, Any] = {"backend_id": backend_id, "capability": capability}
+    if isinstance(data, dict):
+        payload.update(data)
+    return RpcError(
+        SANDBOX_CAPABILITY_UNSUPPORTED,
+        f"Sandbox backend {backend_id!r} does not declare capability {capability!r}",
+        payload,
+    )
+
+
+def sandbox_runtime_unavailable(message: str, data: Any = None) -> RpcError:
+    """Build a ``SANDBOX_RUNTIME_UNAVAILABLE`` RPC error."""
+    return RpcError(SANDBOX_RUNTIME_UNAVAILABLE, message, data)
