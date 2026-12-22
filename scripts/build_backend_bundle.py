@@ -71,6 +71,7 @@ _METADATA_DISTS = (
 
 _HIDDEN_IMPORTS = (
     "psutil",
+    "yaml",
     "h2",
     "hpack",
     "hyperframe",
