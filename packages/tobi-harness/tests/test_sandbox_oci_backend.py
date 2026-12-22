@@ -211,9 +211,16 @@ class FakeExecutor:
                 k, _, v = args[i + 1].partition("=")
                 labels[k] = v
             if tok == "--volume" and i + 1 < len(args):
-                spec = args[i + 1].split(":")
-                if len(spec) >= 2:
-                    mounts[spec[1]] = spec[0]
+                raw_vol = args[i + 1]
+                # Handle Windows drive-letter prefixes like C:\path:/backup[:ro]
+                if len(raw_vol) >= 3 and raw_vol[1] == ":" and raw_vol[2] in ("\\", "/"):
+                    rest = raw_vol[2:].split(":")
+                    if len(rest) >= 2:
+                        mounts[rest[1]] = raw_vol[:2] + rest[0]
+                else:
+                    spec = raw_vol.split(":")
+                    if len(spec) >= 2:
+                        mounts[spec[1]] = spec[0]
         inner = " ".join(args[-4:])
         if "tar -cf /backup/" in inner:
             # Create a placeholder tar file in the host archive directory.
@@ -933,7 +940,7 @@ def test_artifact_export_import_validation_and_relay(tmp_path: Path) -> None:
     assert exported["destination"] == "host"
     assert exported["total_bytes"] == 5
     assert exported["files"][0]["path"] == "dist/app.js"
-    assert exported["files"][0]["host_path"].endswith("dist/app.js")
+    assert Path(exported["files"][0]["host_path"]).as_posix().endswith("dist/app.js")
 
     # Paths outside configured artifacts are rejected.
     with pytest.raises(RpcError):
