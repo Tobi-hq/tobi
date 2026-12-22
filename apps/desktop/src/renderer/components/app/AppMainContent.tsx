@@ -413,6 +413,7 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
             'flex min-h-0 min-w-0 flex-1',
             (view === 'plugins' ||
               view === 'automations' ||
+              view === 'sandboxes' ||
               view === 'settings' ||
               (view === 'plugin_view' && Boolean(activePluginView))) &&
               'hidden',
