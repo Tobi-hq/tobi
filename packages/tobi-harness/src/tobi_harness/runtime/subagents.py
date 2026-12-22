@@ -49,18 +49,73 @@ SUBAGENT_RESULT_INLINE_CHARS = 6_000
 
 _DEFAULT_PROFILE_TOOLS: dict[str, tuple[str, list[str] | None]] = {
     "explore": (
-        "Read-only exploration / research subagent.",
-        ["read_file", "grep", "glob", "archive", "read_conversation"],
+        "Read-only exploration / research subagent (inherits read-only, web, and MCP/plugin tools).",
+        [
+            "read_file",
+            "read_image",
+            "grep",
+            "glob",
+            "archive",
+            "read_conversation",
+            "tool_search",
+            "call_deferred_tool",
+        ],
     ),
     "edit": (
-        "Scoped editing subagent with read/patch/search tools.",
-        ["read_file", "apply_patch", "grep", "glob", "archive", "read_conversation"],
+        "Scoped editing subagent with read/patch/search/shell, PTC, and inherited MCP/plugin tools.",
+        [
+            "read_file",
+            "read_image",
+            "apply_patch",
+            "grep",
+            "glob",
+            "archive",
+            "read_conversation",
+            "shell",
+            "ptc_exec",
+            "project_tool",
+            "tool_search",
+            "call_deferred_tool",
+        ],
     ),
     "default": (
-        "General-purpose isolated subagent run.",
-        ["read_file", "apply_patch", "grep", "glob", "archive", "read_conversation", "shell"],
+        "General-purpose isolated subagent run with full inherited tools.",
+        [
+            "read_file",
+            "read_image",
+            "apply_patch",
+            "grep",
+            "glob",
+            "archive",
+            "read_conversation",
+            "shell",
+            "ptc_exec",
+            "project_tool",
+            "tool_search",
+            "call_deferred_tool",
+        ],
     ),
 }
+
+# Parent-only orchestration/UI tools never exposed to child subagents (prevents recursion & UI hijacking).
+_SUBAGENT_DENIED_TOOLS: frozenset[str] = frozenset(
+    {
+        "subagent",
+        "ask_user_question",
+        "plan_mode",
+        "exit_plan_mode",
+        "render_widget",
+        "plugin",
+        "automation",
+        "sandbox_manage",
+        "context",
+        "update_plan",
+    }
+)
+
+_SUBAGENT_MUTATING_CORE_TOOLS: frozenset[str] = frozenset(
+    {"apply_patch", "shell", "ptc_exec", "project_tool"}
+)
 
 DEFAULT_SUBAGENT_MAX_STEPS = 12
 DEFAULT_SUBAGENT_TIMEOUT_S = 600.0
@@ -425,10 +480,23 @@ class SubagentManager:
             )
             allowed = list(default_tools or [])
 
+        # Inherit parent's non-core tools (MCP servers, plugin tools such as
+        # web_search/web_fetch, deferred tool search, read_image, etc.) so
+        # subagents can actually use installed tools instead of being limited
+        # to a hardcoded 6-tool list.
+        parent_registry = getattr(parent, "registry", None)
+        if parent_registry is not None and hasattr(parent_registry, "names"):
+            for tool_name in parent_registry.names():
+                if tool_name in _SUBAGENT_DENIED_TOOLS or tool_name in allowed:
+                    continue
+                if prof_name == "explore" and tool_name in _SUBAGENT_MUTATING_CORE_TOOLS:
+                    continue
+                allowed.append(tool_name)
+
         # Enforce read-only sandbox ceiling & prevent subagent recursion.
         if getattr(parent, "sandbox_policy", "workspace-write") == "read-only":
-            allowed = [t for t in allowed if t not in {"apply_patch", "shell"}]
-        allowed = [t for t in allowed if t != "subagent"]
+            allowed = [t for t in allowed if t not in _SUBAGENT_MUTATING_CORE_TOOLS]
+        allowed = [t for t in allowed if t not in _SUBAGENT_DENIED_TOOLS]
         for board_tool in ("board_post", "board_read"):
             if board_tool not in allowed:
                 allowed.append(board_tool)
