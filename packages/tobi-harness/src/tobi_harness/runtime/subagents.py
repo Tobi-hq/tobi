@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import re
 import shutil
 import time
@@ -136,8 +137,72 @@ def _slugify_handle(raw: str) -> str:
     return cleaned[:28]
 
 
+def _find_tobifs_binary() -> str | None:
+    """Locate an installed ``tobifs`` CoW workspace CLI binary, if available."""
+    override = str(os.environ.get("TOBIFS_BIN") or "").strip()
+    if override and Path(override).is_file():
+        return override
+    return shutil.which("tobifs")
+
+
+def _create_child_tobifs_clone(
+    parent_workspace: str, run_id: str
+) -> tuple[str, str, str | None] | None:
+    """Create an isolated CoW workspace via ``tobifs clone --json`` when installed."""
+    tobifs_bin = _find_tobifs_binary()
+    if not tobifs_bin:
+        return None
+    wt_root = tobi_home() / "worktrees" / f"subagent_{run_id}"
+    wt_root.parent.mkdir(parents=True, exist_ok=True)
+    res = run_sync(
+        [tobifs_bin, "clone", "--json", parent_workspace, str(wt_root)],
+        cwd=parent_workspace,
+        timeout=30.0,
+    )
+    if res.returncode != 0 or not wt_root.exists():
+        return None
+    return str(wt_root.resolve()), "tobifs", str(wt_root.resolve())
+
+
+def merge_child_tobifs(worktree_path: str, parent_workspace: str) -> dict[str, Any]:
+    """Merge a ``tobifs`` child workspace back into ``parent_workspace`` via line-level 3-way merge."""
+    tobifs_bin = _find_tobifs_binary()
+    if not tobifs_bin:
+        return {"ok": False, "error": "tobifs binary not found"}
+    res = run_sync(
+        [tobifs_bin, "merge", "--json", worktree_path, parent_workspace],
+        cwd=parent_workspace,
+        timeout=30.0,
+    )
+    payload: dict[str, Any] = {}
+    try:
+        parsed = json.loads(res.stdout or "{}")
+        if isinstance(parsed, dict):
+            payload = parsed
+    except Exception:  # noqa: BLE001
+        payload = {}
+    if res.returncode == 0:
+        return {"ok": True, "conflict": False, **payload}
+    if res.returncode == 2:
+        return {
+            "ok": False,
+            "conflict": True,
+            "error": payload.get("error") or "tobifs merge conflict",
+            **payload,
+        }
+    return {
+        "ok": False,
+        "conflict": False,
+        "error": (res.stderr or res.stdout or f"tobifs merge exited with {res.returncode}").strip(),
+        **payload,
+    }
+
+
 def _create_child_worktree(parent_workspace: str, run_id: str) -> tuple[str, str, str | None]:
-    """Create a detached Git worktree capturing uncommitted tracked edits when supported."""
+    """Create an isolated child workspace via ``tobifs`` (preferred if installed) or Git worktree."""
+    tobifs_res = _create_child_tobifs_clone(parent_workspace, run_id)
+    if tobifs_res is not None:
+        return tobifs_res
     probe = run_sync(
         ["git", "-C", parent_workspace, "rev-parse", "--is-inside-work-tree"],
         cwd=parent_workspace,

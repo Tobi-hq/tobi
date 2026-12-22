@@ -347,3 +347,22 @@ workbench.sandboxSnapshotSaved: "Saved snapshot {id}"
 workbench.sandboxSnapshotsEmpty: No snapshots yet.
 workbench.sandboxSnapshotsList: Snapshots
 workbench.sandboxSnapshotsTitle: Snapshots & Scale
+
+sandboxes.title: Sandboxes
+sandboxes.subtitle: Cross-project view of active sandboxes, spawned forks, .tobi/env.yaml bases, and global GC.
+sandboxes.runtimeUnavailable: Runtime unavailable
+sandboxes.runGc: Run global GC
+sandboxes.gcDone: "Cleaned {count} unused sandbox resource(s)."
+sandboxes.forkDestroyed: "Destroyed fork {id}."
+sandboxes.sessionsTitle: Active Session Sandboxes
+sandboxes.noSessions: No active sandbox sessions
+sandboxes.noSessionsHint: Start a conversation with sandbox-oci or a cloud sandbox backend to monitor it here.
+sandboxes.running: Running
+sandboxes.openSession: Open session
+sandboxes.forksTitle: Spawned Fork Instances
+sandboxes.noForks: No forked sandbox instances are currently running.
+sandboxes.destroyFork: Destroy
+sandboxes.environmentsTitle: Project Environments (.tobi/env.yaml)
+sandboxes.noEnvironments: No projects with .tobi/env.yaml detected yet.
+sandboxes.snapshotsTitle: Snapshots
+sandboxes.refresh: Refresh

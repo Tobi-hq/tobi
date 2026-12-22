@@ -28,6 +28,9 @@ const LazyPluginsView = lazy(() =>
 const LazyAutomationsView = lazy(() =>
   import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })),
 );
+const LazySandboxesView = lazy(() =>
+  import('../sandboxes/SandboxesView').then((m) => ({ default: m.SandboxesView })),
+);
 
 /** Memoized main-content switchboard for plugins, automations, threads, and new conversations. */
 export const AppMainContent = memo(function AppMainContent(props: AppMainContentProps) {
@@ -336,6 +339,19 @@ export const AppMainContent = memo(function AppMainContent(props: AppMainContent
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1">
+        {view === 'sandboxes' && (
+          <div key="view:sandboxes" className="tobi-view-in flex min-w-0 flex-1">
+            <Suspense fallback={null}>
+              <LazySandboxesView
+                client={client}
+                onOpenThread={(tid) => {
+                  setView('conversation');
+                  void handleSwitchThread(tid);
+                }}
+              />
+            </Suspense>
+          </div>
+        )}
         {view === 'plugins' && (
           <div key="view:plugins" className="tobi-view-in flex min-w-0 flex-1">
             <Suspense fallback={null}>

@@ -1019,6 +1019,172 @@ class SandboxEnvMethodsMixin:
             }
         return out
 
+    async def _rpc_sandbox_global_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return a cross-project overview of active sandboxes, forks, and OCI runtime."""
+        await self._ensure_stable_plugins_loaded()
+        include_snapshots = _require_bool(params, "include_snapshots", True)
+
+        # 1. Active / live thread sandbox sessions
+        sessions: list[dict[str, Any]] = []
+        seen_workspaces: set[str] = set()
+        for tid, st in list(getattr(self, "threads", {}).items()):
+            ws = str(getattr(st, "workspace_root", "") or "").strip()
+            if ws:
+                seen_workspaces.add(_resolve_workspace(ws))
+            sess = getattr(st, "sandbox_session", None)
+            backend_id = str(getattr(st, "sandbox_backend", "") or "local-os")
+            state = "ready"
+            if sess is not None:
+                state = str(getattr(sess, "state", "ready") or "ready")
+            elif backend_id == "local-os":
+                state = "ready"
+            else:
+                state = "idle"
+            sessions.append(
+                {
+                    "thread_id": tid,
+                    "title": str(getattr(st, "title", "") or tid),
+                    "workspace_root": ws,
+                    "backend_id": backend_id,
+                    "policy": str(getattr(st, "sandbox_policy", "workspace-write") or ""),
+                    "state": state,
+                    "active_turn": getattr(st, "active_turn_id", None) is not None,
+                    "is_subagent": bool(getattr(st, "subagent_run_id", None)),
+                }
+            )
+
+        # Also include persisted workspaces from store/projects if available
+        store = getattr(self, "store", None)
+        if store is not None and hasattr(store, "list_threads"):
+            try:
+                for row in store.list_threads(limit=50):
+                    ws = str(row.get("workspace_root") or "").strip()
+                    if ws and os.path.isdir(ws):
+                        seen_workspaces.add(_resolve_workspace(ws))
+            except Exception:  # noqa: BLE001
+                pass
+
+        # 2. Backends & capabilities
+        backends: list[dict[str, Any]] = []
+        oci_backend: Any = None
+        for info in self.sandbox_registry.list_backends():
+            d = info.model_dump() if hasattr(info, "model_dump") else dict(info)
+            backends.append(d)
+            if str(d.get("backend_id") or "") == "sandbox-oci":
+                oci_backend = self.sandbox_registry.get("sandbox-oci")
+
+        # 3. Active fork instances & runtime info from sandbox-oci
+        forks: list[dict[str, Any]] = []
+        runtime_info: dict[str, Any] | None = None
+        if oci_backend is not None:
+            raw_forks = getattr(oci_backend, "_fork_instances", None)
+            if isinstance(raw_forks, dict):
+                for iid, rec in list(raw_forks.items()):
+                    if isinstance(rec, dict):
+                        forks.append(
+                            {
+                                "instance_id": str(iid),
+                                "backend_id": "sandbox-oci",
+                                "mode": str(rec.get("mode") or ""),
+                                "source_root": str(rec.get("source_root") or ""),
+                                "workspace_root": str(rec.get("workspace_root") or ""),
+                                "session_id": str(rec.get("session_id") or ""),
+                                "snapshot_id": rec.get("snapshot_id"),
+                                "image_ref": rec.get("image_ref"),
+                            }
+                        )
+            try:
+                from ...sandbox import oci_runtime
+
+                rt = oci_runtime.detect_runtime()
+                runtime_info = {
+                    "available": bool(rt.available),
+                    "engine": rt.engine,
+                    "version": rt.version,
+                    "mode": rt.mode,
+                    "reason": rt.reason,
+                }
+            except Exception:  # noqa: BLE001
+                runtime_info = None
+
+        # 4. Per-workspace .tobi/env.yaml status & snapshots
+        environments: list[dict[str, Any]] = []
+        snapshots: list[dict[str, Any]] = []
+        for ws in sorted(seen_workspaces):
+            try:
+                core = self._env_status_core(ws)
+                if core.get("contract") is not None or core.get("exists") or core.get("sha256"):
+                    environments.append(
+                        {
+                            "workspace_root": ws,
+                            "trust_state": core.get("trust_state"),
+                            "trusted": bool(core.get("trusted")),
+                            "env_hash": core.get("env_hash"),
+                            "env_id": getattr(core.get("contract"), "id", None),
+                            "base": getattr(core.get("contract"), "base", None),
+                        }
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+            if (
+                include_snapshots
+                and oci_backend is not None
+                and hasattr(oci_backend, "snapshot_list")
+            ):
+                try:
+                    snap_res = await oci_backend.snapshot_list(ws)
+                    for s in (snap_res or {}).get("snapshots") or []:
+                        if isinstance(s, dict):
+                            snapshots.append(
+                                {**s, "workspace_root": ws, "backend_id": "sandbox-oci"}
+                            )
+                except Exception:  # noqa: BLE001
+                    pass
+
+        return {
+            "sessions": sessions,
+            "forks": forks,
+            "environments": environments,
+            "snapshots": snapshots,
+            "backends": backends,
+            "runtime": runtime_info,
+        }
+
+    async def _rpc_sandbox_fork_destroy(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Destroy a spawned fork instance by ``instance_id``."""
+        await self._ensure_stable_plugins_loaded()
+        instance_id = _require_str(params, "instance_id")
+        backend_id = _optional_str(params, "backend_id") or "sandbox-oci"
+        backend = self.sandbox_registry.get(backend_id)
+        if backend is None:
+            raise invalid_params(f"Unknown sandbox backend: {backend_id!r}")
+        if hasattr(backend, "destroy_fork"):
+            removed = await backend.destroy_fork(instance_id)
+            return {
+                "instance_id": instance_id,
+                "backend_id": backend_id,
+                "destroyed": bool(removed),
+            }
+        raw_forks = getattr(backend, "_fork_instances", None)
+        if not isinstance(raw_forks, dict) or instance_id not in raw_forks:
+            return {"instance_id": instance_id, "backend_id": backend_id, "destroyed": False}
+        rec = raw_forks.pop(instance_id, None) or {}
+        sess_id = str(rec.get("session_id") or "")
+        sessions_map = getattr(backend, "_sessions", None)
+        if sess_id and isinstance(sessions_map, dict):
+            sess = sessions_map.pop(sess_id, None)
+            if sess is not None and hasattr(sess, "cleanup"):
+                try:
+                    await sess.cleanup()
+                except Exception:  # noqa: BLE001
+                    pass
+        if hasattr(backend, "_cleanup_fork_resources"):
+            try:
+                await backend._cleanup_fork_resources(rec)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"instance_id": instance_id, "backend_id": backend_id, "destroyed": True}
+
 
 __all__ = [
     "SandboxEnvMethodsMixin",

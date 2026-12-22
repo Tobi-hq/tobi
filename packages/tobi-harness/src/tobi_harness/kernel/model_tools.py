@@ -1033,3 +1033,116 @@ class KernelModelToolsMixin:
                 exit_code=1,
                 tool_name="project_tool",
             )
+
+    async def _tool_sandbox_manage(
+        self,
+        *,
+        thread: ThreadState | None,
+        thread_id: str,
+        turn_id: str,
+        action: str,
+        name: str = "",
+        snapshot_id: str = "",
+        instance_id: str = "",
+        count: int = 1,
+        workspace_mode: str = "worktree",
+        relay_artifacts: bool = False,
+        include_tier2: bool = True,
+        paths: list[str] | None = None,
+        destination: str = "relay",
+    ) -> dict[str, Any]:
+        """Model-callable sandbox scaling & snapshot manager (never switches current thread sandbox)."""
+        st = thread if thread is not None else self._require_thread(thread_id)
+        act = str(action or "").strip().lower()
+        mutating_actions = {"snapshot_save", "fork", "artifact_export", "destroy_fork"}
+
+        if st.subagent_run_id and act in mutating_actions:
+            return {
+                "ok": False,
+                "error": (
+                    f"sandbox_manage(action={act!r}) is not allowed inside subagent threads; "
+                    "only read-only status/snapshot_list are permitted."
+                ),
+            }
+        if st.sandbox_policy == "read-only" and act in mutating_actions:
+            return {
+                "ok": False,
+                "error": (
+                    f"sandbox_manage(action={act!r}) is blocked under read-only sandbox policy."
+                ),
+            }
+
+        ws = str(st.workspace_root or "").strip()
+        backend_id = str(st.sandbox_backend or "local-os")
+
+        try:
+            if act == "status":
+                env_res = await self._rpc_sandbox_env_status(
+                    {"workspace_root": ws, "backend_id": backend_id}
+                )
+                global_res = await self._rpc_sandbox_global_list({"include_snapshots": False})
+                return {
+                    "ok": True,
+                    "action": "status",
+                    "thread_id": st.thread_id,
+                    "backend_id": backend_id,
+                    "policy": st.sandbox_policy,
+                    "env": env_res,
+                    "active_forks": [
+                        f for f in global_res.get("forks") or [] if f.get("source_root") == ws
+                    ],
+                }
+
+            if act == "snapshot_list":
+                res = await self._rpc_sandbox_snapshot_list(
+                    {"backend_id": backend_id, "workspace_root": ws}
+                )
+                return {"ok": True, "action": "snapshot_list", **res}
+
+            if act == "snapshot_save":
+                snap_name = str(name or "").strip() or f"ckpt-{st.turn_index}"
+                res = await self._rpc_sandbox_snapshot_save(
+                    {
+                        "thread_id": st.thread_id,
+                        "name": snap_name,
+                        "include_tier2": bool(include_tier2),
+                    }
+                )
+                return {"ok": True, "action": "snapshot_save", **res}
+
+            if act == "fork":
+                clamped = max(1, min(4, int(count or 1)))
+                payload: dict[str, Any] = {
+                    "count": clamped,
+                    "workspace_mode": str(workspace_mode or "worktree").strip() or "worktree",
+                    "relay_artifacts": bool(relay_artifacts),
+                }
+                if str(snapshot_id or "").strip():
+                    payload["snapshot_id"] = str(snapshot_id).strip()
+                else:
+                    payload["source_thread_id"] = st.thread_id
+                res = await self._rpc_sandbox_fork(payload)
+                return {"ok": True, "action": "fork", **res}
+
+            if act == "artifact_export":
+                payload = {
+                    "thread_id": st.thread_id,
+                    "destination": str(destination or "relay").strip() or "relay",
+                }
+                if paths:
+                    payload["paths"] = list(paths)
+                res = await self._rpc_sandbox_artifact_export(payload)
+                return {"ok": True, "action": "artifact_export", **res}
+
+            if act == "destroy_fork":
+                iid = str(instance_id or "").strip()
+                if not iid:
+                    return {"ok": False, "error": "instance_id is required for destroy_fork"}
+                res = await self._rpc_sandbox_fork_destroy(
+                    {"instance_id": iid, "backend_id": backend_id}
+                )
+                return {"ok": True, "action": "destroy_fork", **res}
+
+            return {"ok": False, "error": f"Unknown sandbox_manage action: {act!r}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "action": act, "error": str(exc)}

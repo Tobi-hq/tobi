@@ -30,7 +30,13 @@ import { groupByProject, normKey } from './rail/railHelpers';
 export { CollapsedRailBar, type RailControlsProps };
 export { folderName, parentHint, relativeTime } from './rail/railHelpers';
 
-export type NavView = 'conversation' | 'automations' | 'plugins' | 'settings' | 'plugin_view';
+export type NavView =
+  | 'conversation'
+  | 'automations'
+  | 'sandboxes'
+  | 'plugins'
+  | 'settings'
+  | 'plugin_view';
 
 export interface ThreadMeta {
   /** Per-thread delta counters, when the server has reported them. */
@@ -286,6 +292,12 @@ export const LeftRail = memo(function LeftRail({
               label={t('nav.automations')}
               active={activeView === 'automations'}
               onClick={() => onNavigate('automations')}
+            />
+            <NavItem
+              icon="deployed_code"
+              label={t('nav.sandboxes')}
+              active={activeView === 'sandboxes'}
+              onClick={() => onNavigate('sandboxes')}
             />
             <NavItem
               icon="extension"

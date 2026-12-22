@@ -347,3 +347,22 @@ workbench.sandboxSnapshotSaved: "已保存快照 {id}"
 workbench.sandboxSnapshotsEmpty: 暂无已保存快照。
 workbench.sandboxSnapshotsList: 快照列表
 workbench.sandboxSnapshotsTitle: 快照与快速 Scale
+
+sandboxes.title: 全局沙箱
+sandboxes.subtitle: 跨项目查看活跃会话沙箱、Fork 实例、.tobi/env.yaml 底座及一键全局回收。
+sandboxes.runtimeUnavailable: 未检测到容器运行时
+sandboxes.runGc: 全局清理 (GC)
+sandboxes.gcDone: "已清理 {count} 项未使用的沙箱资源。"
+sandboxes.forkDestroyed: "已销毁 Fork 实例 {id}。"
+sandboxes.sessionsTitle: 活跃会话沙箱
+sandboxes.noSessions: 暂无活跃沙箱会话
+sandboxes.noSessionsHint: 使用 sandbox-oci 或云沙箱后端启动会话后，将在此统一展示与管理。
+sandboxes.running: 运行中
+sandboxes.openSession: 打开会话
+sandboxes.forksTitle: Fork 并行实例
+sandboxes.noForks: 当前没有运行中的 Fork 实例。
+sandboxes.destroyFork: 销毁
+sandboxes.environmentsTitle: 项目环境 (.tobi/env.yaml)
+sandboxes.noEnvironments: 暂未发现配置了 .tobi/env.yaml 的项目。
+sandboxes.snapshotsTitle: 快照列表
+sandboxes.refresh: 刷新

@@ -1,6 +1,7 @@
 # ---- nav (22) ----
 nav.newConversation: 新建会话
 nav.automations: 自动化
+nav.sandboxes: 沙箱
 nav.plugins: 插件
 nav.pluginViewsMore: 更多插件视图
 nav.pluginViewsMenuTitle: 插件视图

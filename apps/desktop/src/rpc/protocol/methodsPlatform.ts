@@ -709,6 +709,69 @@ export interface PlatformRpcMethodMap {
     params: { targets: StorageCleanTarget[] };
     result: StorageCleanResult;
   };
+  'sandbox.global.list': {
+    params: { include_snapshots?: boolean };
+    result: SandboxGlobalListResult;
+  };
+  'sandbox.fork.destroy': {
+    params: { instance_id: string; backend_id?: string };
+    result: { instance_id: string; backend_id: string; destroyed: boolean };
+  };
+}
+
+export interface SandboxGlobalSessionItem {
+  thread_id: string;
+  title: string;
+  workspace_root: string;
+  backend_id: string;
+  policy: string;
+  state: string;
+  active_turn: boolean;
+  is_subagent: boolean;
+}
+
+export interface SandboxGlobalForkItem {
+  instance_id: string;
+  backend_id: string;
+  mode: string;
+  source_root: string;
+  workspace_root: string;
+  session_id: string;
+  snapshot_id?: string | null;
+  image_ref?: string | null;
+}
+
+export interface SandboxGlobalEnvItem {
+  workspace_root: string;
+  trust_state?: string | null;
+  trusted: boolean;
+  env_hash?: string | null;
+  env_id?: string | null;
+  base?: string | null;
+}
+
+export interface SandboxGlobalSnapshotItem {
+  snapshot_id: string;
+  name?: string;
+  kind?: string;
+  env_hash?: string;
+  workspace_root: string;
+  backend_id: string;
+}
+
+export interface SandboxGlobalListResult {
+  sessions: SandboxGlobalSessionItem[];
+  forks: SandboxGlobalForkItem[];
+  environments: SandboxGlobalEnvItem[];
+  snapshots: SandboxGlobalSnapshotItem[];
+  backends: Record<string, unknown>[];
+  runtime: {
+    available: boolean;
+    engine?: string | null;
+    version?: string;
+    mode?: string;
+    reason?: string;
+  } | null;
 }
 
 export type StorageCategoryId =

@@ -695,6 +695,53 @@ class ToolRegistry(ToolRegistryProto):
                     ),
                 )
             )
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_sandbox_manage"):
+            self.register(
+                ToolSpec(
+                    name="sandbox_manage",
+                    description=(
+                        "Inspect and scale the current thread's sandbox without switching its "
+                        "bound sandbox backend. Read-only actions: 'status', 'snapshot_list'. "
+                        "Mutating actions (blocked in subagents and read-only policy): "
+                        "'snapshot_save' (checkpoint before risky edits), 'fork' (spawn 1..4 "
+                        "isolated sandboxes for parallel work or A/B tests), 'artifact_export' "
+                        "(copy Tier-2 build outputs to host or relay volume), 'destroy_fork'."
+                    ),
+                    input_schema=_obj_schema(
+                        {
+                            "action": {
+                                "type": "string",
+                                "enum": [
+                                    "status",
+                                    "snapshot_list",
+                                    "snapshot_save",
+                                    "fork",
+                                    "artifact_export",
+                                    "destroy_fork",
+                                ],
+                            },
+                            "name": {"type": "string"},
+                            "snapshot_id": {"type": "string"},
+                            "instance_id": {"type": "string"},
+                            "count": {"type": "integer", "minimum": 1, "maximum": 4},
+                            "workspace_mode": {
+                                "type": "string",
+                                "enum": ["worktree", "readonly", "git_clone"],
+                            },
+                            "relay_artifacts": {"type": "boolean"},
+                            "include_tier2": {"type": "boolean"},
+                            "paths": {"type": "array", "items": {"type": "string"}},
+                            "destination": {"type": "string", "enum": ["host", "relay"]},
+                        },
+                        ["action"],
+                    ),
+                    handler=self._h_sandbox_manage,
+                    concurrency_check=lambda args: (
+                        str((args or {}).get("action") or "").strip().lower()
+                        in {"status", "snapshot_list"}
+                    ),
+                )
+            )
         self.register(
             ToolSpec(
                 name="enter_plan_mode",
@@ -2235,6 +2282,52 @@ class ToolRegistry(ToolRegistryProto):
             error="automation management is unavailable in this runtime",
             exit_code=1,
             tool_name="automation",
+        )
+
+    async def _h_sandbox_manage(
+        self,
+        *,
+        action: str = "",
+        name: str = "",
+        snapshot_id: str = "",
+        instance_id: str = "",
+        count: int = 1,
+        workspace_mode: str = "worktree",
+        relay_artifacts: bool = False,
+        include_tier2: bool = True,
+        paths: list[str] | None = None,
+        destination: str = "relay",
+    ) -> core.ToolResult:
+        thread, turn = _CURRENT_TOOL_CTX.get()
+        if self.plan_handler is not None and hasattr(self.plan_handler, "_tool_sandbox_manage"):
+            out = await self.plan_handler._tool_sandbox_manage(
+                thread=thread,
+                thread_id=self.thread_id,
+                turn_id=str(turn or ""),
+                action=str(action or ""),
+                name=str(name or ""),
+                snapshot_id=str(snapshot_id or ""),
+                instance_id=str(instance_id or ""),
+                count=int(count or 1),
+                workspace_mode=str(workspace_mode or "worktree"),
+                relay_artifacts=bool(relay_artifacts),
+                include_tier2=bool(include_tier2),
+                paths=paths if isinstance(paths, list) else None,
+                destination=str(destination or "relay"),
+            )
+            ok = bool(out.get("ok", False))
+            return core.ToolResult(
+                ok=ok,
+                output=json.dumps(out, ensure_ascii=False),
+                error=out.get("error"),
+                exit_code=0 if ok else 1,
+                tool_name="sandbox_manage",
+            )
+        return core.ToolResult(
+            ok=False,
+            error="sandbox_manage is unavailable in this runtime",
+            exit_code=1,
+            tool_name="sandbox_manage",
         )
 
     async def _h_ptc_exec(
