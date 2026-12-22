@@ -9,6 +9,7 @@ monkeypatch ``urllib.request.urlopen`` continue to work seamlessly.
 
 from __future__ import annotations
 
+import contextvars
 import email.utils
 import errno
 import http.client
@@ -90,6 +91,66 @@ _PROXY_TLS_ENV_VARS: tuple[str, ...] = (
 _CLIENT_LOCK = threading.Lock()
 _CACHED_CLIENT: Any = None
 _CACHED_CLIENT_KEY: tuple[Any, ...] | None = None
+_ACTIVE_CANCEL_SCOPE: contextvars.ContextVar[RequestCancelScope | None] = contextvars.ContextVar(
+    "tobi_request_cancel_scope", default=None
+)
+
+
+class RequestCancelScope:
+    """Thread-safe cancellation scope that aborts in-flight HTTP/SSE streams immediately."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cancelled = False
+        self._closers: list[Callable[[], None]] = []
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled
+
+    def register(self, close_fn: Callable[[], None]) -> bool:
+        with self._lock:
+            if self._cancelled:
+                should_close = True
+            else:
+                self._closers.append(close_fn)
+                should_close = False
+        if should_close:
+            try:
+                close_fn()
+            except Exception:  # noqa: BLE001
+                pass
+            return False
+        return True
+
+    def unregister(self, close_fn: Callable[[], None]) -> None:
+        with self._lock:
+            try:
+                self._closers.remove(close_fn)
+            except ValueError:
+                pass
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._cancelled:
+                return
+            self._cancelled = True
+            closers = list(self._closers)
+            self._closers.clear()
+        for fn in closers:
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def bind(self) -> contextvars.Token[RequestCancelScope | None]:
+        return _ACTIVE_CANCEL_SCOPE.set(self)
+
+    @staticmethod
+    def reset(token: contextvars.Token[RequestCancelScope | None]) -> None:
+        _ACTIVE_CANCEL_SCOPE.reset(token)
+
+
 _TEST_TRANSPORT: Any = None
 
 
@@ -659,10 +720,14 @@ def close_httpx_client() -> None:
 class _HttpxStreamAdapter:
     """File/iterator-compatible adapter over an open ``httpx.Client.stream`` response."""
 
-    def __init__(self, cm: Any, resp: Any) -> None:
+    def __init__(self, cm: Any, resp: Any, cancel_scope: RequestCancelScope | None = None) -> None:
         self._cm = cm
         self._resp = resp
         self._closed = False
+        self._cancel_scope = cancel_scope
+        if cancel_scope is not None:
+            if not cancel_scope.register(self.close):
+                raise ConnectionAbortedError("HTTP request cancelled")
 
     @property
     def status(self) -> int:
@@ -689,6 +754,8 @@ class _HttpxStreamAdapter:
         if self._closed:
             return
         self._closed = True
+        if self._cancel_scope is not None:
+            self._cancel_scope.unregister(self.close)
         try:
             self._cm.__exit__(None, None, None)
         except Exception:  # noqa: BLE001
@@ -701,6 +768,8 @@ class _HttpxStreamAdapter:
         if self._closed:
             return False
         self._closed = True
+        if self._cancel_scope is not None:
+            self._cancel_scope.unregister(self.close)
         try:
             return bool(self._cm.__exit__(*exc_info))
         except Exception:  # noqa: BLE001
@@ -732,6 +801,9 @@ def open_http_request(req: Any, *, timeout_s: float) -> Any:
     url = req.full_url
     headers = {k: str(v) for k, v in req.header_items()}
     content = req.data
+    cancel_scope = _ACTIVE_CANCEL_SCOPE.get()
+    if cancel_scope is not None and cancel_scope.cancelled:
+        raise ConnectionAbortedError("HTTP request cancelled")
     client = _get_httpx_client()
     cm = client.stream(
         method,
@@ -750,7 +822,7 @@ def open_http_request(req: Any, *, timeout_s: float) -> Any:
             except Exception:  # noqa: BLE001
                 pass
         resp.raise_for_status()
-    return _HttpxStreamAdapter(cm, resp)
+    return _HttpxStreamAdapter(cm, resp, cancel_scope=cancel_scope)
 
 
 def urlopen_with_retry(

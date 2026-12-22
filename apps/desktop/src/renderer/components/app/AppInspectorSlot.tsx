@@ -131,7 +131,11 @@ export function AppInspectorSlot({
             onOpenPlugins={onOpenPlugins}
             onOpenThread={onOpenThread}
             refreshToken={isActiveThread ? refreshToken : 0}
-            tabRequest={isActiveThread ? tabRequest : null}
+            tabRequest={
+              isActiveThread && (!tabRequest?.threadId || tabRequest.threadId === t.thread_id)
+                ? tabRequest
+                : null
+            }
             planDoc={isActiveThread ? planDoc : entry.planDoc}
             widgetDoc={isActiveThread ? widgetDoc : entry.widgetDoc}
             onSendWidgetPrompt={onSendWidgetPrompt}

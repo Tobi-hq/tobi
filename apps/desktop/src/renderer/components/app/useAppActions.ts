@@ -164,10 +164,11 @@ export function useAppActions(params: UseAppActionsParams) {
         filePath,
         autoSubmit,
         reviewTurn,
+        threadId: thread?.thread_id,
         nonce: (prev?.nonce ?? 0) + 1,
       }));
     },
-    [setInspectorOpen, setInspectorTabRequest],
+    [setInspectorOpen, setInspectorTabRequest, thread?.thread_id],
   );
 
   const refreshActiveThreadMetadata = useCallback(async () => {

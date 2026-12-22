@@ -10,6 +10,7 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from .retry import RequestCancelScope
 from .types import ProviderResponse
 
 
@@ -113,8 +114,11 @@ async def bridge_sync_stream(
             except RuntimeError:
                 pass
 
+    cancel_scope = RequestCancelScope()
+
     def _worker() -> ProviderResponse:
         nonlocal finished, wakeup_scheduled
+        token = cancel_scope.bind()
         try:
             resp = sync_fn(_emit_from_thread)
         except BaseException as exc:  # noqa: BLE001
@@ -128,6 +132,8 @@ async def bridge_sync_stream(
                 except RuntimeError:
                     pass
             raise
+        finally:
+            RequestCancelScope.reset(token)
         with lock:
             finished = ("done", resp)
             need_wake = not wakeup_scheduled
@@ -163,6 +169,7 @@ async def bridge_sync_stream(
                 await worker_task
                 return val
     except BaseException:
+        cancel_scope.cancel()
         if not worker_task.done():
             worker_task.cancel()
         raise
@@ -210,8 +217,11 @@ async def bridge_dual_sync_stream(
         (lambda c: _enqueue("reasoning", c)) if on_reasoning_delta is not None else None
     )
 
+    cancel_scope = RequestCancelScope()
+
     def _worker() -> ProviderResponse:
         nonlocal finished, wakeup_scheduled
+        token = cancel_scope.bind()
         try:
             resp = sync_fn(emit_text, emit_reasoning)
         except BaseException as exc:  # noqa: BLE001
@@ -225,6 +235,8 @@ async def bridge_dual_sync_stream(
                 except RuntimeError:
                     pass
             raise
+        finally:
+            RequestCancelScope.reset(token)
         with lock:
             finished = ("done", resp)
             need_wake = not wakeup_scheduled
@@ -260,6 +272,7 @@ async def bridge_dual_sync_stream(
                 await worker_task
                 return val
     except BaseException:
+        cancel_scope.cancel()
         if not worker_task.done():
             worker_task.cancel()
         raise

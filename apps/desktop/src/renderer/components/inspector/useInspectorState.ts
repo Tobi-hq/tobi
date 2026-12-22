@@ -171,8 +171,12 @@ export function useInspectorState({
     [openOrFocusTool],
   );
 
+  const lastHandledNonceRef = useRef(0);
+
   useEffect(() => {
     if (!tabRequest || !tabRequest.nonce) return;
+    if (tabRequest.nonce <= lastHandledNonceRef.current) return;
+    lastHandledNonceRef.current = tabRequest.nonce;
     if (tabRequest.kind === 'launcher') {
       openLauncherTab();
       return;

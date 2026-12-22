@@ -228,6 +228,7 @@ class SubagentRunState:
     ended_at: float | None = None
     ended_mono: float | None = None
     allowed_tools: list[str] = field(default_factory=list)
+    pending_messages: list[str] = field(default_factory=list)
     _task: asyncio.Task[Any] | None = None
     _unsub: Callable[[], None] | None = None
     _explicit_turn_finish: bool = False
@@ -1070,12 +1071,27 @@ class SubagentManager:
         run = self.get_run(run_id)
         if run is None:
             raise KeyError(f"unknown run_id: {run_id}")
-        if run.status == "running":
-            return {"ok": False, "error": f"subagent {run_id} is currently running"}
-
         child_st = self.kernel._require_thread(run.child_thread_id)
-        if child_st.active_turn_id is not None:
-            return {"ok": False, "error": f"subagent {run_id} has an active turn"}
+        if run.status == "running" or child_st.active_turn_id is not None:
+            run.pending_messages.append(clean_msg)
+            self._notify(run)
+            if not background:
+                wait_timeout_s = (
+                    max(0.1, float(timeout_s))
+                    if timeout_s is not None
+                    else _resolve_subagent_config(getattr(child_st, "workspace_root", None))[
+                        "timeout_s"
+                    ]
+                )
+                return await self.wait_run(run.run_id, timeout_s=wait_timeout_s)
+            return {
+                "ok": True,
+                "queued": True,
+                "queue_depth": len(run.pending_messages),
+                "backgrounded": True,
+                "child_thread_id": run.child_thread_id,
+                "run": run.to_dict(),
+            }
 
         self._runs[run.run_id] = run
         self._attach_child_listener(run.child_thread_id, run)
@@ -1535,6 +1551,26 @@ class SubagentManager:
             sandbox = getattr(child_st, "sandbox", None)
             if sandbox is not None:
                 await sandbox.cleanup()
+            if final_status == "failed":
+                existing_turns = getattr(child_st.engine, "_turns", ())
+                if prompt and not any(getattr(t, "step", None) == step for t in existing_turns):
+                    try:
+                        child_st.engine.append_turn(
+                            {
+                                "messages": [
+                                    {"role": "user", "content": prompt},
+                                    {
+                                        "role": "assistant",
+                                        "content": (
+                                            f"[Previous turn failed before completion: {run.error or 'failed'}]"
+                                        ),
+                                    },
+                                ]
+                            },
+                            TurnMeta(step=step, raw_chars=len(prompt), ok=False),
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
             if final_status != "completed":
                 sandbox_session = getattr(child_st, "sandbox_session", None)
                 if sandbox_session is not None and sandbox_session is not sandbox:
@@ -1544,36 +1580,61 @@ class SubagentManager:
                     await task_mgr.cleanup_thread(child_tid, include_daemons=False)
                 await self.cleanup_thread(child_tid)
             self._refresh_pending_approvals_locked(child_tid, run)
-            run.ended_at = time.time()
-            run.ended_mono = time.monotonic()
-            run.done_event.set()
-            self._notify(run)
-            if (
-                run._auto_wake_parent
-                and not run._result_consumed_by_parent
-                and run.status in ("completed", "failed")
-                and hasattr(self.kernel, "_enqueue_subagent_notice")
-            ):
-                handle = run.name or _slugify_handle(run.role or run.profile)
-                out_raw = run.result_text or ""
-                if len(out_raw) > SUBAGENT_RESULT_INLINE_CHARS:
-                    out_raw = out_raw[:SUBAGENT_RESULT_INLINE_CHARS].rstrip() + "\n... [truncated]"
-                self.kernel._enqueue_subagent_notice(
-                    run.thread_id,
-                    {
-                        "run_id": run.run_id,
-                        "name": handle,
-                        "role": run.role,
-                        "profile": run.profile,
-                        "model": run.model,
-                        "provider": run.provider,
-                        "child_thread_id": run.child_thread_id,
-                        "status": run.status,
-                        "elapsed_s": run.duration_s(),
-                        "output": out_raw,
-                        "error": run.error,
-                    },
+            if final_status != "cancelled" and run.pending_messages:
+                queued_batch = list(run.pending_messages)
+                run.pending_messages.clear()
+                next_prompt = "\n\n".join(queued_batch)
+                run.status = "running"
+                run.error = None
+                run.timed_out = False
+                run.turns_count += 1
+                self._notify(run)
+                next_task = asyncio.create_task(
+                    self._execute_turn_on_child(
+                        child_st,
+                        run,
+                        next_prompt,
+                        max_steps=max_steps,
+                        timeout_s=timeout_s,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                    )
                 )
+                run._task = next_task
+                child_st.active_task = next_task
+            else:
+                run.ended_at = time.time()
+                run.ended_mono = time.monotonic()
+                run.done_event.set()
+                self._notify(run)
+                if (
+                    run._auto_wake_parent
+                    and not run._result_consumed_by_parent
+                    and run.status in ("completed", "failed")
+                    and hasattr(self.kernel, "_enqueue_subagent_notice")
+                ):
+                    handle = run.name or _slugify_handle(run.role or run.profile)
+                    out_raw = run.result_text or ""
+                    if len(out_raw) > SUBAGENT_RESULT_INLINE_CHARS:
+                        out_raw = (
+                            out_raw[:SUBAGENT_RESULT_INLINE_CHARS].rstrip() + "\n... [truncated]"
+                        )
+                    self.kernel._enqueue_subagent_notice(
+                        run.thread_id,
+                        {
+                            "run_id": run.run_id,
+                            "name": handle,
+                            "role": run.role,
+                            "profile": run.profile,
+                            "model": run.model,
+                            "provider": run.provider,
+                            "child_thread_id": run.child_thread_id,
+                            "status": run.status,
+                            "elapsed_s": run.duration_s(),
+                            "output": out_raw,
+                            "error": run.error,
+                        },
+                    )
 
     def on_child_turn_started(self, child_st: Any, turn_id: str) -> None:
         """Sync ``SubagentRunState`` when a user starts a turn directly on a child thread."""

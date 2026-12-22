@@ -604,6 +604,30 @@ class KernelTurnsMixin:
         except Exception as exc:  # noqa: BLE001
             turn_final_status = "failed"
             turn_final_error = f"{type(exc).__name__}: {exc}"
+            # Retain the user's prompt in the context engine ledger so a follow-up
+            # turn (e.g. "continue" or "?") after a transient timeout/network error
+            # does not lose the user's request.
+            existing_turns = getattr(st.engine, "_turns", ())
+            if effective_prompt and not any(
+                getattr(t, "step", None) == step for t in existing_turns
+            ):
+                try:
+                    st.engine.append_turn(
+                        {
+                            "messages": [
+                                {"role": "user", "content": effective_prompt},
+                                {
+                                    "role": "assistant",
+                                    "content": (
+                                        f"[Previous turn failed before completion: {turn_final_error}]"
+                                    ),
+                                },
+                            ]
+                        },
+                        TurnMeta(step=step, raw_chars=len(effective_prompt), ok=False),
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
             self.store.finish_turn(turn_id, "failed")
             self._emit(
                 st.thread_id,

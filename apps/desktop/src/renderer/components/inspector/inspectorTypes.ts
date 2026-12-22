@@ -63,6 +63,7 @@ export interface InspectorTabRequest {
   filePath?: string;
   autoSubmit?: boolean;
   reviewTurn?: InspectorReviewTurnRequest;
+  threadId?: string;
   nonce: number;
 }
 
