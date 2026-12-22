@@ -600,6 +600,22 @@ class _Ctx:
         self.reasons.append(f"{name}: {reason}")
 
 
+_FALLBACK_BIN_DIRS_DARWIN: tuple[str, ...] = (
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "~/.orbstack/bin",
+    "~/.rd/bin",
+    "/Applications/Docker.app/Contents/Resources/bin",
+    "/opt/podman/bin",
+)
+
+_FALLBACK_BIN_DIRS_LINUX: tuple[str, ...] = (
+    "/usr/local/bin",
+    "/usr/bin",
+    "/opt/podman/bin",
+)
+
+
 def _which_cmd(ctx: _Ctx, *names: str) -> str | None:
     for name in names:
         try:
@@ -608,6 +624,23 @@ def _which_cmd(ctx: _Ctx, *names: str) -> str | None:
             found = None
         if found:
             return str(found)
+    # macOS GUI .app bundles and launchd daemons often inherit a minimal PATH
+    # (/usr/bin:/bin) missing /usr/local/bin (Apple `container`), /opt/homebrew/bin,
+    # and ~/.orbstack/bin. Probe standard locations when using real shutil.which.
+    if ctx.which is shutil.which:
+        fallback_dirs: tuple[str, ...] = ()
+        if ctx.platform == "darwin":
+            fallback_dirs = _FALLBACK_BIN_DIRS_DARWIN
+        elif ctx.platform == "linux":
+            fallback_dirs = _FALLBACK_BIN_DIRS_LINUX
+        for raw_dir in fallback_dirs:
+            expanded_dir = os.path.expanduser(raw_dir)
+            if not os.path.isdir(expanded_dir):
+                continue
+            for name in names:
+                cand = os.path.join(expanded_dir, name)
+                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                    return cand
     return None
 
 
